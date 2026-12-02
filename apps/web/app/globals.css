@@ -14,3 +14,6 @@
 .provider-warning{font-size:8px;line-height:1.45;color:#e2b46e;padding:6px 7px;border:1px solid color-mix(in srgb,#e2b46e 35%,transparent);border-radius:6px;background:color-mix(in srgb,#e2b46e 7%,transparent)}
 
 .auth-notice{border:1px solid #78b5ef55;background:#78b5ef10;color:#a8d2ff;border-radius:8px;padding:9px;font-size:10px;line-height:1.5}.auth-secondary{height:38px;border:1px solid rgba(190,194,255,.16);border-radius:9px;background:transparent;color:#b9a5ff;font-size:11px;font-weight:650}.auth-secondary:disabled{opacity:.55}
+
+
+.graph-branches{flex-wrap:wrap;justify-content:center;gap:6px}.graph-branches:before{display:none}.task-node{flex:1 1 29%;min-width:72px;max-width:115px;flex-direction:column;align-items:flex-start;gap:4px}.task-node span{font-size:7px;text-transform:capitalize}.task-node small{font-size:6px;color:var(--subtle);text-transform:capitalize}.task-node.task-complete{border-color:#4ebd8a66;color:#5ac89a}.task-node.task-running{border-color:#a58afc;color:var(--text);box-shadow:0 0 12px #a58afc22}.task-node.task-failed{border-color:#d66a6a;color:#e58b8b}
