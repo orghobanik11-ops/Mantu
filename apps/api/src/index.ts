@@ -473,26 +473,32 @@ export default {
           ...history.reverse().map((row: any) => ({ role: row.role as ChatMessage["role"], content: String(row.content) })),
         ];
         const result = await chat(env, { messages });
-        await sql`
-          insert into public.messages (conversation_id, role, content, model_provider, model_id, token_input, token_output, status)
-          values (${task.conversation_id}::uuid, 'assistant', ${result.content}, ${result.provider}, ${result.model}, ${result.usage.input_tokens}, ${result.usage.output_tokens}, 'completed')
-        `;
-        await sql`
-          update public.agent_tasks set status = 'completed', output = ${JSON.stringify({ content: result.content, provider: result.provider, model: result.model })}::jsonb, completed_at = now(), error_report = null
-          where id = ${task_id}::uuid
-        `;
-        await sql`
-          update public.workflow_runs set status = 'completed', result = ${JSON.stringify({ provider: result.provider, model: result.model, fallback_count: result.fallback_count })}::jsonb, completed_at = now()
-          where id = ${workflow_run_id}::uuid
-        `;
-        await sql`
-          insert into public.model_usage (user_id, workflow_run_id, provider, model_id, input_tokens, output_tokens, success)
-          values (${task.user_id}::uuid, ${workflow_run_id}::uuid, ${result.provider}, ${result.model}, ${result.usage.input_tokens}, ${result.usage.output_tokens}, true)
-        `;
-        await sql`
-          insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
-          values (${task.user_id}::uuid, 'agent', 'workflow.completed', 'workflow_run', ${workflow_run_id}, ${JSON.stringify({ task_id, provider: result.provider })}::jsonb)
-        `;
+        await sql.transaction([
+          sql`
+            insert into public.messages (conversation_id, role, content, model_provider, model_id, token_input, token_output, status)
+            values (${task.conversation_id}::uuid, 'assistant', ${result.content}, ${result.provider}, ${result.model}, ${result.usage.input_tokens}, ${result.usage.output_tokens}, 'completed')
+          `,
+          sql`
+            update public.conversations set model_provider = ${result.provider}, model_id = ${result.model}, updated_at = now()
+            where id = ${task.conversation_id}::uuid
+          `,
+          sql`
+            update public.agent_tasks set status = 'completed', output = ${JSON.stringify({ content: result.content, provider: result.provider, model: result.model })}::jsonb, completed_at = now(), error_report = null
+            where id = ${task_id}::uuid
+          `,
+          sql`
+            update public.workflow_runs set status = 'completed', result = ${JSON.stringify({ provider: result.provider, model: result.model, fallback_count: result.fallback_count })}::jsonb, completed_at = now()
+            where id = ${workflow_run_id}::uuid
+          `,
+          sql`
+            insert into public.model_usage (user_id, workflow_run_id, provider, model_id, input_tokens, output_tokens, success)
+            values (${task.user_id}::uuid, ${workflow_run_id}::uuid, ${result.provider}, ${result.model}, ${result.usage.input_tokens}, ${result.usage.output_tokens}, true)
+          `,
+          sql`
+            insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
+            values (${task.user_id}::uuid, 'agent', 'workflow.completed', 'workflow_run', ${workflow_run_id}, ${JSON.stringify({ task_id, provider: result.provider })}::jsonb)
+          `,
+        ]);
         message.ack();
       } catch (error) {
         try {
