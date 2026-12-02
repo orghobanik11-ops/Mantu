@@ -911,6 +911,7 @@ export default {
       } catch (error) {
         try {
           const current = await sql`select status from public.agent_tasks where id = ${task_id}::uuid limit 1`;
+          if (current[0]?.status === "completed") await enqueueMasterIfReady(workflow_run_id);
           if (current[0]?.status !== "reviewing" && current[0]?.status !== "completed") {
             await sql`
               update public.agent_tasks set status = 'queued', error_report = ${safeError(error)}
