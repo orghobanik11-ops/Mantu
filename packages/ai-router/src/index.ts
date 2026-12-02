@@ -15,6 +15,7 @@ type Failure = { provider: ProviderName; key_name: string; status?: number; reas
 // Provider cooldowns are stored in KV so all Worker isolates share temporary failure state;
 // the local map is only a fast cache.
 const keyCooldowns = new Map<string, number>();
+export function resetProviderCooldownCache() { keyCooldowns.clear(); }
 const DEFAULT_MODELS: Record<ProviderName, string> = {
   gemini: "gemini-2.5-flash",
   xai: "grok-4.7",
