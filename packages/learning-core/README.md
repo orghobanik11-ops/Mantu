@@ -8,8 +8,9 @@ The Learning Master has its own `learning` schema. Platform conversations, messa
 2. Inspect the existing `public.app_users(id)` table and confirm UUID type.
 3. Apply `schema.sql` using an administrative migration connection.
 4. Verify all tables and indexes exist.
-5. Add server-side route tests and owner-scoped queries before exposing any endpoint.
-6. Only then promote the migration to the production branch through the normal reviewed release process.
+5. Configure the branch's restricted `mantu_app` connection as the Worker secret `LEARNING_DATABASE_URL`.
+6. The development branch `learning-master-dev` has been created and this schema has been applied and privilege-checked there. The default/production branch is unchanged.
+7. Only promote the migration to production through the normal reviewed release process.
 
 The migration is additive and idempotent. It is deliberately not executed automatically by Worker startup.
 
@@ -24,7 +25,7 @@ The migration is additive and idempotent. It is deliberately not executed automa
 
 ## Continuous learning
 
-`learning.jobs` persists job status, idempotency key, retry count, worker lease, schedule and checkpoint. Consumers must claim jobs atomically, renew leases, and resume from checkpoint. Expired leases should be re-queued by a scheduled sweeper. Configure Cloudflare Queues/Workers only after the schema and consumer tests are ready.
+`learning.jobs` persists job status, idempotency key, retry count, worker lease, schedule and checkpoint. The dedicated `mantu-learning` Queue consumer claims jobs atomically, uses expiring worker leases, retries failures with bounded backoff, routes exhausted deliveries to `mantu-learning-dlq`, and persists teacher sessions plus explicitly unverified knowledge candidates. The hourly trigger is present but automatic learning remains disabled unless `LEARNING_AUTORUN_ENABLED=true`. The Cloudflare Queue resources exist; the Worker still needs its deployment credentials and Learning Master database secret configured before consumers become live.
 
 ## Deferred
 
