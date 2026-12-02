@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, BookOpen, BrainCircuit, CheckCircle2, Clock3, GraduationCap, MessageSquare, Plus, RefreshCw } from "lucide-react";
+import { ArrowLeft, BookOpen, Bot, BrainCircuit, CheckCircle2, Clock3, GraduationCap, MessageSquare, Plus, RefreshCw } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 
 type Overview = { curricula: number; jobs: number; active_jobs: number; verified_knowledge: number; assessments: number };
@@ -376,6 +376,7 @@ export default function LearningMasterPage() {
           <p style={{ opacity: .68, margin: "12px 0 0", maxWidth: 650 }}>A separate learning brain for structured curricula, evidence-backed knowledge and measurable progress.</p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
+          <Link href="/engineering" style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 14px", borderRadius: 12, border: "1px solid rgba(150,160,190,.25)", background: "transparent", color: "inherit", textDecoration: "none" }}><Bot size={15}/> Engineering Agent</Link>
           <Link href="/learning/chat" style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 14px", borderRadius: 12, border: "1px solid rgba(120,150,230,.4)", background: "rgba(90,120,210,.13)", color: "inherit", textDecoration: "none" }}><MessageSquare size={15}/> Talk to Learning Master</Link>
           <button onClick={() => void load()} disabled={loading} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "10px 14px", borderRadius: 12, border: "1px solid rgba(150,160,190,.25)", background: "transparent", color: "inherit", cursor: "pointer" }}><RefreshCw size={15}/> Refresh</button>
         </div>
