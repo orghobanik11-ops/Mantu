@@ -233,7 +233,9 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
               synthesis_provider: result.provider,
               synthesis_model: result.model,
               teacher_count: teacherRuns.length,
-              evidence_status: "not_collected",
+              evidence_status: sourceFetch.sources.length ? "collected_unverified" : "not_collected",
+              source_count: sourceFetch.sources.length,
+              source_fetch_failure_count: sourceFetch.failures.length,
               verification_required: true,
             })}::jsonb
           from finalized
