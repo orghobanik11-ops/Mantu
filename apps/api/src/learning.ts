@@ -555,16 +555,21 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
 
       const claimed = await sql`
         update learning.assessments
-        set evaluation = evaluation || jsonb_build_object('runtime_execution',
-          jsonb_build_object('status', 'running', 'started_at', now(), 'runtime', 'cloudflare_dynamic_worker')),
+        set evaluation = evaluation
+          || jsonb_build_object('practical_status', 'executing')
+          || jsonb_build_object('runtime_execution', jsonb_build_object(
+            'status', 'running', 'started_at', now(), 'runtime', 'cloudflare_dynamic_worker',
+            'previous_practical_status', case when evaluation->>'practical_status' = 'executing'
+              then coalesce(evaluation->'runtime_execution'->>'previous_practical_status', 'submitted')
+              else evaluation->>'practical_status' end)),
           assessed_at = now()
         where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
           and assessment_type = 'practical'
-          and evaluation->>'practical_status' in ('submitted','review_needs_revision')
           and (
-            evaluation->'runtime_execution' is null
-            or evaluation->'runtime_execution'->>'status' = 'failed'
-            or (evaluation->'runtime_execution'->>'status' = 'running'
+            (evaluation->>'practical_status' in ('submitted','review_needs_revision')
+              and (evaluation->'runtime_execution' is null or evaluation->'runtime_execution'->>'status' = 'failed'))
+            or (evaluation->>'practical_status' = 'executing'
+              and evaluation->'runtime_execution'->>'status' = 'running'
               and (evaluation->'runtime_execution'->>'started_at')::timestamptz < now() - interval '10 minutes')
           )
         returning id, questions, answers, evaluation
@@ -583,8 +588,9 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       if (!validation.accepted) {
         await sql`
           update learning.assessments
-          set evaluation = evaluation || jsonb_build_object('runtime_execution',
-            jsonb_build_object('status', 'failed', 'error', ${validation.reasons[0]}, 'finished_at', now())),
+          set evaluation = evaluation || jsonb_build_object(
+            'practical_status', coalesce(evaluation->'runtime_execution'->>'previous_practical_status', 'submitted'),
+            'runtime_execution', jsonb_build_object('status', 'failed', 'error', ${validation.reasons[0]}, 'finished_at', now())),
             assessed_at = now()
           where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
             and evaluation->'runtime_execution'->>'status' = 'running'
@@ -605,7 +611,9 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         await sql`
           with saved as (
             update learning.assessments
-            set evaluation = evaluation || jsonb_build_object('runtime_execution', ${JSON.stringify(failure)}::jsonb),
+            set evaluation = evaluation || jsonb_build_object(
+              'practical_status', coalesce(evaluation->'runtime_execution'->>'previous_practical_status', 'submitted'),
+              'runtime_execution', ${JSON.stringify(failure)}::jsonb),
               assessed_at = now()
             where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
               and evaluation->'runtime_execution'->>'status' = 'running'
@@ -638,7 +646,9 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       const saved = await sql`
         with updated as (
           update learning.assessments
-          set evaluation = evaluation || jsonb_build_object('runtime_execution', ${JSON.stringify(runtimeExecution)}::jsonb),
+          set evaluation = evaluation || jsonb_build_object(
+            'practical_status', coalesce(evaluation->'runtime_execution'->>'previous_practical_status', 'submitted'),
+            'runtime_execution', ${JSON.stringify(runtimeExecution)}::jsonb),
             assessed_at = now()
           where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
             and evaluation->'runtime_execution'->>'status' = 'running'
