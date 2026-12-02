@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AuthGate } from '@/components/auth-gate';
 import { authClient } from '@/lib/auth-client';
 import { Activity, ArrowUp, AudioLines, Bot, ChevronDown, FileText, FolderKanban, Globe2, LayoutDashboard, Menu, Mic, Moon, Paperclip, Plus, Search, Send, Settings2, Sparkles, Sun, X, Workflow, WandSparkles, Github, Archive, ShieldCheck, MoreHorizontal } from 'lucide-react';
@@ -7,8 +7,9 @@ import { Activity, ArrowUp, AudioLines, Bot, ChevronDown, FileText, FolderKanban
 const quick = [{icon:WandSparkles,title:'Create something',desc:'Build an app, website or workflow'},{icon:Globe2,title:'Deep research',desc:'Explore a topic and verify sources'},{icon:FolderKanban,title:'Work on a project',desc:'Continue where you left off'},{icon:Workflow,title:'Plan a task',desc:'Break a goal into clear steps'}];
 
 function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}}){
+ const fileInputRef=useRef<HTMLInputElement>(null),[files,setFiles]=useState<{id:string;file_name:string;mime_type:string|null;size_bytes:number;status:string;created_at:string}[]>([]),[showFiles,setShowFiles]=useState(false),[uploadingFile,setUploadingFile]=useState(false),[fileError,setFileError]=useState<string|null>(null);
  const [theme,setTheme]=useState<'dark'|'light'>('dark'),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<{role:'user'|'assistant';content:string}[]>([]),[activity,setActivity]=useState(true),[sidebar,setSidebar]=useState(true),[modelOpen,setModelOpen]=useState(false),[model,setModel]=useState('Auto · Mantu Router'),[toast,setToast]=useState(false),[conversationId,setConversationId]=useState<string|null>(null),[sending,setSending]=useState(false),[chats,setChats]=useState<{id:string;title:string}[]>([]),[workflows,setWorkflows]=useState<{id:string;title:string;status:string;task_count:number;completed_tasks:number;conversation_id:string;tasks?:{id:string;task_name:string;agent_type:string|null;status:string;retry_count:number;error_report:string|null;depends_on:string[]}[]}[]>([]),[activeTaskId,setActiveTaskId]=useState<string|null>(null),[providerCheck,setProviderCheck]=useState<any>(null),[checkingProviders,setCheckingProviders]=useState(false);
- useEffect(()=>{refreshChats();refreshWorkflows();},[]);
+ useEffect(()=>{refreshChats();refreshWorkflows();refreshFiles();},[]);
  async function refreshChats(){
   try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
    const response=await fetch('/api/chat',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
@@ -20,6 +21,44 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
    const response=await fetch('/api/workflows',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    if(response.ok){const data=await response.json();setWorkflows(data.workflows??[]);}
   }catch{}
+ }
+ async function refreshFiles(){
+  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+   const response=await fetch('/api/files',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
+   if(response.ok){const data=await response.json();setFiles(data.files??[]);}
+  }catch{}
+ }
+ async function uploadSelectedFile(event:any){
+  const file=event.target.files?.[0] as File|undefined;
+  event.target.value='';
+  if(!file)return;
+  if(file.size>25*1024*1024){setFileError('File exceeds the 25 MB upload limit.');return;}
+  setUploadingFile(true);setFileError(null);
+  try{
+   const auth=await authClient.token() as any;const token=auth?.data?.token;
+   if(!token)throw new Error('Your session expired. Please sign in again.');
+   const form=new FormData();form.append('file',file);
+   const response=await fetch('/api/files',{method:'POST',headers:{authorization:`Bearer ${token}`},body:form});
+   const data=await response.json();if(!response.ok)throw new Error(data.error||'File upload failed');
+   await refreshFiles();setShowFiles(true);
+  }catch(error){setFileError(error instanceof Error?error.message:'File upload failed');}
+  finally{setUploadingFile(false);}
+ }
+ async function downloadFile(id:string){
+  try{
+   const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)throw new Error('Please sign in again.');
+   const response=await fetch(`/api/files/${id}/download`,{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
+   const data=await response.json();if(!response.ok)throw new Error(data.error||'Download failed');
+   const link=document.createElement('a');link.href=data.download_url;link.download=data.file?.file_name||'download';link.rel='noopener';document.body.appendChild(link);link.click();link.remove();
+  }catch(error){setFileError(error instanceof Error?error.message:'Download failed');}
+ }
+ async function deleteFile(id:string){
+  try{
+   const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)throw new Error('Please sign in again.');
+   const response=await fetch(`/api/files/${id}`,{method:'DELETE',headers:{authorization:`Bearer ${token}`},cache:'no-store'});
+   if(!response.ok)throw new Error('Could not delete file');
+   setFiles(items=>items.filter(file=>file.id!==id));
+  }catch(error){setFileError(error instanceof Error?error.message:'Delete failed');}
  }
  useEffect(()=>{
   if(!activeTaskId)return;
