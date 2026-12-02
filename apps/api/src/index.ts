@@ -2,6 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatMessage, type RouterEnv } from "@mantu/ai-router";
 import { checkDatabase, createDatabase } from "@mantu/db";
 import { assessTask, masterBrainSystemPrompt, specialistAgentTypes } from "@mantu/orchestrator";
+import { handleLearningRequest } from "./learning.js";
 
 type Env = {
   [key: string]: unknown;
@@ -73,6 +74,12 @@ function specialistSystemPrompt(role: string, profile: ReturnType<typeof assessT
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    const learningIdentity = await authenticatedUser(request);
+    if (url.pathname.startsWith("/learning/")) {
+      if (!learningIdentity) return json({ error: "unauthorized" }, 401);
+      return (await handleLearningRequest(request, env, learningIdentity)) ?? json({ error: "not_found" }, 404);
+    }
 
     if (url.pathname === "/health" && request.method === "GET") {
       return json({
