@@ -13,7 +13,7 @@ The first runtime tier executes **synchronous JavaScript snippets only** in a fr
 - At most three JavaScript artifacts are executed per practical assessment request; an owner is rate-limited to five audited execution attempts per minute.
 - Guest source is loaded as a separate module and receives only a bounded console object, so it cannot directly reference the runner module’s local variables.
 - Execution is authenticated and scoped to the owner of the assessment.
-- The API claims the assessment before execution to prevent duplicate concurrent runs; stale claims may be retried after ten minutes.
+- The API atomically changes the assessment to an executing state before the run, preventing concurrent review or resubmission; stale claims may be retried after ten minutes and the prior workflow state is restored after completion.
 - Only artifacts explicitly typed as `code` are executed. Text and URL artifacts are never fetched or interpreted.
 
 ## Trust and mastery boundary
