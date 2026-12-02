@@ -61,4 +61,4 @@ max_concurrency = 1
 retry_delay = 60
 
 [triggers]
-crons = ["0 * * * *"]
+crons = ["0 * * * *"]\n\n[[worker_loaders]]\nbinding = "LOADER"
