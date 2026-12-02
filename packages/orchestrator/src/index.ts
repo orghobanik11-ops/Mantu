@@ -76,7 +76,7 @@ export function assessTask(message: string): TaskProfile {
   const complexity: TaskComplexity =
     (engineering && (multiStep || words > 35)) || (research && (multiStep || words > 45)) || words > 100
       ? "high"
-      : engineering || research || planning || creation || words > 22
+      : engineering || research || planning || (creation && (multiStep || words > 35)) || words > 22
         ? "medium"
         : "low";
   const category = engineering ? "engineering" : research ? "research" : planning ? "planning" : creation ? "creation" : "conversation";
