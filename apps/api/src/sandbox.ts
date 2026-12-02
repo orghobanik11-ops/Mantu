@@ -31,6 +31,10 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
     import runGuest from "./guest.js";
     export class Code extends WorkerEntrypoint {
       run() {
+        const blockedAsync = () => { throw new Error("async_apis_not_supported"); };
+        for (const name of ["setTimeout", "setInterval", "queueMicrotask"]) {
+          try { Object.defineProperty(globalThis, name, { value: blockedAsync, configurable: false, writable: false }); } catch {}
+        }
         const logs = [];
         const safe = (value) => { try { return typeof value === "string" ? value : JSON.stringify(value); } catch { return "[unserializable]"; } };
         const guestConsole = {
