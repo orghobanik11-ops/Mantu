@@ -704,6 +704,15 @@ export default {
                     candidate.user_id, candidate.conversation_id
         `;
         if (!tasks.length) {
+          const existing = await sql`
+            select status, input from public.agent_tasks
+            where id = ${task_id}::uuid and workflow_run_id = ${workflow_run_id}::uuid
+            limit 1
+          `;
+          const existingInput = existing[0]?.input as Record<string, unknown> | undefined;
+          if (existing[0]?.status === "completed" && existingInput?.role && existingInput.role !== "master_brain") {
+            await enqueueMasterIfReady(workflow_run_id);
+          }
           message.ack();
           continue;
         }
