@@ -373,6 +373,9 @@ describe("Learning Master practical assessment API", () => {
     expect(loaderOptions.modules["guest.js"]).toContain("return input.trim()");
     expect(calls.some(call => call.query.includes("owner_user_id = ?"))).toBe(true);
     expect(calls.some(call => call.query.includes("practical_assessment.executed"))).toBe(true);
+    const claim = calls.find(call => call.query.includes("returning id, questions, answers, evaluation"));
+    expect(claim?.query).toContain("previous_practical_status");
+    expect(claim?.query).toContain("'practical_status', 'executing'");
     expect(calls.some(call => call.query.includes("set status = 'tested'"))).toBe(false);
   });
 
