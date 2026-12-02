@@ -4,6 +4,7 @@ compatibility_date = "2026-12-02"
 
 [vars]
 XAI_API_ENABLED = "false"
+LEARNING_AUTORUN_ENABLED = "false"
 NEON_FILES_FUNCTION_URL = "https://br-green-poetry-bif4ealm-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech/"
 
 [observability]
@@ -34,3 +35,27 @@ retry_delay = 60
 [[kv_namespaces]]
 binding = "KEY_HEALTH"
 id = "6193e2f75fbf4e54af91259b8015ab5f"
+
+[[queues.producers]]
+binding = "LEARNING_QUEUE"
+queue = "mantu-learning"
+
+[[queues.consumers]]
+queue = "mantu-learning"
+max_batch_size = 1
+max_batch_timeout = 0
+max_retries = 5
+dead_letter_queue = "mantu-learning-dlq"
+max_concurrency = 2
+retry_delay = 30
+
+[[queues.consumers]]
+queue = "mantu-learning-dlq"
+max_batch_size = 1
+max_batch_timeout = 0
+max_retries = 10
+max_concurrency = 1
+retry_delay = 60
+
+[triggers]
+crons = ["0 * * * *"]
