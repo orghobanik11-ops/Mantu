@@ -9,12 +9,14 @@ type Overview = { curricula: number; jobs: number; active_jobs: number; verified
 type Curriculum = { id: string; title: string; description: string | null; status: string; topic_count: number; mastered_topics: number; created_at: string; topics: { id: string; title: string; level: number; status: string }[] };
 type Job = { id: string; job_type: string; status: string; attempts: number; last_error: string | null; created_at: string; output?: { content?: string; verification_status?: string; external_evidence_required?: boolean } | null };
 type Knowledge = { id: string; topic: string | null; claim: string; verification_status: string; confidence: number; updated_at: string };
+type TeacherSession = { id: string; topic: string | null; provider: string; model_id: string; session_kind: string; result_summary: string | null; created_at: string };
 
 export default function LearningMasterPage() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [curricula, setCurricula] = useState<Curriculum[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [knowledge, setKnowledge] = useState<Knowledge[]>([]);
+  const [teacherSessions, setTeacherSessions] = useState<TeacherSession[]>([]);
   const [topic, setTopic] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,13 +36,14 @@ export default function LearningMasterPage() {
       const bearer = await token();
       if (!bearer) throw new Error("Your session expired. Sign in again.");
       const headers = { authorization: `Bearer ${bearer}` };
-      const [o, c, j, k] = await Promise.all([
+      const [o, c, j, k, t] = await Promise.all([
         fetch("/api/learning/overview", { headers, cache: "no-store" }),
         fetch("/api/learning/curricula", { headers, cache: "no-store" }),
         fetch("/api/learning/jobs", { headers, cache: "no-store" }),
         fetch("/api/learning/knowledge", { headers, cache: "no-store" }),
+        fetch("/api/learning/teachers", { headers, cache: "no-store" }),
       ]);
-      const responses = [o, c, j, k];
+      const responses = [o, c, j, k, t];
       const payloads = await Promise.all(responses.map(response => response.json()));
       const failed = responses.findIndex(response => !response.ok);
       if (failed >= 0) throw new Error(payloads[failed]?.detail || payloads[failed]?.error || "Could not load Learning Master data");
@@ -48,6 +51,7 @@ export default function LearningMasterPage() {
       setCurricula(payloads[1].curricula ?? []);
       setJobs(payloads[2].jobs ?? []);
       setKnowledge(payloads[3].knowledge ?? []);
+      setTeacherSessions(payloads[4].teacher_sessions ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load Learning Master");
     } finally {
@@ -177,6 +181,16 @@ export default function LearningMasterPage() {
           <h2 style={{ fontSize: 17, margin: "0 0 14px" }}>Verified knowledge</h2>
           {knowledge.length === 0 ? <p style={{ opacity: .6, fontSize: 13 }}>Verified knowledge will appear here after evidence-backed learning is connected.</p> : knowledge.slice(0, 8).map(item => <div key={item.id} style={{ padding: "10px 0", borderBottom: "1px solid rgba(150,160,190,.12)" }}><div style={{ fontSize: 13 }}>{item.claim}</div><div style={{ fontSize: 11, opacity: .6, marginTop: 5 }}>{item.topic ?? "General"} · {item.verification_status}</div></div>)}
         </div>
+      </section>
+      <section style={{ border: "1px solid rgba(150,160,190,.18)", borderRadius: 18, padding: 20, marginTop: 18, background: "rgba(255,255,255,.025)" }}>
+        <h2 style={{ fontSize: 17, margin: "0 0 14px" }}>Teacher model sessions</h2>
+        {teacherSessions.length === 0 ? <p style={{ opacity: .6, fontSize: 13 }}>Teacher sessions will appear after the first learning job is processed.</p> : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
+          {teacherSessions.slice(0, 12).map(session => <article key={session.id} style={{ padding: 13, borderRadius: 12, border: "1px solid rgba(150,160,190,.14)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12 }}><strong>{session.provider}</strong><span style={{ opacity: .6 }}>{session.session_kind}</span></div>
+            <div style={{ fontSize: 12, opacity: .7, marginTop: 5 }}>{session.model_id} · {session.topic ?? "General"}</div>
+            {session.result_summary && <p style={{ fontSize: 12, opacity: .65, lineHeight: 1.5, marginBottom: 0 }}>{session.result_summary.slice(0, 240)}{session.result_summary.length > 240 ? "…" : ""}</p>}
+          </article>)}
+        </div>}
       </section>
     </div>
   </main>;
