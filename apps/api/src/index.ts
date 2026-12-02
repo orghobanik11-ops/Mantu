@@ -106,6 +106,11 @@ export default {
         try { await checkDatabase(env.DATABASE_URL); database = "connected"; }
         catch { database = "unavailable"; }
       }
+      let learningDatabase: "connected" | "not_configured" | "unavailable" = "not_configured";
+      if (env.LEARNING_DATABASE_URL) {
+        try { await checkDatabase(env.LEARNING_DATABASE_URL); learningDatabase = "connected"; }
+        catch { learningDatabase = "unavailable"; }
+      }
       let fileStorage: "connected" | "not_configured" | "unavailable" = "not_configured";
       if (env.NEON_FILES_FUNCTION_URL) {
         try {
@@ -120,14 +125,19 @@ export default {
       }
       const bindings = {
         task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
+        learning_queue: env.LEARNING_QUEUE ? "configured" : "not_configured",
+        learning_database: env.LEARNING_DATABASE_URL ? "configured" : "not_configured",
         provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
         file_storage_function: env.NEON_FILES_FUNCTION_URL ? "configured" : "not_configured",
       };
-      const isReady = database === "connected" && fileStorage === "connected" && bindings.task_queue === "configured" && bindings.provider_health_kv === "configured";
+      const isReady = database === "connected" && learningDatabase === "connected" && fileStorage === "connected"
+        && bindings.task_queue === "configured" && bindings.learning_queue === "configured"
+        && bindings.provider_health_kv === "configured";
       return json({
         service: "mantu-api",
         status: isReady ? "ready" : "not_ready",
         database,
+        learning_database: learningDatabase,
         file_storage: fileStorage,
         bindings,
         provider_key_counts: providerStatus(providerEnv(env)),
