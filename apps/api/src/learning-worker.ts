@@ -203,6 +203,24 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
             as session(provider text, model_id text, session_kind text, result_summary text)
           returning id
         ),
+        knowledge_insert as (
+          insert into learning.knowledge_items
+            (owner_user_id, topic_id, claim, explanation, verification_status, confidence, provenance)
+          select ${ownerId}::uuid, ${job.topic_id}::uuid, ${String(topic.title).slice(0, 500)},
+            ${summary}, 'unverified', 0.250,
+            ${JSON.stringify({
+              origin: "learning_worker",
+              job_id: jobId,
+              job_type: jobType,
+              synthesis_provider: result.provider,
+              synthesis_model: result.model,
+              teacher_count: teacherRuns.length,
+              evidence_status: "not_collected",
+              verification_required: true,
+            })}::jsonb
+          from finalized
+          returning id
+        ),
         topic_update as (
           update learning.curriculum_topics set status = 'learning', updated_at = now()
           where id = ${job.topic_id}::uuid and status = 'not_started'
