@@ -436,34 +436,37 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       if (!owned.length) return json({ error: "assessment_not_found" }, 404);
       if (owned[0].score !== null) return json({ error: "assessment_already_submitted" }, 409);
       const questions = owned[0].questions as AssessmentQuestion[];
-      let grade;
+      let grade: ReturnType<typeof gradeAssessment>;
       try {
         grade = gradeAssessment(questions, body.answers as AssessmentAnswer[], Number(owned[0].mastery_threshold ?? 0.85) * 100);
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : "assessment_grading_failed" }, 400);
       }
       const updated = await sql`
-        update learning.assessments
-        set answers = ${JSON.stringify(body.answers)}::jsonb, score = ${grade.score},
-          passed = ${grade.passed}, assessed_at = now(),
-          evaluation = evaluation || ${JSON.stringify({ score: grade.score, passed: grade.passed, correct_count: grade.correctCount, total_questions: grade.totalQuestions, review: grade.review, grading: "server_deterministic_mcq" })}::jsonb
-        where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid and score is null
-        returning id
-      `;
-      if (!updated.length) return json({ error: "assessment_already_submitted" }, 409);
-      if (grade.passed && owned[0].topic_id) {
-        await sql`
+        with updated as (
+          update learning.assessments
+          set answers = ${JSON.stringify(body.answers)}::jsonb, score = ${grade.score},
+            passed = ${grade.passed}, assessed_at = now(),
+            evaluation = evaluation || ${JSON.stringify({ score: grade.score, passed: grade.passed, correct_count: grade.correctCount, total_questions: grade.totalQuestions, review: grade.review, grading: "server_deterministic_mcq" })}::jsonb
+          where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid and score is null
+          returning id, topic_id
+        ),
+        topic_update as (
           update learning.curriculum_topics set status = case when status in ('not_started', 'learning') then 'practicing' else status end, updated_at = now()
-          where id = ${owned[0].topic_id}::uuid and exists (
+          where ${grade.passed} and id = (select topic_id from updated) and exists (
             select 1 from learning.curricula c where c.id = learning.curriculum_topics.curriculum_id and c.owner_user_id = ${ownerId}::uuid
           )
-        `;
-      }
-      await sql`
-        insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-        values (${ownerId}::uuid, 'user', 'assessment.submitted', 'assessment', ${assessmentId},
-          ${JSON.stringify({ score: grade.score, passed: grade.passed, question_count: grade.totalQuestions })}::jsonb)
+          returning id
+        ),
+        audit_insert as (
+          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+          select ${ownerId}::uuid, 'user', 'assessment.submitted', 'assessment', updated.id::text,
+            ${JSON.stringify({ score: grade.score, passed: grade.passed, question_count: grade.totalQuestions })}::jsonb
+          from updated returning id
+        )
+        select id from updated
       `;
+      if (!updated.length) return json({ error: "assessment_already_submitted" }, 409);
       return json({ assessment_id: assessmentId, ...grade, verification_status: "unverified", note: "A knowledge-check pass is not practical skill verification or automatic mastery." });
     }
 
