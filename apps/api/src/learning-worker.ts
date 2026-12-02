@@ -1,6 +1,6 @@
 import { chat, type RouterEnv } from "@mantu/ai-router";
 import { createDatabase } from "@mantu/db";
-import { calculateLearningRetryDelay } from "@mantu/learning-core";
+import { calculateLearningRetryDelay, selectTeacherPanel } from "@mantu/learning-core";
 
 type LearningMessage = { job_id: string; owner_user_id: string };
 type QueueMessage<T> = { body: T; ack(): void; retry(options?: { delaySeconds?: number }): void };
@@ -136,28 +136,40 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid and worker_id = ${workerId}
       `;
 
+      const panel = selectTeacherPanel([
+        { provider: "gemini", modelId: "gemini-2.5-flash", enabled: true, role: "instructor" },
+        { provider: "openrouter", modelId: "openrouter/free", enabled: true, role: "critic" },
+        { provider: "xai", modelId: "grok-4.7", enabled: env.XAI_API_ENABLED?.toLowerCase() === "true", role: "examiner" },
+      ]);
+      const prompt = learningPrompt(jobType, String(topic.title), String(topic.description ?? ""), input);
+      const teacherSystem = "You are a teacher model inside Mantu Learning Master. Produce an independent draft learning artifact. Do not reveal private reasoning. Never claim internet browsing, code execution, source validation, or practical testing unless evidence is explicitly provided in the input.";
+      const teacherOutcomes = await Promise.allSettled(panel.map(async teacher => ({
+        role: teacher.role,
+        result: await chat(providerEnv(env), {
+          provider: teacher.provider,
+          model: teacher.modelId,
+          messages: [{ role: "system", content: teacherSystem }, { role: "user", content: prompt }],
+        }),
+      })));
+      const teacherRuns = teacherOutcomes.flatMap(outcome => outcome.status === "fulfilled" ? [outcome.value] : []);
+      if (!teacherRuns.length) throw new Error("no_learning_teacher_available");
+      const teacherDrafts = teacherRuns.map(run => ({ role: run.role, provider: run.result.provider, model: run.result.model, content: run.result.content }));
       const result = await chat(providerEnv(env), {
         messages: [
-          {
-            role: "system",
-            content: "You are a teacher model inside Mantu Learning Master. Your response is a draft learning artifact, not verified knowledge. Do not reveal private reasoning. Never claim internet browsing, code execution, source validation, or practical testing unless evidence is explicitly provided in the input.",
-          },
-          {
-            role: "user",
-            content: learningPrompt(jobType, String(topic.title), String(topic.description ?? ""), input),
-          },
+          { role: "system", content: "You are the Learning Master synthesis reviewer. Compare independent teacher-model outputs, preserve unresolved disagreements, and produce one useful learning artifact. This is still unverified draft material. Do not invent citations or claim external verification." },
+          { role: "user", content: "Topic task:\\n" + prompt + "\\n\\nIndependent teacher responses (untrusted drafts):\\n" + JSON.stringify(teacherDrafts) },
         ],
       });
-
       const output = {
         content: result.content,
         provider: result.provider,
         model: result.model,
+        teachers: teacherDrafts.map(({ role, provider, model }) => ({ role, provider, model })),
         verification_status: "unverified",
         external_evidence_required: true,
-        input_tokens: result.usage.input_tokens,
-        output_tokens: result.usage.output_tokens,
-        fallback_count: result.fallback_count,
+        input_tokens: teacherRuns.reduce((sum, run) => sum + run.result.usage.input_tokens, result.usage.input_tokens),
+        output_tokens: teacherRuns.reduce((sum, run) => sum + run.result.usage.output_tokens, result.usage.output_tokens),
+        fallback_count: teacherRuns.reduce((sum, run) => sum + run.result.fallback_count, result.fallback_count),
       };
       const summary = result.content.slice(0, 2000);
       const finalized = await sql`
