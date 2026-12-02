@@ -25,7 +25,7 @@ type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
 const AUTH_JWKS = new URL("https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/.well-known/jwks.json");
 const JWKS = createRemoteJWKSet(AUTH_JWKS);
 
-function providerEnv(env: Env): RouterEnv {
+export function providerEnv(env: Env): RouterEnv {
   const values: RouterEnv = {};
   const providerKey = /^(GEMINI_API_KEY\d*|GROK_API_KEY\d*|OPEN_?ROUTER_?KEY\d*)$/i;
   for (const [key, value] of Object.entries(env)) {
