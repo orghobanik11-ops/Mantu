@@ -45,6 +45,11 @@ describe("Master Brain task assessment", () => {
     expect(profile.maxParallelAgents).toBe(4);
     expect(profile.requiresReview).toBe(true);
   });
+  it("recognizes multi-step engineering work written in Bengali", () => {
+    const profile = assessTask("পুরো ওয়েবসাইট এবং ডাটাবেস তৈরি করো, তারপর API ইন্টিগ্রেশন ও ডিপ্লয় করো");
+    expect(profile.category).toBe("engineering");
+    expect(profile.complexity).toBe("high");
+  });
   it("creates a policy prompt without exposing chain of thought", () => {
     const prompt = masterBrainSystemPrompt(assessTask("Research and compare AI agent frameworks"));
     expect(prompt).toContain("Master Brain");
