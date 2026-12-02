@@ -76,7 +76,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       return json({ conversation: rows[0] }, 201);
     }
 
-    const messagesMatch = url.pathname.match(/^\/learning\/conversations\/([0-9a-f-]{36})\/messages$/i);
+    const messagesMatch = url.pathname.match(/^\/learning\/conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/messages$/i);
     if (messagesMatch && request.method === "GET") {
       const conversationId = messagesMatch[1];
       const owned = await sql`
@@ -87,10 +87,14 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       if (!owned.length) return json({ error: "conversation_not_found" }, 404);
       const messages = await sql`
         select id, role, content, provider, model_id, verification_status, created_at
-        from learning.messages
-        where conversation_id = ${conversationId}::uuid and owner_user_id = ${ownerId}::uuid
+        from (
+          select id, role, content, provider, model_id, verification_status, created_at
+          from learning.messages
+          where conversation_id = ${conversationId}::uuid and owner_user_id = ${ownerId}::uuid
+          order by created_at desc
+          limit 200
+        ) recent
         order by created_at asc
-        limit 200
       `;
       return json({ messages });
     }
@@ -447,7 +451,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       return json({ evidence_id: String(created[0].id), content_hash: contentHash, verification_status: "unverified" }, 201);
     }
 
-    const reviewMatch = url.pathname.match(/^\/learning\/knowledge\/([0-9a-f-]{36})\/review$/i);
+    const reviewMatch = url.pathname.match(/^\/learning\/knowledge\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/review$/i);
     if (reviewMatch && request.method === "POST") {
       let body: { action?: unknown; notes?: unknown };
       try { body = await request.json() as typeof body; }
@@ -465,7 +469,8 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       if (body.action === "corroborate") {
         const evidence = await sql`
           select count(distinct lower(trim(es.publisher)))::int as publishers,
-            count(distinct es.uri)::int as uris, count(*)::int as evidence_count
+            count(distinct es.uri)::int as uris, count(distinct es.content_hash)::int as distinct_excerpts,
+            count(*)::int as evidence_count
           from learning.knowledge_evidence ke
           join learning.evidence_sources es on es.id = ke.evidence_id
           where ke.knowledge_id = ${knowledgeId}::uuid and ke.relation = 'supports'
@@ -475,8 +480,9 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         publisherCount = Number(evidence[0]?.publishers ?? 0);
         evidenceCount = Number(evidence[0]?.evidence_count ?? 0);
         const uriCount = Number(evidence[0]?.uris ?? 0);
-        if (publisherCount < 2 || uriCount < 2 || evidenceCount < 2) {
-          return json({ error: "independent_evidence_required", publishers: publisherCount, distinct_sources: uriCount, evidence_count: evidenceCount }, 409);
+        const distinctExcerpts = Number(evidence[0]?.distinct_excerpts ?? 0);
+        if (publisherCount < 2 || uriCount < 2 || evidenceCount < 2 || distinctExcerpts < 2) {
+          return json({ error: "independent_evidence_required", publishers: publisherCount, distinct_sources: uriCount, distinct_excerpts: distinctExcerpts, evidence_count: evidenceCount }, 409);
         }
       }
       const status = body.action === "corroborate" ? "corroborated" : "rejected";
