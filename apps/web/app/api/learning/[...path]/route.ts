@@ -6,7 +6,7 @@ async function forward(request: Request, context: RouteContext) {
   const allowedRoute = ["overview", "curricula", "jobs", "knowledge", "teachers", "evidence", "conversations", "chat", "assessments", "practical-assessments"].includes(route)
     || /^knowledge\/[0-9a-f-]{36}\/review$/i.test(route)
     || /^assessments\/[0-9a-f-]{36}\/submit$/i.test(route)
-    || /^practical-assessments\/[0-9a-f-]{36}\/(submit|review|approve)$/i.test(route)
+    || /^practical-assessments\/[0-9a-f-]{36}\/(submit|review|approve|execute)$/i.test(route)
     || /^conversations\/[0-9a-f-]{36}\/messages$/i.test(route);
   if (!allowedRoute) return Response.json({ error: "not_found" }, { status: 404 });
   const api = process.env.MANTU_API_URL;
