@@ -11,7 +11,8 @@
   "dependencies": {
     "@mantu/ai-router": "*",
     "@mantu/db": "*",
-    "@mantu/orchestrator": "*"
+    "@mantu/orchestrator": "*",
+    "jose": "^6.1.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "*",
