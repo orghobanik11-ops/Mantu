@@ -11,6 +11,8 @@ Cloudflare Worker API source for the Mantu Personal AI OS.
 - `POST /chat` — Neon Auth JWT-protected AI chat, Master Brain task assessment, provider fallback, and message persistence.
 - `GET /conversations` — authenticated conversation list.
 - `GET /agents` — authenticated system and user agent registry.
+- `POST /tasks` — create a persisted background workflow and enqueue it.
+- `GET /tasks/:id` — authenticated task/workflow status.
 - `GET /conversations/:id/messages` — authenticated conversation history.
 - `GET /memories` and `POST /memories` — authenticated user memory retrieval and storage.
 
