@@ -4,3 +4,24 @@ compatibility_date = "2026-12-02"
 
 [observability]
 enabled = true
+
+
+[[queues.producers]]
+binding = "TASK_QUEUE"
+queue = "mantu-tasks"
+
+[[queues.consumers]]
+queue = "mantu-tasks"
+max_batch_size = 1
+max_batch_timeout = 0
+max_retries = 3
+dead_letter_queue = "mantu-tasks-dlq"
+max_concurrency = 2
+retry_delay = 30
+
+[[queues.consumers]]
+queue = "mantu-tasks-dlq"
+max_batch_size = 1
+max_batch_timeout = 0
+max_retries = 0
+max_concurrency = 1
