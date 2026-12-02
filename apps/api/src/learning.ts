@@ -337,14 +337,23 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       if (!jobId) return json({ error: "job_create_failed" }, 502);
       if (inserted.length) {
         try {
-          await env.LEARNING_QUEUE.send({ job_id: jobId, owner_user_id: ownerId }, { contentType: "json" });
           await sql`
             insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
             values (${ownerId}::uuid, 'user', 'learning_job.queued', 'learning_job', ${jobId},
               ${JSON.stringify({ job_type: body.job_type, topic_id: body.topic_id })}::jsonb)
           `;
         } catch {
+          await sql`update learning.jobs set status = 'failed', last_error = 'Queue audit write failed', completed_at = now(), updated_at = now() where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid`;
+          return json({ error: "learning_job_audit_failed" }, 502);
+        }
+        try {
+          await env.LEARNING_QUEUE.send({ job_id: jobId, owner_user_id: ownerId }, { contentType: "json" });
+        } catch {
           await sql`update learning.jobs set status = 'failed', last_error = 'Queue dispatch failed', completed_at = now(), updated_at = now() where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid`;
+          await sql`
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            values (${ownerId}::uuid, 'user', 'learning_job.dispatch_failed', 'learning_job', ${jobId}, '{}'::jsonb)
+          `;
           return json({ error: "learning_job_dispatch_failed" }, 502);
         }
       }
