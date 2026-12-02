@@ -107,9 +107,11 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         if (!row || ["published","rejected","failed","paused"].includes(String(row.status))) {
           message.ack();
         } else if (row.lease_expires_at && new Date(String(row.lease_expires_at)).getTime() > Date.now()) {
-          message.ack();
+          const remaining = Math.ceil((new Date(String(row.lease_expires_at)).getTime() - Date.now()) / 1000);
+          message.retry({ delaySeconds: Math.max(5, Math.min(300, remaining)) });
         } else {
-          const delay = Math.max(5, Math.min(300, Math.ceil((new Date(String(row.next_run_at)).getTime() - Date.now()) / 1000)));
+          const nextRun = new Date(String(row.next_run_at)).getTime();
+          const delay = Number.isFinite(nextRun) ? Math.max(5, Math.min(300, Math.ceil((nextRun - Date.now()) / 1000))) : 30;
           message.retry({ delaySeconds: delay });
         }
         continue;
@@ -158,31 +160,41 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         fallback_count: result.fallback_count,
       };
       const summary = result.content.slice(0, 2000);
-      await sql.transaction([
-        sql`
-          insert into learning.teacher_sessions
-            (owner_user_id, topic_id, provider, model_id, session_kind, result_summary)
-          values (${ownerId}::uuid, ${job.topic_id}::uuid, ${result.provider}, ${result.model},
-            ${sessionKind(jobType)}, ${summary})
-        `,
-        sql`
+      const finalized = await sql`
+        with finalized as (
           update learning.jobs
           set status = 'published', output = ${JSON.stringify(output)}::jsonb,
               checkpoint = jsonb_build_object('phase', 'completed', 'worker_id', ${workerId}),
               lease_expires_at = null, completed_at = now(), updated_at = now(), last_error = null
-          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid and worker_id = ${workerId}
-        `,
-        sql`
+          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+            and worker_id = ${workerId} and lease_expires_at > now()
+          returning id
+        ),
+        session_insert as (
+          insert into learning.teacher_sessions
+            (owner_user_id, topic_id, provider, model_id, session_kind, result_summary)
+          select ${ownerId}::uuid, ${job.topic_id}::uuid, ${result.provider}, ${result.model},
+            ${sessionKind(jobType)}, ${summary}
+          from finalized returning id
+        ),
+        topic_update as (
           update learning.curriculum_topics set status = 'learning', updated_at = now()
           where id = ${job.topic_id}::uuid and status = 'not_started'
-        `,
-        sql`
+            and exists (select 1 from finalized)
+          returning id
+        ),
+        audit_insert as (
           insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-          values (${ownerId}::uuid, 'learning_worker', 'learning_job.completed', 'learning_job', ${jobId},
-            ${JSON.stringify({ job_type: jobType, provider: result.provider, model: result.model, verification_status: "unverified" })}::jsonb)
-        `,
-      ]);
-      message.ack();
+          select ${ownerId}::uuid, 'learning_worker', 'learning_job.completed', 'learning_job', ${jobId},
+            ${JSON.stringify({ job_type: jobType, provider: result.provider, model: result.model, verification_status: "unverified" })}::jsonb
+          from finalized returning id
+        )
+        select id from finalized
+      `;
+      if (!finalized.length) {
+        message.ack();
+        continue;
+      }
     } catch (error) {
       const current = await sql`
         select attempts, max_attempts from learning.jobs
