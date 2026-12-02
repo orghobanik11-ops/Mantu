@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { chat, providerStatus, type ProviderName, type ChatMessage } from "@mantu/ai-router";
+import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatMessage } from "@mantu/ai-router";
 import { checkDatabase, createDatabase } from "@mantu/db";
 import { assessTask, masterBrainSystemPrompt } from "@mantu/orchestrator";
 
@@ -66,7 +66,8 @@ export default {
         try { await checkDatabase(env.DATABASE_URL); database = "connected"; }
         catch { database = "unavailable"; }
       }
-      return json({ service: "mantu-api", database, provider_key_counts: providerStatus(env) });
+      const providers = url.searchParams.get("verify_providers") === "1" ? await verifyProviderKeys(env) : undefined;
+      return json({ service: "mantu-api", database, provider_key_counts: providerStatus(env), ...(providers ? { provider_checks: providers } : {}) });
     }
 
     if (url.pathname === "/memories" && (request.method === "GET" || request.method === "POST")) {
