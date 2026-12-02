@@ -1,0 +1,12 @@
+{
+  "name": "mantu-personal-ai-os",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @mantu/web",
+    "build": "npm run build --workspace @mantu/web"
+  }
+}
