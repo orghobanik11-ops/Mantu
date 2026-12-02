@@ -544,6 +544,15 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
       if (!uuid.test(assessmentId)) return json({ error: "invalid_assessment_id" }, 400);
       if (!env.LOADER) return json({ error: "sandbox_loader_not_configured" }, 503);
+      const recentExecutions = await sql`
+        select count(*)::int as count from learning.audit_events
+        where owner_user_id = ${ownerId}::uuid
+          and action in ('practical_assessment.executed','practical_assessment.execution_failed')
+          and created_at > now() - interval '1 minute'
+      `;
+      if (Number(recentExecutions[0]?.count ?? 0) >= 5) {
+        return json({ error: "sandbox_rate_limit_exceeded", retry_after_seconds: 60 }, 429);
+      }
 
       const claimed = await sql`
         update learning.assessments
