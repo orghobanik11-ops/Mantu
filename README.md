@@ -29,6 +29,8 @@ Mantu is a personal, web-based AI operating system built around a Master Brain, 
 
 Groq is not part of the active provider set.
 
+Cloudflare deployment credentials and release steps: [docs/deployment/cloudflare.md](docs/deployment/cloudflare.md).
+
 ## Run locally
 
 1. Copy `apps/web/.env.example` to `apps/web/.env.local`.
