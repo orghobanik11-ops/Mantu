@@ -17,7 +17,7 @@ type Failure = { provider: ProviderName; key_name: string; status?: number; reas
 const keyCooldowns = new Map<string, number>();
 const DEFAULT_MODELS: Record<ProviderName, string> = {
   gemini: "gemini-2.5-flash",
-  xai: "grok-4.3",
+  xai: "grok-4.7",
   openrouter: "openrouter/free",
 };
 const KEY_PATTERNS: Record<ProviderName, RegExp> = {
