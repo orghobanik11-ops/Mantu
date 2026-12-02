@@ -1,6 +1,6 @@
 # Learning Master AI data model
 
-The Learning Master has its own `learning` schema (13 tables). Its conversations and messages are separate from Platform conversations, messages, memories and agent workflow tables.
+The Learning Master has its own `learning` schema; the base Learning Master migration creates 13 tables and additive migration 002 adds 3 autonomous-engineering tables (16 total after both migrations). Its conversations and messages are separate from Platform conversations, messages, memories and agent workflow tables.
 
 ## Apply procedure
 
