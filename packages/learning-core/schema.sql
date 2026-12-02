@@ -124,6 +124,9 @@ create table if not exists learning.assessments (
   assessed_at timestamptz not null default now()
 );
 
+create index if not exists learning_assessments_owner_topic_idx
+  on learning.assessments(owner_user_id, topic_id, assessed_at desc);
+
 create table if not exists learning.skills (
   id uuid primary key default gen_random_uuid(),
   owner_user_id uuid not null references public.app_users(id) on delete cascade,
