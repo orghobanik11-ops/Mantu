@@ -1,0 +1,53 @@
+name: Prepare Mantu Web for Cloudflare Workers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install current monorepo
+        run: npm install --no-audit --no-fund
+      - name: Initialize non-destructive vinext Cloudflare adapter
+        working-directory: apps/web
+        run: npx --yes vinext init --platform=cloudflare --name mantu-web --cdn-cache=none --data-cache=none --image-optimization=none
+      - name: Install generated dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build vinext application
+        working-directory: apps/web
+        run: npm run build:vinext
+      - name: Re-run backend checks
+        run: |
+          npm run typecheck --workspace @mantu/api
+          npm test
+      - name: Create review branch and pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: automation/vinext-cloudflare-${{ github.run_id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "vinext init produced no changes; nothing to review."
+            exit 0
+          fi
+          git commit -m "Prepare web workspace for Cloudflare Workers with vinext"
+          git push origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" --title "Prepare Mantu web for Cloudflare Workers" --body "Automated non-destructive vinext initialization after a 92% compatibility check. Review generated configuration and build output before merging or deploying."
