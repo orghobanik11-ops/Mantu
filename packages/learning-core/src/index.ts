@@ -83,3 +83,70 @@ export function isLearningLeaseExpired(lease: WorkerLease, now = Date.now()): bo
   const expiry = Date.parse(lease.expiresAt);
   return !Number.isFinite(expiry) || expiry <= now;
 }
+
+
+export type AssessmentQuestion = {
+  id: string;
+  prompt: string;
+  options: string[];
+  correctOptionIndex: number;
+  explanation: string;
+};
+export type AssessmentAnswer = { questionId: string; selectedOptionIndex: number };
+export type AssessmentGrade = {
+  score: number;
+  maxScore: number;
+  passed: boolean;
+  correctCount: number;
+  totalQuestions: number;
+  review: { questionId: string; correct: boolean; correctOptionIndex: number; explanation: string }[];
+};
+
+/** Parse a model-generated objective assessment without trusting malformed or oversized output. */
+export function parseAssessmentDraft(raw: string): { title: string; instructions: string; questions: AssessmentQuestion[] } {
+  if (raw.length > 40_000) throw new Error("assessment_output_too_large");
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { throw new Error("assessment_output_must_be_json"); }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("assessment_output_invalid");
+  const draft = parsed as Record<string, unknown>;
+  if (typeof draft.title !== "string" || !draft.title.trim() || draft.title.length > 180) throw new Error("assessment_title_invalid");
+  if (typeof draft.instructions !== "string" || !draft.instructions.trim() || draft.instructions.length > 1000) throw new Error("assessment_instructions_invalid");
+  if (!Array.isArray(draft.questions) || draft.questions.length < 3 || draft.questions.length > 20) throw new Error("assessment_question_count_invalid");
+  const ids = new Set<string>();
+  const questions = draft.questions.map((item): AssessmentQuestion => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("assessment_question_invalid");
+    const question = item as Record<string, unknown>;
+    if (typeof question.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(question.id) || ids.has(question.id)) throw new Error("assessment_question_id_invalid");
+    ids.add(question.id);
+    if (typeof question.prompt !== "string" || !question.prompt.trim() || question.prompt.length > 1200) throw new Error("assessment_question_prompt_invalid");
+    if (!Array.isArray(question.options) || question.options.length < 2 || question.options.length > 6 ||
+        question.options.some(option => typeof option !== "string" || !option.trim() || option.length > 300)) throw new Error("assessment_options_invalid");
+    if (!Number.isInteger(question.correctOptionIndex) || Number(question.correctOptionIndex) < 0 || Number(question.correctOptionIndex) >= question.options.length) throw new Error("assessment_answer_key_invalid");
+    if (typeof question.explanation !== "string" || !question.explanation.trim() || question.explanation.length > 1000) throw new Error("assessment_explanation_invalid");
+    return { id: question.id, prompt: question.prompt.trim(), options: (question.options as string[]).map(option => option.trim()), correctOptionIndex: Number(question.correctOptionIndex), explanation: question.explanation.trim() };
+  });
+  return { title: draft.title.trim(), instructions: draft.instructions.trim(), questions };
+}
+
+/** Server-side deterministic grading. Client-supplied scores are never accepted. */
+export function gradeAssessment(questions: AssessmentQuestion[], answers: AssessmentAnswer[], threshold = 85): AssessmentGrade {
+  if (!Number.isFinite(threshold) || threshold < 1 || threshold > 100 || questions.length < 1) throw new Error("assessment_grading_config_invalid");
+  if (answers.length !== questions.length) throw new Error("assessment_answers_incomplete");
+  const expected = new Map(questions.map(question => [question.id, question]));
+  const seen = new Set<string>();
+  for (const answer of answers) {
+    const question = expected.get(answer.questionId);
+    if (!question || seen.has(answer.questionId) || !Number.isInteger(answer.selectedOptionIndex) ||
+        answer.selectedOptionIndex < 0 || answer.selectedOptionIndex >= question.options.length) throw new Error("assessment_answer_invalid");
+    seen.add(answer.questionId);
+  }
+  const review = questions.map(question => ({
+    questionId: question.id,
+    correct: answers.find(answer => answer.questionId === question.id)!.selectedOptionIndex === question.correctOptionIndex,
+    correctOptionIndex: question.correctOptionIndex,
+    explanation: question.explanation,
+  }));
+  const correctCount = review.filter(item => item.correct).length;
+  const score = Math.round((correctCount / questions.length) * 10000) / 100;
+  return { score, maxScore: 100, passed: score >= threshold, correctCount, totalQuestions: questions.length, review };
+}
