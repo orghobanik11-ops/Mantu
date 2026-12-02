@@ -266,6 +266,52 @@ describe("Learning Master practical assessment API", () => {
     expect(vi.mocked(chat)).toHaveBeenCalledTimes(2);
   });
 
+  it("makes a grounded two-provider review eligible only for a separate human approval", async () => {
+    const assessmentId = "00000000-0000-4000-8000-000000000016";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select id, questions, answers, evaluation")) return [{
+        id: assessmentId, questions: practicalChallenge.tasks, answers: practicalArtifacts,
+        evaluation: { title: practicalChallenge.title, instructions: practicalChallenge.instructions, rubric: practicalChallenge.rubric, practical_status: "submitted", skill_id: "00000000-0000-4000-8000-000000000011" },
+      }];
+      if (query.includes("with saved as")) return [{ id: assessmentId }];
+      return [];
+    });
+    vi.mocked(chat).mockImplementation(async (env: any, options: any) => ({
+      provider: options.provider, model: options.model,
+      content: JSON.stringify({ score: 94, evidence: ["if (!input)"], majorConcerns: [], limitations: [] }),
+    } as any));
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/practical-assessments/" + assessmentId + "/review", {
+      method: "POST",
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    const body = await response!.json() as any;
+    expect(response!.status).toBe(200);
+    expect(body).toMatchObject({ reviewCount: 2, independentProviderCount: 2, eligibleForHumanApproval: true, practical_status: "review_ready_for_human_approval" });
+    expect(calls.some(call => call.query.includes("update learning.skills"))).toBe(true);
+  });
+
+  it("records owner approval only after the static-review acknowledgement", async () => {
+    const assessmentId = "00000000-0000-4000-8000-000000000017";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("with target as")) return [{ id: assessmentId }];
+      return [];
+    });
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/practical-assessments/" + assessmentId + "/approve", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ acknowledge_static_review_only: true }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(200);
+    expect(await response!.json()).toMatchObject({ skill_status: "approved", approval_basis: "static_artifact_review_only", sandbox_execution: "not_available" });
+    const update = calls.find(call => call.query.includes("with target as"));
+    expect(update?.query).toContain("status = 'approved'");
+    expect(update?.query).toContain("learning.audit_events");
+  });
+
   it("requires explicit acknowledgement before static-review-only human approval", async () => {
     const assessmentId = "00000000-0000-4000-8000-000000000015";
     const response = await handleLearningRequest(new Request("https://mantu.test/learning/practical-assessments/" + assessmentId + "/approve", {
