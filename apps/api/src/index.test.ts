@@ -38,11 +38,13 @@ describe("Mantu Worker readiness", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("reports ready only when Neon, Queue, KV, and Neon Object Storage are connected", async () => {
+  it("reports ready only when both Neon databases, both Queue bindings, KV, and Neon Object Storage are connected", async () => {
     const env = {
       DATABASE_URL: "postgres://private-value",
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
       NEON_FILES_FUNCTION_URL: "https://files.test/",
       TASK_QUEUE: { send: vi.fn() },
+      LEARNING_QUEUE: { send: vi.fn() },
       KEY_HEALTH: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
       GEMINI_API_KEY1: "never-return-this",
     };
@@ -53,16 +55,26 @@ describe("Mantu Worker readiness", () => {
     expect(body.status).toBe("ready");
     expect(body.database).toBe("connected");
     expect(body.file_storage).toBe("connected");
-    expect(body.bindings).toEqual({ task_queue: "configured", provider_health_kv: "configured", file_storage_function: "configured" });
+    expect(body.learning_database).toBe("connected");
+    expect(body.bindings).toEqual({
+      task_queue: "configured",
+      learning_queue: "configured",
+      learning_database: "configured",
+      provider_health_kv: "configured",
+      file_storage_function: "configured",
+    });
     expect(body.provider_key_counts.total).toBe(11);
     expect(JSON.stringify(body)).not.toContain("private-value");
+    expect(JSON.stringify(body)).not.toContain("learning-private-value");
     expect(JSON.stringify(body)).not.toContain("never-return-this");
   });
 
   it("returns not_ready when the Queue binding is missing", async () => {
     const env = {
       DATABASE_URL: "postgres://private-value",
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
       NEON_FILES_FUNCTION_URL: "https://files.test/",
+      LEARNING_QUEUE: { send: vi.fn() },
       KEY_HEALTH: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
     };
     const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any);
@@ -77,8 +89,10 @@ describe("Mantu Worker readiness", () => {
     vi.mocked(checkDatabase).mockRejectedValueOnce(new Error("connection refused"));
     const env = {
       DATABASE_URL: "postgres://private-value",
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
       NEON_FILES_FUNCTION_URL: "https://files.test/",
       TASK_QUEUE: { send: vi.fn() },
+      LEARNING_QUEUE: { send: vi.fn() },
       KEY_HEALTH: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
     };
     const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any);
