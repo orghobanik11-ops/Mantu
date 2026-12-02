@@ -3,9 +3,9 @@ type RouteContext = { params: Promise<{ path: string[] }> };
 async function forward(request: Request, context: RouteContext) {
   const { path } = await context.params;
   const route = path.join("/");
-  if (!["overview", "curricula", "jobs", "knowledge", "teachers"].includes(route)) {
-    return Response.json({ error: "not_found" }, { status: 404 });
-  }
+  const allowedRoute = ["overview", "curricula", "jobs", "knowledge", "teachers", "evidence"].includes(route)
+    || /^knowledge\/[0-9a-f-]{36}\/review$/i.test(route);
+  if (!allowedRoute) return Response.json({ error: "not_found" }, { status: 404 });
   const api = process.env.MANTU_API_URL;
   const authorization = request.headers.get("authorization");
   if (!api) return Response.json({ error: "api_not_configured" }, { status: 503 });
