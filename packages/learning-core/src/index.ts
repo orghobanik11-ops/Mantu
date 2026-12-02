@@ -230,11 +230,16 @@ export function validatePracticalSubmission(challenge: PracticalChallenge, artif
   if (!Array.isArray(artifacts) || artifacts.length !== challenge.tasks.length) return { accepted: false, reasons: ["practical_artifacts_incomplete"] };
   const expected = new Set(challenge.tasks.map(task => task.id));
   const seen = new Set<string>();
+  let totalArtifactCharacters = 0;
   for (const item of artifacts) {
     if (!item || !expected.has(item.taskId) || seen.has(item.taskId)) { reasons.push("practical_artifact_task_invalid"); continue; }
     seen.add(item.taskId);
     if (!["text", "code", "url"].includes(item.artifactType)) reasons.push("practical_artifact_type_invalid");
     if (typeof item.artifact !== "string" || item.artifact.trim().length < 40 || item.artifact.length > 20_000) reasons.push("practical_artifact_size_invalid");
+    else {
+      totalArtifactCharacters += item.artifact.length;
+      if (totalArtifactCharacters > 30_000) reasons.push("practical_artifacts_total_too_large");
+    }
     if (item.artifactType === "url") {
       try {
         const url = new URL(item.artifact);
