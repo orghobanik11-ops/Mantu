@@ -56,5 +56,9 @@ jobs:
             if (health.status !== "ok") throw new Error("Worker is not healthy");
             if (health.database !== "configured") throw new Error("DATABASE_URL is not configured");
             if (health.provider_key_counts?.total !== 11) throw new Error("Expected 11 configured provider keys");
-            console.log("Worker health OK; database configured; 11 provider keys detected.");
+            if (health.provider_key_counts?.active_total !== 6) throw new Error("Expected six free-first active keys while xAI billing guard is off");
+            if (health.provider_key_counts?.xai_enabled !== false) throw new Error("xAI billing guard must remain off by default");
+            if (health.bindings?.task_queue !== "configured") throw new Error("Task Queue binding is missing");
+            if (health.bindings?.provider_health_kv !== "configured") throw new Error("Provider health KV binding is missing");
+            console.log("Worker health OK; database configured; 11 keys detected; six free-first keys active; queue and KV bound.");
           '
