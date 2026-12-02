@@ -70,6 +70,30 @@ export default {
       return json({ service: "mantu-api", database, provider_key_counts: providerStatus(env), ...(providers ? { provider_checks: providers } : {}) });
     }
 
+    if (url.pathname === "/agents" && request.method === "GET") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set updated_at = now()
+          returning id
+        `;
+        const agents = await sql`
+          select id, name, agent_type, description, enabled, config
+          from public.agents
+          where user_id is null or user_id = ${users[0].id}::uuid
+          order by user_id nulls first, name
+        `;
+        return json({ agents });
+      } catch (error) {
+        return json({ error: "agent_registry_failed", detail: safeError(error) }, 502);
+      }
+    }
+
     if (url.pathname === "/memories" && (request.method === "GET" || request.method === "POST")) {
       const identity = await authenticatedUser(request);
       if (!identity) return json({ error: "unauthorized" }, 401);
