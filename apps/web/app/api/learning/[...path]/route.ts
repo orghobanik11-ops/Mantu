@@ -7,7 +7,8 @@ async function forward(request: Request, context: RouteContext) {
     || /^knowledge\/[0-9a-f-]{36}\/review$/i.test(route)
     || /^assessments\/[0-9a-f-]{36}\/submit$/i.test(route)
     || /^practical-assessments\/[0-9a-f-]{36}\/(submit|review|approve|execute)$/i.test(route)
-    || /^conversations\/[0-9a-f-]{36}\/messages$/i.test(route);
+    || /^conversations\/[0-9a-f-]{36}\/messages$/i.test(route)
+    || /^engineering-runs\/[0-9a-f-]{36}(?:\/(pause|resume|cancel))?$/i.test(route);
   if (!allowedRoute) return Response.json({ error: "not_found" }, { status: 404 });
   const api = process.env.MANTU_API_URL;
   const authorization = request.headers.get("authorization");
