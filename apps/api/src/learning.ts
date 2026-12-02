@@ -103,6 +103,14 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         return json({ error: "message_must_be_1_to_4000_characters" }, 400);
       }
       const messageText = body.message.trim();
+      const recentMessages = await sql`
+        select count(*)::int as count from learning.messages
+        where owner_user_id = ${ownerId}::uuid and role = 'user'
+          and created_at > now() - interval '1 minute'
+      `;
+      if (Number(recentMessages[0]?.count ?? 0) >= 10) {
+        return json({ error: "learning_chat_rate_limited", retry_after_seconds: 60 }, 429);
+      }
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
       let conversationId: string;
       if (typeof body.conversation_id === "string") {
