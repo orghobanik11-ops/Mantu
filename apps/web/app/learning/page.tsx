@@ -116,7 +116,7 @@ export default function LearningMasterPage() {
 
   async function startIngestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const sources = sourceUrls.split(/\\r?\\n/).map(value => value.trim()).filter(Boolean);
+    const sources = sourceUrls.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
     if (!ingestTopicId || sources.length < 1 || sources.length > 5) {
       setError("Choose a curriculum stage and provide 1–5 HTTPS source URLs, one per line.");
       return;
