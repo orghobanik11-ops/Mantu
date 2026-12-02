@@ -61,5 +61,5 @@ jobs:
             if (health.provider_key_counts?.xai_enabled !== false) throw new Error("xAI billing guard must remain off by default");
             if (health.bindings?.task_queue !== "configured") throw new Error("Task Queue binding is missing");
             if (health.bindings?.provider_health_kv !== "configured") throw new Error("Provider health KV binding is missing");
-            console.log("Worker health OK; database configured; 11 keys detected; six free-first keys active; queue and KV bound.");
+            console.log("Worker ready; Neon database connection verified; 11 keys detected; six free-first keys active; queue and KV bound.");
           '
