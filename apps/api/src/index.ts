@@ -560,14 +560,28 @@ export default {
           continue;
         }
 
+        // Claim the task atomically. Duplicate queue deliveries see no eligible row and are acked,
+        // while SKIP LOCKED prevents two consumers from running the same task concurrently.
         const tasks = await sql`
-          select t.id, t.status, t.input, t.output, w.user_id, w.conversation_id
-          from public.agent_tasks t
-          inner join public.workflow_runs w on w.id = t.workflow_run_id
-          where t.id = ${task_id}::uuid and w.id = ${workflow_run_id}::uuid
-          limit 1
+          with candidate as (
+            select t.id, t.status as previous_status, t.input, t.output, w.user_id, w.conversation_id
+            from public.agent_tasks t
+            inner join public.workflow_runs w on w.id = t.workflow_run_id
+            where t.id = ${task_id}::uuid
+              and w.id = ${workflow_run_id}::uuid
+              and t.status in ('queued', 'reviewing')
+            for update of t skip locked
+          )
+          update public.agent_tasks as t
+          set status = 'running',
+              started_at = coalesce(t.started_at, now()),
+              retry_count = t.retry_count + 1
+          from candidate
+          where t.id = candidate.id
+          returning t.id, candidate.previous_status, candidate.input, candidate.output,
+                    candidate.user_id, candidate.conversation_id
         `;
-        if (!tasks.length || tasks[0].status === "completed") {
+        if (!tasks.length) {
           message.ack();
           continue;
         }
@@ -587,7 +601,7 @@ export default {
         let inputTokens = 0;
         let outputTokens = 0;
 
-        if (task.status === "reviewing" && reviewer_task_id) {
+        if (task.output && reviewer_task_id) {
           const saved = typeof task.output === "string" ? JSON.parse(task.output) : task.output as Record<string, unknown>;
           draftContent = String(saved.content ?? "");
           finalProvider = saved.provider as ProviderName;
@@ -595,10 +609,6 @@ export default {
           inputTokens = Number(saved.input_tokens ?? 0);
           outputTokens = Number(saved.output_tokens ?? 0);
         } else {
-          await sql`
-            update public.agent_tasks set status = 'running', started_at = coalesce(started_at, now()), retry_count = retry_count + 1
-            where id = ${task_id}::uuid
-          `;
           const history = await sql`
             select role, content from public.messages
             where conversation_id = ${task.conversation_id}::uuid
