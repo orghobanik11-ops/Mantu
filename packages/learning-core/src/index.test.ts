@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFoundationalCurriculum, canTransitionJob, selectTeacherPanel, summarizeDebate, transitionLearningJob, validateKnowledgeCandidate, parseAssessmentDraft, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, type LearningJob } from "./index";
+import { buildFoundationalCurriculum, canTransitionJob, selectTeacherPanel, summarizeDebate, transitionLearningJob, validateKnowledgeCandidate, parseAssessmentDraft, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, validateSandboxCodeArtifacts, PRACTICAL_SANDBOX_POLICY, type LearningJob } from "./index";
 describe("learning job lifecycle", () => {
  const job: LearningJob = { id:"job-1", topic:"testing", status:"queued", attempts:0, idempotencyKey:"topic:testing:v1" };
  it("supports checkpointed progress",()=>{ expect(canTransitionJob("queued","claimed")).toBe(true); expect(transitionLearningJob(job,"claimed","lease").checkpoint).toBe("lease"); });
@@ -138,5 +138,28 @@ describe("evidence-gated practical assessments", () => {
       ...independent.slice(0, 1),
       { ...independent[1], majorConcerns: ["Test evidence is missing"] },
     ]).reasons).toContain("reviewers_report_major_concerns");
+  });
+});
+
+
+describe("practical sandbox execution policy", () => {
+  it("only accepts bounded JavaScript code artifacts and fixes network/CPU limits", () => {
+    const result = validateSandboxCodeArtifacts([
+      { taskId: "task_1", artifactType: "code", artifact: "export const answer = 42; // bounded" },
+      { taskId: "task_2", artifactType: "text", artifact: "not executable text artifact" },
+    ]);
+    expect(result.accepted).toBe(true);
+    expect(result.codeArtifacts).toHaveLength(1);
+    expect(PRACTICAL_SANDBOX_POLICY).toMatchObject({ language: "javascript", maxArtifacts: 3, cpuMs: 50, network: "disabled" });
+  });
+  it("rejects missing code, duplicate task IDs, too many artifacts and oversized code", () => {
+    expect(validateSandboxCodeArtifacts([{ taskId: "t", artifactType: "text", artifact: "x" }]).reasons).toContain("sandbox_no_code_artifacts");
+    expect(validateSandboxCodeArtifacts([
+      { taskId: "t", artifactType: "code", artifact: "const a = 1;" },
+      { taskId: "t", artifactType: "code", artifact: "const b = 2;" },
+    ]).reasons).toContain("sandbox_artifact_task_invalid");
+    const tooMany = [1,2,3,4].map(n => ({ taskId: "t"+n, artifactType: "code", artifact: "const value = "+n+";" }));
+    expect(validateSandboxCodeArtifacts(tooMany).reasons).toContain("sandbox_too_many_code_artifacts");
+    expect(validateSandboxCodeArtifacts([{ taskId: "large", artifactType: "code", artifact: "x".repeat(8_001) }]).reasons).toContain("sandbox_code_too_large");
   });
 });
