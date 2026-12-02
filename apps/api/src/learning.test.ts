@@ -338,4 +338,68 @@ describe("Learning Master practical assessment API", () => {
     expect(response!.status).toBe(400);
     expect(calls.some(call => call.query.includes("update learning.skills"))).toBe(false);
   });
+
+  it("executes only owner-owned code in a no-network isolate without marking mastery", async () => {
+    const executionId = "00000000-0000-4000-8000-000000000021";
+    let loaderOptions: any;
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select count(*)::int as count from learning.audit_events")) return [{ count: 0 }];
+      if (query.includes("returning id, questions, answers, evaluation")) return [{
+        id: executionId, questions: practicalChallenge.tasks, answers: practicalArtifacts,
+        evaluation: { practical_status: "submitted", skill_id: "00000000-0000-4000-8000-000000000022",
+          runtime_execution: { status: "running" } },
+      }];
+      if (query.includes("with updated as")) return [{ id: executionId }];
+      return [];
+    });
+    const loader = {
+      load(options: any) {
+        loaderOptions = options;
+        return { getEntrypoint: () => ({ run: async () => ({ success: true, result: 42, logs: ["ok"] }) }) };
+      },
+    };
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/practical-assessments/" + executionId + "/execute", { method: "POST" },
+    ), { LEARNING_DATABASE_URL: "postgres://learning", LOADER: loader as any },
+    { subject: "auth-subject", name: null, email: null });
+    const body = await response!.json() as any;
+    expect(response!.status).toBe(200);
+    expect(body).toMatchObject({ mastery_verified: false, skill_status: "draft", runtime_execution: { status: "completed" } });
+    expect(loaderOptions.globalOutbound).toBeNull();
+    expect(loaderOptions.limits.cpuMs).toBe(50);
+    expect(loaderOptions.modules["guest.js"]).toContain("return input.trim()");
+    expect(calls.some(call => call.query.includes("owner_user_id = ?"))).toBe(true);
+    expect(calls.some(call => call.query.includes("practical_assessment.executed"))).toBe(true);
+    expect(calls.some(call => call.query.includes("set status = 'tested'"))).toBe(false);
+  });
+
+  it("fails closed when the Worker Loader binding is unavailable", async () => {
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/practical-assessments/" + assessmentId + "/execute", { method: "POST" },
+    ), { LEARNING_DATABASE_URL: "postgres://learning" },
+    { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(503);
+    expect((await response!.json() as any).error).toBe("sandbox_loader_not_configured");
+    expect(calls.some(call => call.query.includes("update learning.assessments"))).toBe(false);
+  });
+
+  it("rate-limits owner execution attempts before claiming an assessment", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select count(*)::int as count from learning.audit_events")) return [{ count: 5 }];
+      return [];
+    });
+    const loader = { load: () => ({ getEntrypoint: () => ({ run: async () => ({ success: true }) }) }) };
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/practical-assessments/" + assessmentId + "/execute", { method: "POST" },
+    ), { LEARNING_DATABASE_URL: "postgres://learning", LOADER: loader as any },
+    { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(429);
+    expect(calls.some(call => call.query.includes("update learning.assessments"))).toBe(false);
+  });
 });
