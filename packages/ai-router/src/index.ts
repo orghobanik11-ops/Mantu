@@ -36,7 +36,7 @@ function candidates(env: RouterEnv, requested?: ProviderName, model?: string): C
 }
 
 function geminiContents(messages: ChatMessage[]) {
-  const system = messages.filter(m => m.role === "system").map(m => m.content).join("\\n\\n");
+  const system = messages.filter(m => m.role === "system").map(m => m.content).join("\n\n");
   const contents = messages.filter(m => m.role !== "system").map(m => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content }],
