@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatMessage, type RouterEnv } from "@mantu/ai-router";
 import { checkDatabase, createDatabase } from "@mantu/db";
-import { assessTask, masterBrainSystemPrompt } from "@mantu/orchestrator";
+import { assessTask, masterBrainSystemPrompt, specialistAgentTypes } from "@mantu/orchestrator";
 
 type Env = {
   [key: string]: unknown;
@@ -152,14 +152,23 @@ export default {
           conversationId = created[0].id as string;
         }
         const profile = assessTask(body.prompt.trim());
+        const specialistTypes = specialistAgentTypes(profile);
+        const specialistPlan = specialistTypes.map((agentType, index) => ({
+          id: `specialist_${index + 1}`,
+          agent_type: agentType,
+          name: `${agentType.replaceAll("_", " ")} specialist`,
+          status: "queued",
+          depends_on: [],
+        }));
         const plan = {
           complexity: profile.complexity,
           category: profile.category,
           suggested_parallel_capacity: profile.maxParallelAgents,
           review_required: profile.requiresReview,
           tasks: [
-            { agent_type: "master_brain", name: "Master Brain execution", status: "queued" },
-            ...(profile.requiresReview ? [{ agent_type: "reviewer", name: "Reviewer validation", status: "queued" }] : []),
+            ...specialistPlan,
+            { id: "master_brain", agent_type: "master_brain", name: "Master Brain synthesis", status: "queued", depends_on: specialistPlan.map(task => task.id) },
+            ...(profile.requiresReview ? [{ id: "reviewer", agent_type: "reviewer", name: "Reviewer validation", status: "queued", depends_on: ["master_brain"] }] : []),
           ],
         };
         const workflowRows = await sql`
@@ -168,7 +177,29 @@ export default {
           returning id
         `;
         const workflowId = workflowRows[0].id as string;
-        const agentRows = await sql`
+        const specialistTasks: Array<{ id: string; agent_type: string }> = [];
+        for (const agentType of specialistTypes) {
+          const specialistAgent = await sql`
+            select id from public.agents
+            where user_id is null and agent_type = ${agentType} and enabled = true
+            limit 1
+          `;
+          const specialistTask = await sql`
+            insert into public.agent_tasks (workflow_run_id, agent_id, task_name, task_description, input, status, priority)
+            values (
+              ${workflowId}::uuid,
+              ${specialistAgent[0]?.id ?? null}::uuid,
+              ${agentType.replaceAll("_", " ")} specialist,
+              ${`Produce focused, actionable findings for: ${body.prompt.trim().slice(0, 400)}`},
+              ${JSON.stringify({ role: agentType, prompt: body.prompt.trim(), category: profile.category, complexity: profile.complexity })}::jsonb,
+              'queued',
+              ${priority}
+            )
+            returning id
+          `;
+          specialistTasks.push({ id: specialistTask[0].id as string, agent_type: agentType });
+        }
+        const masterAgent = await sql`
           select id from public.agents
           where user_id is null and agent_type = 'master_brain' and enabled = true
           limit 1
@@ -177,8 +208,8 @@ export default {
           insert into public.agent_tasks (workflow_run_id, agent_id, task_name, task_description, input, status, priority)
           values (
             ${workflowId}::uuid,
-            ${agentRows[0]?.id ?? null}::uuid,
-            'Master Brain execution',
+            ${masterAgent[0]?.id ?? null}::uuid,
+            'Master Brain synthesis',
             ${body.prompt.trim().slice(0, 500)},
             ${JSON.stringify({ prompt: body.prompt.trim(), category: profile.category, complexity: profile.complexity })}::jsonb,
             'queued',
@@ -187,9 +218,15 @@ export default {
           returning id
         `;
         const taskId = taskRows[0].id as string;
+        for (const specialist of specialistTasks) {
+          await sql`
+            insert into public.task_dependencies (task_id, depends_on_task_id)
+            values (${taskId}::uuid, ${specialist.id}::uuid)
+          `;
+        }
         let reviewerTaskId: string | undefined;
         if (profile.requiresReview) {
-          const reviewerRows = await sql`
+          const reviewerAgent = await sql`
             select id from public.agents
             where user_id is null and agent_type = 'reviewer' and enabled = true
             limit 1
@@ -198,7 +235,7 @@ export default {
             insert into public.agent_tasks (workflow_run_id, agent_id, task_name, task_description, input, status, priority)
             values (
               ${workflowId}::uuid,
-              ${reviewerRows[0]?.id ?? null}::uuid,
+              ${reviewerAgent[0]?.id ?? null}::uuid,
               'Reviewer validation',
               'Independently validate the Master Brain result against the user's request.',
               ${JSON.stringify({ role: "reviewer", prompt: body.prompt.trim() })}::jsonb,
@@ -218,13 +255,16 @@ export default {
           values (${conversationId}::uuid, 'user', ${body.prompt.trim()}, 'completed')
         `;
         try {
+          for (const specialist of specialistTasks) {
+            await env.TASK_QUEUE.send({ workflow_run_id: workflowId, task_id: specialist.id }, { contentType: "json" });
+          }
           await env.TASK_QUEUE.send({ workflow_run_id: workflowId, task_id: taskId, ...(reviewerTaskId ? { reviewer_task_id: reviewerTaskId } : {}) }, { contentType: "json" });
         } catch (queueError) {
           await sql`update public.agent_tasks set status = 'failed', error_report = 'Queue send failed', completed_at = now() where workflow_run_id = ${workflowId}::uuid`;
           await sql`update public.workflow_runs set status = 'failed', completed_at = now() where id = ${workflowId}::uuid`;
           throw queueError;
         }
-        return json({ workflow_run_id: workflowId, task_id: taskId, reviewer_task_id: reviewerTaskId ?? null, conversation_id: conversationId, status: "queued", plan }, 202);
+        return json({ workflow_run_id: workflowId, task_id: taskId, specialist_task_ids: specialistTasks.map(task => task.id), reviewer_task_id: reviewerTaskId ?? null, conversation_id: conversationId, status: "queued", plan }, 202);
       } catch (error) {
         return json({ error: "task_enqueue_failed", detail: safeError(error) }, 502);
       }
