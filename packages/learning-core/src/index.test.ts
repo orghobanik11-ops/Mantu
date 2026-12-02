@@ -150,7 +150,7 @@ describe("practical sandbox execution policy", () => {
     ]);
     expect(result.accepted).toBe(true);
     expect(result.codeArtifacts).toHaveLength(1);
-    expect(PRACTICAL_SANDBOX_POLICY).toMatchObject({ language: "javascript", maxArtifacts: 3, cpuMs: 50, network: "disabled" });
+    expect(PRACTICAL_SANDBOX_POLICY).toMatchObject({ language: "javascript", maxArtifacts: 3, maxCodeBytes: 8_000, maxOutputBytes: 12_000, maxLogEntries: 20, cpuMs: 50, network: "disabled" });
   });
   it("rejects missing code, duplicate task IDs, too many artifacts and oversized code", () => {
     expect(validateSandboxCodeArtifacts([{ taskId: "t", artifactType: "text", artifact: "x" }]).reasons).toContain("sandbox_no_code_artifacts");
