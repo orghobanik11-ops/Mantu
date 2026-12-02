@@ -8,6 +8,10 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace @mantu/web",
-    "build": "npm run build --workspace @mantu/web"
+    "build": "npm run build --workspace @mantu/web",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.4"
   }
 }
