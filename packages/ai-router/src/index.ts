@@ -1,9 +1,5 @@
 export type ProviderName = "gemini" | "xai" | "openrouter";
-export type RouterEnv = {
-  GEMINI_API_KEY1?: string; GEMINI_API_KEY2?: string; GEMINI_API_KEY3?: string; GEMINI_API_KEY4?: string;
-  Grok_API_KEY1?: string; GROK_API_KEY2?: string; GROK_API_KEY3?: string; GROK_API_KEY4?: string; GROK_API_KEY5?: string;
-  OPEN_ROUTER_KEY1?: string;
-};
+export type RouterEnv = { [key: string]: string | undefined };
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 export type RouteRequest = {
   messages: ChatMessage[];
@@ -20,15 +16,21 @@ const DEFAULT_MODELS: Record<ProviderName, string> = {
   openrouter: "openai/gpt-4o-mini",
 };
 
+function numberedKeys(env: RouterEnv, pattern: RegExp): string[] {
+  return Object.entries(env)
+    .filter(([name, value]) => pattern.test(name) && !!value?.trim())
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }))
+    .map(([, value]) => value as string);
+}
+
 function candidates(env: RouterEnv, requested?: ProviderName, model?: string): Candidate[] {
   const all: Candidate[] = [
-    ...[env.GEMINI_API_KEY1, env.GEMINI_API_KEY2, env.GEMINI_API_KEY3, env.GEMINI_API_KEY4]
-      .filter((v): v is string => !!v.trim())
+    ...numberedKeys(env, /^GEMINI_API_KEY\\d*$/i)
       .map(key => ({ provider: "gemini" as const, key, model: model || DEFAULT_MODELS.gemini })),
-    ...[env.Grok_API_KEY1, env.GROK_API_KEY2, env.GROK_API_KEY3, env.GROK_API_KEY4, env.GROK_API_KEY5]
-      .filter((v): v is string => !!v.trim())
+    ...numberedKeys(env, /^GROK_API_KEY\\d*$/i)
       .map(key => ({ provider: "xai" as const, key, model: model || DEFAULT_MODELS.xai })),
-    ...(env.OPEN_ROUTER_KEY1?.trim() ? [{ provider: "openrouter" as const, key: env.OPEN_ROUTER_KEY1, model: model || DEFAULT_MODELS.openrouter }] : []),
+    ...numberedKeys(env, /^OPEN_?ROUTER_?KEY\\d*$/i)
+      .map(key => ({ provider: "openrouter" as const, key, model: model || DEFAULT_MODELS.openrouter })),
   ];
   return requested ? all.filter(x => x.provider === requested) : all;
 }
@@ -96,8 +98,8 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
 
 export function providerStatus(env: RouterEnv) {
   return {
-    gemini: [env.GEMINI_API_KEY1, env.GEMINI_API_KEY2, env.GEMINI_API_KEY3, env.GEMINI_API_KEY4].filter(v => !!v?.trim()).length,
-    xai: [env.Grok_API_KEY1, env.GROK_API_KEY2, env.GROK_API_KEY3, env.GROK_API_KEY4, env.GROK_API_KEY5].filter(v => !!v?.trim()).length,
-    openrouter: Number(Boolean(env.OPEN_ROUTER_KEY1?.trim())),
+    gemini: numberedKeys(env, /^GEMINI_API_KEY\\d*$/i).length,
+    xai: numberedKeys(env, /^GROK_API_KEY\\d*$/i).length,
+    openrouter: numberedKeys(env, /^OPEN_?ROUTER_?KEY\\d*$/i).length,
   };
 }
