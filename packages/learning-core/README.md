@@ -45,3 +45,9 @@ Vector embeddings, external vector DB, GPU model training, model-weight storage 
 ## Practical runtime boundary
 
 The Learning Core exposes a fixed JavaScript sandbox policy and validates code artifacts before execution. The initial runner supports synchronous JavaScript only, at most three artifacts per assessment, 8 KB per artifact, 50 ms CPU, a 2 second host timeout, and no outbound network. Execution output is evidence only and does not promote a skill to tested/mastered or knowledge to verified. See `docs/architecture/practical-execution-sandbox.md` for the runtime boundary and rollout gates.
+
+## Autonomous Engineering Agent foundation
+
+The additive migration `migrations/002_autonomous_engineering.sql` creates owner-scoped engineering runs, dependency-aware tasks, and a transactional dispatch outbox. It is separate from Learning Master jobs and Platform workflow tables. The authenticated API exposes `GET|POST /learning/engineering-runs`; creation validates task IDs, dependency graphs, protected-branch restrictions, acceptance criteria, and bounded task/time/cost budgets. Initial ready tasks are written to the outbox in the same SQL statement as the run and task records.
+
+**Important:** this is the durable planning/API foundation only. The migration has not been applied automatically, outbox dispatch is not yet connected to a dedicated engineering queue, and no repository patch execution is enabled. Do not describe a run as executing until the queue dispatcher, lease-aware worker, isolated patch runner, independent reviewer, and operational credentials have been configured and tested. Apply migration 002 to `learning-master-dev` only after reviewing it; production remains untouched.
