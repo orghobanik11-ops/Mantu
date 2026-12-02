@@ -1,13 +1,27 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AuthGate } from '@/components/auth-gate';
 import { authClient } from '@/lib/auth-client';
 import { Activity, ArrowUp, AudioLines, Bot, ChevronDown, FileText, FolderKanban, Globe2, LayoutDashboard, Menu, Mic, Moon, Paperclip, Plus, Search, Send, Settings2, Sparkles, Sun, X, Workflow, WandSparkles, Github, Archive, ShieldCheck, MoreHorizontal } from 'lucide-react';
 
 const quick = [{icon:WandSparkles,title:'Create something',desc:'Build an app, website or workflow'},{icon:Globe2,title:'Deep research',desc:'Explore a topic and verify sources'},{icon:FolderKanban,title:'Work on a project',desc:'Continue where you left off'},{icon:Workflow,title:'Plan a task',desc:'Break a goal into clear steps'}];
-const chats=['Build my personal AI OS','Research: agent orchestration','Landing page concepts','Neon database planning'];
+
 function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}}){
- const [theme,setTheme]=useState<'dark'|'light'>('dark'),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<{role:'user'|'assistant';content:string}[]>([]),[activity,setActivity]=useState(true),[sidebar,setSidebar]=useState(true),[modelOpen,setModelOpen]=useState(false),[model,setModel]=useState('Auto · Mantu Router'),[toast,setToast]=useState(false),[conversationId,setConversationId]=useState<string|null>(null),[sending,setSending]=useState(false);
+ const [theme,setTheme]=useState<'dark'|'light'>('dark'),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<{role:'user'|'assistant';content:string}[]>([]),[activity,setActivity]=useState(true),[sidebar,setSidebar]=useState(true),[modelOpen,setModelOpen]=useState(false),[model,setModel]=useState('Auto · Mantu Router'),[toast,setToast]=useState(false),[conversationId,setConversationId]=useState<string|null>(null),[sending,setSending]=useState(false),[chats,setChats]=useState<{id:string;title:string}[]>([]);
+ useEffect(()=>{refreshChats();},[]);
+ async function refreshChats(){
+  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+   const response=await fetch('/api/chat',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
+   if(response.ok){const data=await response.json();setChats(data.conversations??[]);}
+  }catch{}
+ }
+ async function openConversation(id:string){
+  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+   const response=await fetch(`/api/conversations/${id}/messages`,{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
+   const data=await response.json();if(!response.ok)throw new Error(data.error??'Could not load conversation');
+   setConversationId(id);setMessages((data.messages??[]).filter((m:any)=>m.role==='user'||m.role==='assistant').map((m:any)=>({role:m.role,content:m.content})));
+  }catch(error){setToast(true);}
+ }
  async function send(value=prompt){
  const v=value.trim();if(!v||sending)return;
  setPrompt('');setSending(true);setMessages(p=>[...p,{role:'user',content:v}]);
@@ -19,7 +33,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
   const data=await response.json();
   if(!response.ok)throw new Error(data.detail||data.error||'The AI request failed.');
   setConversationId(data.conversation_id);
-  setMessages(p=>[...p,{role:'assistant',content:data.message.content}]);
+  setMessages(p=>[...p,{role:'assistant',content:data.message.content}]);refreshChats();
  }catch(error){setMessages(p=>[...p,{role:'assistant',content:`I could not complete that request: ${error instanceof Error?error.message:'Unknown error'}`}]);}
  finally{setSending(false);}
 }
@@ -27,7 +41,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
  <header className="topbar"><div className="brand-area"><button className="icon-button mobile-menu" onClick={()=>setSidebar(!sidebar)} aria-label="Toggle sidebar"><Menu size={18}/></button><div className="brand-mark"><AudioLines size={19}/></div><span className="brand-name">mantu</span><span className="brand-badge">PERSONAL AI OS</span></div>
  <div className="topbar-center"><button className="model-picker" onClick={()=>setModelOpen(!modelOpen)}><span className="status-dot"/>{model}<ChevronDown size={14}/></button>{modelOpen&&<div className="model-menu">{['Auto · Mantu Router','Gemini','Grok','OpenRouter'].map(m=><button key={m} onClick={()=>{setModel(m);setModelOpen(false)}}>{m}</button>)}</div>}</div>
  <div className="topbar-actions"><button className="icon-button" aria-label="Settings"><Settings2 size={17}/></button><button className="avatar" title={user.email??"Account"} onClick={()=>authClient.signOut().then(()=>window.location.reload())}>{(user.name??user.email??"M").slice(0,1).toUpperCase()}</button></div></header>
- <div className="workspace">{sidebar&&<aside className="sidebar"><button className="new-chat" onClick={()=>{setMessages([]);setConversationId(null)}}><Plus size={16}/> New chat <span>⌘ K</span></button><div className="side-search"><Search size={15}/><input placeholder="Search conversations"/><kbd>⌘ F</kbd></div><div className="nav-group-label">WORKSPACE</div><nav className="main-nav">{[['Chat',Bot],['Dashboard',LayoutDashboard],['Projects',FolderKanban],['Research',Globe2],['Files',FileText],['Agents',Activity]].map(([label,Icon]:any)=><button key={label} className={'nav-item '+(label==='Chat'?'selected':'')}><Icon size={16}/>{label}</button>)}</nav><div className="nav-group-label recent-label">RECENT CHATS <MoreHorizontal size={14}/></div><div className="chat-list">{chats.map(c=><button key={c} className="history-item"><span className="history-dot"/>{c}</button>)}</div><div className="sidebar-bottom"><button className="nav-item"><Github size={16}/> Integrations</button><button className="nav-item"><Archive size={16}/> Skills library</button><div className="profile-card"><div className="profile-avatar">M</div><div><strong>My workspace</strong><small>Personal account</small></div><MoreHorizontal size={17}/></div></div></aside>}
+ <div className="workspace">{sidebar&&<aside className="sidebar"><button className="new-chat" onClick={()=>{setMessages([]);setConversationId(null)}}><Plus size={16}/> New chat <span>⌘ K</span></button><div className="side-search"><Search size={15}/><input placeholder="Search conversations"/><kbd>⌘ F</kbd></div><div className="nav-group-label">WORKSPACE</div><nav className="main-nav">{[['Chat',Bot],['Dashboard',LayoutDashboard],['Projects',FolderKanban],['Research',Globe2],['Files',FileText],['Agents',Activity]].map(([label,Icon]:any)=><button key={label} className={'nav-item '+(label==='Chat'?'selected':'')}><Icon size={16}/>{label}</button>)}</nav><div className="nav-group-label recent-label">RECENT CHATS <MoreHorizontal size={14}/></div><div className="chat-list">{chats.map(c=><button key={c.id} className="history-item" onClick={()=>openConversation(c.id)}><span className="history-dot"/>{c.title}</button>)}</div><div className="sidebar-bottom"><button className="nav-item"><Github size={16}/> Integrations</button><button className="nav-item"><Archive size={16}/> Skills library</button><div className="profile-card"><div className="profile-avatar">M</div><div><strong>My workspace</strong><small>Personal account</small></div><MoreHorizontal size={17}/></div></div></aside>}
  <section className="main-content"><div className="content-toolbar"><div className="crumb"><span>Chat</span><span className="crumb-muted">/ Personal workspace</span></div><div className="toolbar-right"><span className="secure-label"><ShieldCheck size={13}/> Private workspace</span><button className="activity-toggle" onClick={()=>setActivity(!activity)}><Activity size={15}/> Activity</button></div></div>
  <div className="chat-scroll"><div className="chat-column">{messages.length===0&&<div className="welcome-block"><div className="orb-wrap"><div className="orb-core"><div className="orb-shine"/></div><div className="orb-ring ring-a"/><div className="orb-ring ring-b"/><div className="orb-spark spark-a"/><div className="orb-spark spark-b"/></div><div className="eyebrow"><span className="eyebrow-line"/> YOUR AI, YOUR WORKSPACE <span className="eyebrow-line"/></div><h1>What can we <span>create</span><br/>together?</h1><p className="welcome-copy">Think out loud. Make a plan. Build something extraordinary.<br/>Mantu is here to help you move from idea to done.</p><div className="quick-grid">{quick.map(({icon:Icon,title,desc})=><button className="quick-card" key={title} onClick={()=>send(title)}><span className="quick-icon"><Icon size={17}/></span><span className="quick-title">{title}</span><span className="quick-desc">{desc}</span><ArrowUp size={14} className="quick-arrow"/></button>)}</div></div>}
  <div className="messages-list">{sending&&<div className="message-row assistant"><div className="message-label"><span className="mini-brand"><AudioLines size={12}/></span> MANTU</div><div className="message-content">Thinking…</div></div>}{messages.map((m,i)=><div className={'message-row '+m.role} key={i}><div className="message-label">{m.role==='user'?'YOU':<><span className="mini-brand"><AudioLines size={12}/></span> MANTU</>}</div><div className="message-content">{m.content}</div></div>)}</div></div></div>
