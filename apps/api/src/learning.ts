@@ -113,6 +113,9 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         return json({ error: "engineering_tasks_must_be_1_to_40" }, 400);
       }
       const rawTasks = body.tasks as Array<Record<string, unknown>>;
+      if (rawTasks.some(task => !task || typeof task !== "object" || Array.isArray(task))) {
+        return json({ error: "engineering_task_must_be_object" }, 400);
+      }
       const planTasks = rawTasks.map((task, index) => ({
         id: typeof task.id === "string" ? task.id : `task_${index + 1}`,
         name: typeof task.title === "string" ? task.title : "",
