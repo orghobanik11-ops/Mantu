@@ -34,6 +34,85 @@ describe("Learning Master assessment API", () => {
     vi.mocked(createDatabase).mockReturnValue({ sql } as any);
   });
 
+  it("creates an owner-scoped engineering run with dependency-aware outbox entries", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("with run_insert as")) return [{
+        run_id: "00000000-0000-4000-8000-000000000010",
+        task_count: 2,
+        ready_task_count: 1,
+      }];
+      return [];
+    });
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/engineering-runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        goal: "Implement safe worker",
+        repository: "orghobanik11-ops/Mantu",
+        base_ref: "architecture/two-brain-foundation",
+        work_branch: "engineering/safe-worker",
+        tasks: [
+          { id: "schema", title: "Add schema", instructions: "Create additive migration", acceptance_criteria: ["Migration is additive"] },
+          { id: "worker", title: "Add worker", instructions: "Implement bounded worker", depends_on: ["schema"] },
+        ],
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+
+    const body = await response!.json() as any;
+    expect(response!.status).toBe(201);
+    expect(body).toMatchObject({ task_count: 2, ready_task_count: 1, status: "queued", dispatch_status: "outbox_pending" });
+    const insert = calls.find(call => call.query.includes("with run_insert as"));
+    expect(insert).toBeDefined();
+    expect(insert!.query).toContain("learning.engineering_runs");
+    expect(insert!.query).toContain("learning.engineering_tasks");
+    expect(insert!.query).toContain("learning.engineering_task_outbox");
+    const serialized = insert!.values.find(value => typeof value === "string" && value.includes("acceptance_criteria"));
+    expect(serialized).toBeDefined();
+    const taskData = JSON.parse(String(serialized));
+    expect(taskData).toHaveLength(2);
+    expect(taskData[1].depends_on).toEqual([taskData[0].id]);
+  });
+
+  it("rejects cyclic engineering plans before writing run records", async () => {
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/engineering-runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        goal: "Invalid plan",
+        repository: "orghobanik11-ops/Mantu",
+        base_ref: "feature/base",
+        work_branch: "feature/work",
+        tasks: [
+          { id: "a", title: "Task A", instructions: "A", depends_on: ["b"] },
+          { id: "b", title: "Task B", instructions: "B", depends_on: ["a"] },
+        ],
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(400);
+    expect((await response!.json() as any).error).toMatch(/cycle/i);
+    expect(calls.some(call => call.query.includes("with run_insert as"))).toBe(false);
+  });
+
+  it("rejects engineering plans with invalid task metadata", async () => {
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/engineering-runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        goal: "Invalid task",
+        repository: "orghobanik11-ops/Mantu",
+        base_ref: "feature/base",
+        work_branch: "feature/work",
+        tasks: [{ id: "a", title: "", instructions: "Missing title" }],
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(400);
+    expect((await response!.json() as any).error).toBe("engineering_task_title_or_instructions_invalid");
+    expect(calls.some(call => call.query.includes("with run_insert as"))).toBe(false);
+  });
+
   it("does not expose assessment answer keys before submission", async () => {
     const response = await handleLearningRequest(new Request("https://mantu.test/learning/assessments"),
       { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
