@@ -407,8 +407,7 @@ export default {
         if (taskProfile.requiresReview) {
           try {
             const review = await chat(providerEnv(env), {
-              provider: result.provider,
-              model: result.model,
+              ...(body.provider ? { provider: result.provider, model: result.model } : {}),
               messages: [
                 {
                   role: "system",
@@ -619,8 +618,6 @@ export default {
               where id = ${reviewer_task_id}::uuid
             `;
             const review = await chat(providerEnv(env), {
-              provider: finalProvider,
-              model: finalModel,
               messages: [
                 {
                   role: "system",
