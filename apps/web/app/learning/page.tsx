@@ -171,6 +171,90 @@ export default function LearningMasterPage() {
     finally { setBusy(false); }
   }
 
+
+  async function createPracticalAssessment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const challenge = JSON.parse(practicalChallengeDraft);
+      const bearer = await token();
+      if (!bearer) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/learning/practical-assessments", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, "content-type": "application/json" },
+        body: JSON.stringify({ skill_name: practicalSkillName.trim(), description: practicalSkillDescription.trim(), challenge }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || data.error || "Could not create practical assessment");
+      setNotice("Practical challenge created. Submit your artifact when ready; no code will be executed.");
+      setPracticalSkillName(""); setPracticalSkillDescription("");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Challenge JSON is invalid.");
+    } finally { setBusy(false); }
+  }
+
+  async function submitPracticalArtifacts(assessment: PracticalAssessment) {
+    let artifacts: unknown;
+    try { artifacts = JSON.parse(practicalArtifactDrafts[assessment.id] ?? "[]"); }
+    catch { setError("Artifact submission must be valid JSON."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const bearer = await token();
+      if (!bearer) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/learning/practical-assessments/" + assessment.id + "/submit", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, "content-type": "application/json" },
+        body: JSON.stringify({ artifacts }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || data.error || "Could not submit practical artifacts");
+      setNotice("Artifacts saved. The system has not executed your code.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not submit practical artifacts"); }
+    finally { setBusy(false); }
+  }
+
+  async function reviewPracticalAssessment(assessmentId: string) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const bearer = await token();
+      if (!bearer) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/learning/practical-assessments/" + assessmentId + "/review", {
+        method: "POST", headers: { authorization: "Bearer " + bearer },
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || data.error || "Could not review practical work");
+      setNotice(data.eligibleForHumanApproval
+        ? "Two independent static reviews are complete. Human approval is now available; runtime execution was not performed."
+        : "The reviews found concerns or missing evidence. Revise the artifact and submit it again.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not review practical work"); }
+    finally { setBusy(false); }
+  }
+
+  async function approvePracticalAssessment(assessmentId: string) {
+    if (!staticApprovalAcknowledged[assessmentId]) {
+      setError("Acknowledge that this is static review only and no sandbox execution occurred.");
+      return;
+    }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const bearer = await token();
+      if (!bearer) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/learning/practical-assessments/" + assessmentId + "/approve", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, "content-type": "application/json" },
+        body: JSON.stringify({ acknowledge_static_review_only: true }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || data.error || "Could not approve skill");
+      setNotice("Skill approved on the basis of static artifact review only—not sandbox-tested mastery.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not approve skill"); }
+    finally { setBusy(false); }
+  }
+
   async function startIngestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const sources = sourceUrls.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
