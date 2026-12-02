@@ -19,6 +19,8 @@ export default function LearningMasterPage() {
   const [teacherSessions, setTeacherSessions] = useState<TeacherSession[]>([]);
   const [topic, setTopic] = useState("");
   const [description, setDescription] = useState("");
+  const [ingestTopicId, setIngestTopicId] = useState("");
+  const [sourceUrls, setSourceUrls] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -110,6 +112,31 @@ export default function LearningMasterPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function startIngestion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const sources = sourceUrls.split(/\\r?\\n/).map(value => value.trim()).filter(Boolean);
+    if (!ingestTopicId || sources.length < 1 || sources.length > 5) {
+      setError("Choose a curriculum stage and provide 1–5 HTTPS source URLs, one per line.");
+      return;
+    }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const bearer = await token();
+      if (!bearer) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/learning/jobs", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, "content-type": "application/json" },
+        body: JSON.stringify({ topic_id: ingestTopicId, job_type: "ingest", idempotency_key: crypto.randomUUID(), input: { sources, requested_from: "learning_dashboard" } }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || data.error || "Could not queue source ingestion");
+      setSourceUrls("");
+      setNotice("Source ingestion queued. Only configured HTTPS hostnames can be fetched; collected material and AI conclusions remain unverified.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not queue source ingestion"); }
+    finally { setBusy(false); }
   }
 
   async function addEvidence(event: FormEvent<HTMLFormElement>, knowledgeId: string) {
@@ -230,6 +257,19 @@ export default function LearningMasterPage() {
           <textarea value={description} onChange={event => setDescription(event.target.value)} maxLength={1000} rows={3} placeholder="What should the Learning Master be able to understand or do?" style={{ width: "100%", padding: 12, borderRadius: 10, border: "1px solid rgba(150,160,190,.25)", background: "rgba(0,0,0,.16)", color: "inherit", resize: "vertical", boxSizing: "border-box" }}/>
           <button type="submit" disabled={busy || !topic.trim()} style={{ width: "100%", marginTop: 14, display: "inline-flex", justifyContent: "center", alignItems: "center", gap: 8, padding: 12, border: 0, borderRadius: 11, background: "#7566ed", color: "white", fontWeight: 600, cursor: "pointer", opacity: busy ? .6 : 1 }}>{busy ? "Creating…" : "Create curriculum"} <Plus size={16}/></button>
           <p style={{ fontSize: 11, opacity: .55, lineHeight: 1.5, marginBottom: 0 }}>Creates four progressive stages: fundamentals, principles, applied practice and advanced synthesis.</p>
+        </form>
+      </section>
+
+      <section style={{ border: "1px solid rgba(150,160,190,.18)", borderRadius: 18, padding: 20, marginTop: 18, background: "rgba(255,255,255,.025)" }}>
+        <h2 style={{ fontSize: 17, margin: "0 0 8px" }}>Collect learning sources</h2>
+        <p style={{ fontSize: 12, opacity: .65, lineHeight: 1.5 }}>Submit 1–5 HTTPS pages. The worker fetches only exact hostnames configured by the Mantu operator, rejects redirects and unsupported files, and stores the retrieved text as unverified evidence.</p>
+        <form onSubmit={startIngestion} style={{ display: "grid", gap: 9 }}>
+          <select required value={ingestTopicId} onChange={event => setIngestTopicId(event.target.value)} style={{ padding: 10, borderRadius: 8, background: "#111827", color: "inherit", border: "1px solid rgba(150,160,190,.25)" }}>
+            <option value="">Choose curriculum stage…</option>
+            {curricula.flatMap(item => item.topics.map(stage => <option key={stage.id} value={stage.id}>{item.title} · {stage.title}</option>))}
+          </select>
+          <textarea value={sourceUrls} onChange={event => setSourceUrls(event.target.value)} rows={4} placeholder={"https://docs.example.org/guide\\nhttps://research.example.org/paper"} style={{ width: "100%", boxSizing: "border-box", padding: 11, borderRadius: 9, border: "1px solid rgba(150,160,190,.25)", background: "rgba(0,0,0,.16)", color: "inherit", resize: "vertical" }} />
+          <button type="submit" disabled={busy || !ingestTopicId || !sourceUrls.trim()} style={{ justifySelf: "start", padding: "9px 14px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Queue source ingestion</button>
         </form>
       </section>
 
