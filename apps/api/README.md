@@ -29,4 +29,4 @@ Neon Auth JWT signatures are verified against the branch JWKS endpoint. Provider
 
 ## Deployment note
 
-This source is not live until the monorepo is bundled and deployed to the Cloudflare Worker. The current GitHub deploy workflow requires the repository secret `CLOUDFLARE_API_TOKEN` and repository variable `CLOUDFLARE_ACCOUNT_ID`. A skipped deployment is not a successful runtime deployment.
+This source is not live until the monorepo is bundled and deployed to the Cloudflare Worker. The current GitHub deploy workflow requires the repository secret `CLOUDFLARE_API_TOKEN`. A skipped deployment is not a successful runtime deployment.
