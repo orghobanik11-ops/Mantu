@@ -6,8 +6,8 @@ import { ArrowLeft, BookOpen, BrainCircuit, CheckCircle2, Clock3, GraduationCap,
 import { authClient } from "@/lib/auth-client";
 
 type Overview = { curricula: number; jobs: number; active_jobs: number; verified_knowledge: number; assessments: number };
-type Curriculum = { id: string; title: string; description: string | null; status: string; topic_count: number; mastered_topics: number; created_at: string };
-type Job = { id: string; job_type: string; status: string; attempts: number; last_error: string | null; created_at: string };
+type Curriculum = { id: string; title: string; description: string | null; status: string; topic_count: number; mastered_topics: number; created_at: string; topics: { id: string; title: string; level: number; status: string }[] };
+type Job = { id: string; job_type: string; status: string; attempts: number; last_error: string | null; created_at: string; output?: { content?: string; verification_status?: string; external_evidence_required?: boolean } | null };
 type Knowledge = { id: string; topic: string | null; claim: string; verification_status: string; confidence: number; updated_at: string };
 
 export default function LearningMasterPage() {
@@ -84,6 +84,30 @@ export default function LearningMasterPage() {
     }
   }
 
+
+  async function startJob(topicId: string, level: number) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const bearer = await token();
+      if (!bearer) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/learning/jobs", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, "content-type": "application/json" },
+        body: JSON.stringify({ topic_id: topicId, job_type: level === 0 ? "discover" : "practice", idempotency_key: crypto.randomUUID(), input: { requested_from: "learning_dashboard" } }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || data.error || "Could not queue learning job");
+      setNotice(data.deduplicated ? "This learning request already exists." : "Learning task queued. Teacher-model output remains unverified until evidence is added.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not queue learning job");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const metrics = [
     { label: "Curricula", value: overview?.curricula ?? 0, icon: BookOpen },
     { label: "Learning jobs", value: overview?.jobs ?? 0, icon: Clock3 },
@@ -122,6 +146,13 @@ export default function LearningMasterPage() {
               {item.description && <p style={{ opacity: .65, fontSize: 13 }}>{item.description}</p>}
               <div style={{ fontSize: 12, opacity: .65, marginTop: 10 }}>{item.mastered_topics}/{item.topic_count} stages mastered</div>
               <div style={{ height: 5, borderRadius: 8, background: "rgba(150,160,190,.18)", marginTop: 7, overflow: "hidden" }}><div style={{ height: "100%", width: `${item.topic_count ? item.mastered_topics / item.topic_count * 100 : 0}%`, background: "#8e80ff" }}/></div>
+
+              <div style={{ display: "grid", gap: 7, marginTop: 12 }}>
+                {(item.topics ?? []).map(stage => <div key={stage.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, fontSize: 12 }}>
+                  <span style={{ opacity: .78 }}>L{stage.level + 1} · {stage.title}</span>
+                  <button disabled={busy} onClick={() => void startJob(stage.id, stage.level)} style={{ border: "1px solid rgba(150,160,190,.25)", borderRadius: 8, padding: "5px 9px", background: "transparent", color: "inherit", cursor: "pointer", whiteSpace: "nowrap" }}>Generate lesson</button>
+                </div>)}
+              </div>
             </article>)}
           </div>}
         </div>
@@ -140,7 +171,7 @@ export default function LearningMasterPage() {
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 18, marginTop: 18 }}>
         <div style={{ border: "1px solid rgba(150,160,190,.18)", borderRadius: 18, padding: 20, background: "rgba(255,255,255,.025)" }}>
           <h2 style={{ fontSize: 17, margin: "0 0 14px" }}>Recent learning jobs</h2>
-          {jobs.length === 0 ? <p style={{ opacity: .6, fontSize: 13 }}>No learning jobs have been scheduled yet.</p> : jobs.slice(0, 8).map(job => <div key={job.id} style={{ padding: "10px 0", borderBottom: "1px solid rgba(150,160,190,.12)", display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13 }}><span>{job.job_type}</span><span style={{ opacity: .65 }}>{job.status}</span></div>)}
+          {jobs.length === 0 ? <p style={{ opacity: .6, fontSize: 13 }}>No learning jobs have been scheduled yet.</p> : jobs.slice(0, 8).map(job => <div key={job.id} style={{ padding: "10px 0", borderBottom: "1px solid rgba(150,160,190,.12)", fontSize: 13 }}><div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}><span>{job.job_type}</span><span style={{ opacity: .65 }}>{job.status}</span></div>{job.output?.content && <p style={{ opacity: .68, fontSize: 12, lineHeight: 1.5, margin: "7px 0 0" }}>{job.output.content.slice(0, 240)}{job.output.content.length > 240 ? "…" : ""}</p>}{job.output?.verification_status && <small style={{ opacity: .5 }}>Output: {job.output.verification_status} · external evidence required</small>}{job.last_error && <small style={{ display: "block", color: "#ffaaa8", marginTop: 5 }}>{job.last_error}</small>}</div>)}
         </div>
         <div style={{ border: "1px solid rgba(150,160,190,.18)", borderRadius: 18, padding: 20, background: "rgba(255,255,255,.025)" }}>
           <h2 style={{ fontSize: 17, margin: "0 0 14px" }}>Verified knowledge</h2>
