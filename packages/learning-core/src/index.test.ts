@@ -110,6 +110,15 @@ describe("evidence-gated practical assessments", () => {
     expect(validatePracticalSubmission(parsed, [{
       taskId: "implementation", artifactType: "url", artifact: "http://example.com/" + "a".repeat(50),
     }]).reasons).toContain("practical_artifact_url_invalid");
+    const twoTask = parsePracticalChallengeDraft(JSON.stringify({
+      ...challenge,
+      tasks: [...challenge.tasks, { ...challenge.tasks[0], id: "documentation" }],
+    }));
+    const oversized = [
+      { taskId: "implementation", artifactType: "code" as const, artifact: "A".repeat(16_000) },
+      { taskId: "documentation", artifactType: "text" as const, artifact: "B".repeat(16_000) },
+    ];
+    expect(validatePracticalSubmission(twoTask, oversized).reasons).toContain("practical_artifacts_total_too_large");
   });
   it("requires independent evidence-backed reviews and never auto-approves mastery", () => {
     const oneReview = [{
