@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2 3 4 5 6; do
-            if curl --fail --silent --show-error https://mantu.orghobanik11.workers.dev/health -o health.json; then
+            if curl --fail --silent --show-error https://mantu.orghobanik11.workers.dev/ready -o ready.json; then
               break
             fi
             if [ "$attempt" -eq 6 ]; then
@@ -52,9 +52,9 @@ jobs:
           done
           node -e '
             const fs = require("node:fs");
-            const health = JSON.parse(fs.readFileSync("health.json", "utf8"));
-            if (health.status !== "ok") throw new Error("Worker is not healthy");
-            if (health.database !== "configured") throw new Error("DATABASE_URL is not configured");
+            const health = JSON.parse(fs.readFileSync("ready.json", "utf8"));
+            if (health.status !== "ready") throw new Error("Worker readiness check failed");
+            if (health.database !== "connected") throw new Error("Neon database connection failed");
             if (health.provider_key_counts?.total !== 11) throw new Error("Expected 11 configured provider keys");
             if (health.provider_key_counts?.gemini !== 4 || health.provider_key_counts?.xai !== 5 || health.provider_key_counts?.openrouter !== 2) throw new Error("Provider key distribution must be Gemini 4, Grok 5, OpenRouter 2");
             if (health.provider_key_counts?.active_total !== 6) throw new Error("Expected six free-first active keys while xAI billing guard is off");
