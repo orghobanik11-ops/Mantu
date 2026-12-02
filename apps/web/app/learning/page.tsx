@@ -8,7 +8,7 @@ import { authClient } from "@/lib/auth-client";
 type Overview = { curricula: number; jobs: number; active_jobs: number; verified_knowledge: number; assessments: number };
 type Curriculum = { id: string; title: string; description: string | null; status: string; topic_count: number; mastered_topics: number; created_at: string; topics: { id: string; title: string; level: number; status: string }[] };
 type Job = { id: string; job_type: string; status: string; attempts: number; last_error: string | null; created_at: string; output?: { content?: string; verification_status?: string; external_evidence_required?: boolean } | null };
-type Knowledge = { id: string; topic: string | null; claim: string; verification_status: string; confidence: number; updated_at: string };
+type Knowledge = { id: string; topic: string | null; claim: string; explanation?: string; verification_status: string; confidence: number; evidence_count: number; updated_at: string };
 type TeacherSession = { id: string; topic: string | null; provider: string; model_id: string; session_kind: string; result_summary: string | null; created_at: string };
 
 export default function LearningMasterPage() {
@@ -112,6 +112,64 @@ export default function LearningMasterPage() {
     }
   }
 
+  async function addEvidence(event: FormEvent<HTMLFormElement>, knowledgeId: string) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const bearer = await token();
+      if (!bearer) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/learning/evidence", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, "content-type": "application/json" },
+        body: JSON.stringify({
+          knowledge_id: knowledgeId,
+          source_kind: values.get("source_kind"),
+          uri: values.get("uri"),
+          title: values.get("title"),
+          publisher: values.get("publisher"),
+          license: values.get("license"),
+          excerpt: values.get("excerpt"),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || data.error || "Could not add evidence");
+      form.reset();
+      setNotice("Evidence saved with a SHA-256 excerpt fingerprint. The knowledge remains unverified until reviewed.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add evidence");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reviewKnowledge(knowledgeId: string, action: "corroborate" | "reject") {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const bearer = await token();
+      if (!bearer) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/learning/knowledge/" + knowledgeId + "/review", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, "content-type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || data.error || "Could not review knowledge");
+      setNotice(action === "corroborate" ? "Knowledge marked corroborated after independent-source review." : "Knowledge candidate rejected.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not review knowledge");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const metrics = [
     { label: "Curricula", value: overview?.curricula ?? 0, icon: BookOpen },
     { label: "Learning jobs", value: overview?.jobs ?? 0, icon: Clock3 },
@@ -178,8 +236,26 @@ export default function LearningMasterPage() {
           {jobs.length === 0 ? <p style={{ opacity: .6, fontSize: 13 }}>No learning jobs have been scheduled yet.</p> : jobs.slice(0, 8).map(job => <div key={job.id} style={{ padding: "10px 0", borderBottom: "1px solid rgba(150,160,190,.12)", fontSize: 13 }}><div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}><span>{job.job_type}</span><span style={{ opacity: .65 }}>{job.status}</span></div>{job.output?.content && <p style={{ opacity: .68, fontSize: 12, lineHeight: 1.5, margin: "7px 0 0" }}>{job.output.content.slice(0, 240)}{job.output.content.length > 240 ? "…" : ""}</p>}{job.output?.verification_status && <small style={{ opacity: .5 }}>Output: {job.output.verification_status} · external evidence required</small>}{job.last_error && <small style={{ display: "block", color: "#ffaaa8", marginTop: 5 }}>{job.last_error}</small>}</div>)}
         </div>
         <div style={{ border: "1px solid rgba(150,160,190,.18)", borderRadius: 18, padding: 20, background: "rgba(255,255,255,.025)" }}>
-          <h2 style={{ fontSize: 17, margin: "0 0 14px" }}>Verified knowledge</h2>
-          {knowledge.length === 0 ? <p style={{ opacity: .6, fontSize: 13 }}>Verified knowledge will appear here after evidence-backed learning is connected.</p> : knowledge.slice(0, 8).map(item => <div key={item.id} style={{ padding: "10px 0", borderBottom: "1px solid rgba(150,160,190,.12)" }}><div style={{ fontSize: 13 }}>{item.claim}</div><div style={{ fontSize: 11, opacity: .6, marginTop: 5 }}>{item.topic ?? "General"} · {item.verification_status}</div></div>)}
+          <h2 style={{ fontSize: 17, margin: "0 0 14px" }}>Knowledge review</h2>
+          {knowledge.length === 0 ? <p style={{ opacity: .6, fontSize: 13 }}>Teacher-generated learning candidates will appear here. They are not trusted by the Platform until evidence is reviewed.</p> : knowledge.slice(0, 8).map(item => <article key={item.id} style={{ padding: "12px 0", borderBottom: "1px solid rgba(150,160,190,.12)" }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>{item.claim}</div>
+            {item.explanation && <p style={{ fontSize: 12, lineHeight: 1.55, opacity: .72, whiteSpace: "pre-wrap" }}>{item.explanation.slice(0, 700)}{item.explanation.length > 700 ? "…" : ""}</p>}
+            <div style={{ fontSize: 11, opacity: .65, margin: "6px 0 10px" }}>{item.topic ?? "General"} · {item.verification_status} · {item.evidence_count ?? 0} evidence sources</div>
+            {item.verification_status === "unverified" && <form onSubmit={(event) => addEvidence(event, item.id)} style={{ display: "grid", gap: 7, padding: 10, borderRadius: 10, background: "rgba(255,255,255,.025)" }}>
+              <strong style={{ fontSize: 12 }}>Add an independent source you have reviewed</strong>
+              <select name="source_kind" defaultValue="documentation" style={{ width: "100%", padding: 8, borderRadius: 7, background: "#111827", color: "inherit", border: "1px solid rgba(150,160,190,.25)" }}>
+                <option value="documentation">Official documentation</option><option value="research">Research paper</option><option value="repository">Code repository</option><option value="educational_media">Educational material</option><option value="other">Other</option>
+              </select>
+              <input name="title" required maxLength={300} placeholder="Source title" style={{ padding: 8, borderRadius: 7, background: "#111827", color: "inherit", border: "1px solid rgba(150,160,190,.25)" }} />
+              <input name="publisher" required maxLength={180} placeholder="Publisher / organization (e.g. W3C)" style={{ padding: 8, borderRadius: 7, background: "#111827", color: "inherit", border: "1px solid rgba(150,160,190,.25)" }} />
+              <input name="uri" type="url" required placeholder="https:// source URL" style={{ padding: 8, borderRadius: 7, background: "#111827", color: "inherit", border: "1px solid rgba(150,160,190,.25)" }} />
+              <input name="license" maxLength={300} placeholder="License (optional)" style={{ padding: 8, borderRadius: 7, background: "#111827", color: "inherit", border: "1px solid rgba(150,160,190,.25)" }} />
+              <textarea name="excerpt" required minLength={40} maxLength={8000} rows={3} placeholder="Paste the relevant excerpt (40–8000 characters)" style={{ padding: 8, borderRadius: 7, background: "#111827", color: "inherit", border: "1px solid rgba(150,160,190,.25)" }} />
+              <button type="submit" disabled={busy} style={{ padding: "8px 12px", borderRadius: 7, border: 0, background: "#334155", color: "white", cursor: "pointer" }}>Save evidence</button>
+            </form>}
+            {item.verification_status === "unverified" && <button type="button" disabled={busy || (item.evidence_count ?? 0) < 2} onClick={() => reviewKnowledge(item.id, "corroborate")} style={{ marginTop: 8, marginRight: 8, padding: "7px 10px", borderRadius: 7, border: "1px solid rgba(90,180,130,.45)", background: "transparent", color: "inherit", cursor: "pointer", opacity: (item.evidence_count ?? 0) < 2 ? .45 : 1 }}>Review & corroborate</button>}
+            {item.verification_status === "unverified" && <button type="button" disabled={busy} onClick={() => reviewKnowledge(item.id, "reject")} style={{ marginTop: 8, padding: "7px 10px", borderRadius: 7, border: "1px solid rgba(220,100,100,.35)", background: "transparent", color: "inherit", cursor: "pointer" }}>Reject</button>}
+          </article>)}
         </div>
       </section>
       <section style={{ border: "1px solid rgba(150,160,190,.18)", borderRadius: 18, padding: 20, marginTop: 18, background: "rgba(255,255,255,.025)" }}>
