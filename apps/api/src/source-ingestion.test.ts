@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from "vitest";
+import { fetchLearningSource, fetchLearningSources, validateLearningSourceUrl } from "./source-ingestion";
+
+describe("Learning Master source ingestion safety", () => {
+  it("requires HTTPS and an exact configured hostname", () => {
+    expect(() => validateLearningSourceUrl("http://docs.example.org/a", ["docs.example.org"])).toThrow("source_host_not_allowed");
+    expect(() => validateLearningSourceUrl("https://sub.docs.example.org/a", ["docs.example.org"])).toThrow("source_host_not_allowed");
+    expect(() => validateLearningSourceUrl("https://docs.example.org/a#section", ["docs.example.org"]).hash).toBe("");
+  });
+
+  it.each([
+    "https://localhost/",
+    "https://127.0.0.1/",
+    "https://192.168.1.10/",
+    "https://[::1]/",
+    "https://metadata.google.internal/",
+    "https://user:pass@docs.example.org/",
+    "https://docs.example.org:8443/",
+  ])("rejects unsafe URL %s", url => {
+    expect(() => validateLearningSourceUrl(url, ["docs.example.org"])).toThrow();
+  });
+
+  it("rejects redirects instead of following them to an unchecked host", async () => {
+    const fetcher = vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://127.0.0.1/" } }));
+    const result = await fetchLearningSource("https://docs.example.org/start", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_redirect_rejected" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][1]).toMatchObject({ redirect: "manual" });
+  });
+
+  it("extracts text, hashes it, and records the source hostname", async () => {
+    const fetcher = vi.fn(async () => new Response(
+      "<html><head><title>Trusted Docs</title></head><body><script>ignore()</script><h1>Heading</h1><p>" + "Useful learning material. ".repeat(12) + "</p></body></html>",
+      { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+    ));
+    const result = await fetchLearningSource("https://docs.example.org/guide", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.source.title).toBe("Trusted Docs");
+      expect(result.source.publisher).toBe("docs.example.org");
+      expect(result.source.content).not.toContain("ignore()");
+      expect(result.source.contentHash).toMatch(/^[a-f0-9]{64}$/);
+    }
+  });
+
+  it("rejects unsupported content types and enforces the exact host allowlist", async () => {
+    const fetcher = vi.fn(async () => new Response("binary", { headers: { "content-type": "application/pdf" } }));
+    const unsupported = await fetchLearningSource("https://docs.example.org/file.pdf", ["docs.example.org"], fetcher as any);
+    expect(unsupported).toMatchObject({ ok: false, error: "source_content_type_unsupported" });
+    const blocked = await fetchLearningSource("https://evil.example.net/", ["docs.example.org"], fetcher as any);
+    expect(blocked).toMatchObject({ ok: false, error: "source_host_not_allowed" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects oversized response bodies", async () => {
+    const fetcher = vi.fn(async () => new Response("x".repeat(257 * 1024), { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/large", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_too_large" });
+  });
+
+  it("requires one to five URLs and an explicit allowlist", async () => {
+    expect(await fetchLearningSources([], "docs.example.org")).toMatchObject({ sources: [], failures: [{ error: "source_list_must_contain_1_to_5_urls" }] });
+    expect(await fetchLearningSources(["https://docs.example.org/"], undefined)).toMatchObject({ sources: [], failures: [{ error: "source_allowlist_not_configured" }] });
+  });
+});
