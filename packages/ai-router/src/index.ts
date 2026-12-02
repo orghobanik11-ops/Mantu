@@ -35,7 +35,7 @@ function numberedKeys(env: RouterEnv, pattern: RegExp): Array<{ name: string; va
 function candidates(env: RouterEnv, requested?: ProviderName, model?: string): Candidate[] {
   const providers: ProviderName[] = requested ? [requested] : ["gemini", "openrouter", "xai"];
   return providers.flatMap(provider => numberedKeys(env, KEY_PATTERNS[provider]).map(item => ({
-    provider, keyName: item.name, keyId: `${item.name}:${hashKey(item.value)}`, key: item.value, model: model || DEFAULT_MODELS[provider],
+    provider, keyName: item.name, keyId: item.name, key: item.value, model: model || DEFAULT_MODELS[provider],
   })));
 }
 function geminiContents(messages: ChatMessage[]) {
@@ -97,11 +97,6 @@ function classifyHttp(response: Response): { reason: string; cooldown: number; r
   if (status === 400 || status === 422) return { reason: "request_or_model_not_supported", cooldown: 0, retryable: false };
   if (status === 404) return { reason: "model_or_endpoint_not_found", cooldown: 60_000, retryable: true };
   return { reason: "provider_http_error", cooldown: 10_000, retryable: true };
-}
-function hashKey(value: string): string {
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
-  return (hash >>> 0).toString(16);
 }
 async function setCooldown(env: RouterEnv, route: Candidate, duration: number) {
   if (duration <= 0) return;
