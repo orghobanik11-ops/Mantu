@@ -14,19 +14,15 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Check deployment credentials
-        id: credentials
+      - name: Require deployment credentials
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "Cloudflare deploy skipped: repository secret CLOUDFLARE_API_TOKEN is not configured."
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Missing repository secret CLOUDFLARE_API_TOKEN. Add a scoped Cloudflare API token before deploying."
+            exit 1
           fi
       - name: Checkout
-        if: steps.credentials.outputs.configured == 'true'
         uses: actions/checkout@v4
       - name: Setup Node
         if: steps.credentials.outputs.configured == 'true'
