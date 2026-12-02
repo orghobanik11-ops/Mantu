@@ -6,10 +6,10 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Mantu configured provider keys", () => {
   it("counts all eleven numbered provider keys without exposing values", () => {
     expect(providerStatus({
-      GEMINI_API_KEY1: "g1", GEMINI_API_KEY2: "g2", GEMINI_API_KEY3: "g3", GEMINI_API_KEY4: "g4", GEMINI_API_KEY5: "g5",
+      GEMINI_API_KEY1: "g1", GEMINI_API_KEY2: "g2", GEMINI_API_KEY3: "g3", GEMINI_API_KEY4: "g4",
       Grok_API_KEY1: "x1", GROK_API_KEY2: "x2", GROK_API_KEY3: "x3", GROK_API_KEY4: "x4", GROK_API_KEY5: "x5",
       OPEN_ROUTER_KEY1: "o1", OPEN_ROUTER_KEY2: "o2",
-    })).toEqual({ gemini: 5, xai: 5, openrouter: 2 });
+    })).toEqual({ gemini: 4, xai: 5, openrouter: 2 });
   });
 
   it("keeps manual provider selection strict", async () => {
