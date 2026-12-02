@@ -68,6 +68,10 @@ export default {
         service: "mantu-api",
         status: "ok",
         database: env.DATABASE_URL ? "configured" : "not_configured",
+        bindings: {
+          task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
+          provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
+        },
         provider_key_counts: providerStatus(providerEnv(env)),
       });
     }
