@@ -643,7 +643,7 @@ export default {
           }
         }
 
-        const transaction = [
+        const transaction: any[] = [
           sql`
             insert into public.messages (conversation_id, role, content, model_provider, model_id, token_input, token_output, status)
             values (${task.conversation_id}::uuid, 'assistant', ${finalContent}, ${finalProvider}, ${finalModel}, ${inputTokens}, ${outputTokens}, 'completed')
