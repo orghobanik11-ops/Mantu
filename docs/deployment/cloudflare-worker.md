@@ -39,3 +39,7 @@ When the Next.js web app is deployed, configure these server/client environment 
 - `NEXT_PUBLIC_NEON_AUTH_URL=https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth`
 
 The API URL is server-only. The Neon Auth URL is public client configuration; it contains no secret.
+
+## Authentication hardening
+
+Neon Auth email/password sign-up now requires email OTP verification. The initial user count was zero when this was configured, so sign-up remains enabled temporarily to let the owner create the first account. After the owner account is created, disable public sign-up in Neon Auth settings; do not disable it before the first account exists. Production sign-in also requires adding the final web origin to Neon Auth trusted origins.
