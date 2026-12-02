@@ -16,7 +16,7 @@ type LearningEnv = {
 };
 type Identity = { subject: string; name: string | null; email: string | null };
 
-const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
+const uuidLike = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);\n\nconst json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
   headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
 });
@@ -209,6 +209,130 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       return json({ run_id: run.run_id, task_count: Number(run.task_count),
         ready_task_count: Number(run.ready_task_count), status: "queued",
         dispatch_status: "outbox_pending" }, 201);
+    }
+
+    const engineeringRunMatch = url.pathname.match(/^\/learning\/engineering-runs\/([0-9a-f-]{36})(?:\/(pause|resume|cancel))?$/i);
+    if (engineeringRunMatch && !uuidLike(engineeringRunMatch[1])) {
+      return json({ error: "invalid_engineering_run_id" }, 400);
+    }
+    if (engineeringRunMatch && request.method === "GET" && !engineeringRunMatch[2]) {
+      const runId = engineeringRunMatch[1];
+      const rows = await sql`
+        select r.*,
+          coalesce((
+            select json_agg(json_build_object(
+              'id', t.id, 'sequence', t.sequence, 'title', t.title, 'instructions', t.instructions,
+              'acceptance_criteria', t.acceptance_criteria, 'depends_on', to_json(t.depends_on),
+              'status', t.status, 'attempts', t.attempts, 'max_attempts', t.max_attempts,
+              'checkpoint', t.checkpoint, 'result', t.result, 'last_error', t.last_error,
+              'commit_sha', t.commit_sha, 'updated_at', t.updated_at
+            ) order by t.sequence)
+            from learning.engineering_tasks t
+            where t.run_id = r.id and t.owner_user_id = r.owner_user_id
+          ), '[]'::json) as tasks
+        from learning.engineering_runs r
+        where r.id = ${runId}::uuid and r.owner_user_id = ${ownerId}::uuid
+        limit 1
+      `;
+      return rows.length ? json({ run: rows[0] }) : json({ error: "engineering_run_not_found" }, 404);
+    }
+    if (engineeringRunMatch && request.method === "POST" && engineeringRunMatch[2]) {
+      const runId = engineeringRunMatch[1];
+      const action = engineeringRunMatch[2];
+      if (action === "pause") {
+        const rows = await sql`
+          with changed as (
+            update learning.engineering_runs set status = 'paused', updated_at = now()
+            where id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
+              and status in ('queued','running')
+            returning id
+          ),
+          audit as (
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            select ${ownerId}::uuid, 'user', 'engineering_run.paused', 'engineering_run', ${runId}, '{}'::jsonb
+            from changed returning id
+          )
+          select id from changed
+        `;
+        return rows.length ? json({ run_id: runId, status: "paused" }) : json({ error: "engineering_run_not_pauseable" }, 409);
+      }
+      if (action === "resume") {
+        const rows = await sql`
+          with changed as (
+            update learning.engineering_runs set status = 'queued', updated_at = now()
+            where id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
+              and status in ('paused','blocked')
+              and budget_used < max_provider_cost
+              and (started_at is null or started_at > now() - (max_runtime_seconds * interval '1 second'))
+              and tasks_completed + tasks_failed < max_tasks
+            returning id, owner_user_id
+          ),
+          ready as (
+            select t.id, t.run_id, t.owner_user_id, t.attempts
+            from learning.engineering_tasks t
+            inner join changed r on r.id = t.run_id and r.owner_user_id = t.owner_user_id
+            where t.status = 'queued'
+              and not exists (
+                select 1 from unnest(t.depends_on) dependency_id
+                left join learning.engineering_tasks dependency
+                  on dependency.id = dependency_id and dependency.run_id = t.run_id
+                where dependency.id is null or dependency.status <> 'completed'
+              )
+          ),
+          dispatch as (
+            insert into learning.engineering_task_outbox
+              (owner_user_id, run_id, task_id, idempotency_key, payload)
+            select owner_user_id, run_id, id,
+              'engineering:' || run_id::text || ':' || id::text || ':attempt:' || (attempts + 1)::text,
+              jsonb_build_object('run_id', run_id, 'task_id', id, 'owner_user_id', owner_user_id)
+            from ready
+            on conflict (idempotency_key) do nothing
+            returning id
+          ),
+          audit as (
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            select ${ownerId}::uuid, 'user', 'engineering_run.resumed', 'engineering_run', ${runId},
+              jsonb_build_object('dispatch_rows_created', (select count(*) from dispatch))
+            from changed returning id
+          )
+          select changed.id, (select count(*)::int from dispatch) as dispatch_rows_created from changed
+        `;
+        return rows.length ? json({ run_id: runId, status: "queued", dispatch_rows_created: Number(rows[0].dispatch_rows_created) })
+          : json({ error: "engineering_run_not_resumable_or_budget_exhausted" }, 409);
+      }
+      const rows = await sql`
+        with changed as (
+          update learning.engineering_runs set status = 'cancelled', completed_at = now(), updated_at = now()
+          where id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
+            and status in ('draft','queued','running','paused','blocked')
+          returning id
+        ),
+        task_cancel as (
+          update learning.engineering_tasks set status = 'cancelled', lease_token = null,
+            lease_expires_at = null, worker_id = null, completed_at = now(), updated_at = now()
+          where run_id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
+            and status not in ('completed','failed','cancelled')
+            and exists (select 1 from changed)
+          returning id
+        ),
+        outbox_cancel as (
+          update learning.engineering_task_outbox set status = 'failed',
+            last_error = 'Engineering run cancelled', lease_expires_at = null
+          where run_id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
+            and status in ('pending','dispatching','failed')
+            and exists (select 1 from changed)
+          returning id
+        ),
+        audit as (
+          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+          select ${ownerId}::uuid, 'user', 'engineering_run.cancelled', 'engineering_run', ${runId},
+            jsonb_build_object('tasks_cancelled', (select count(*) from task_cancel))
+          from changed returning id
+        )
+        select id, (select count(*)::int from task_cancel) as tasks_cancelled from changed
+      `;
+      return rows.length ? json({ run_id: runId, status: "cancelled", tasks_cancelled: Number(rows[0].tasks_cancelled) })
+        : json({ error: "engineering_run_not_cancellable" }, 409);
     }
 
     if (url.pathname === "/learning/conversations" && request.method === "GET") {
