@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadBucketCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { attachDatabasePool } from "@neon/functions";
 import { createRemoteJWKSet, jwtVerify } from "jose";
@@ -181,17 +181,29 @@ export default {
   async fetch(request) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
+      let database = "connected";
+      let storage = "connected";
       try {
         await pool.query("select 1");
-        return json({
-          status: "ok",
-          database: "connected",
-          storage_configured: storageConfigured,
-          bucket: BUCKET,
-        });
       } catch {
-        return json({ status: "not_ready", database: "unavailable", storage_configured: storageConfigured }, 503);
+        database = "unavailable";
       }
+      if (!s3) {
+        storage = "not_configured";
+      } else {
+        try {
+          await s3.send(new HeadBucketCommand({ Bucket: BUCKET }));
+        } catch {
+          storage = "unavailable";
+        }
+      }
+      const ready = database === "connected" && storage === "connected";
+      return json({
+        status: ready ? "ok" : "not_ready",
+        database,
+        storage,
+        bucket: BUCKET,
+      }, ready ? 200 : 503);
     }
 
     const identity = await identityFrom(request);
