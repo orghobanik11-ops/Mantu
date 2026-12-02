@@ -4,10 +4,12 @@ import { checkDatabase, createDatabase } from "@mantu/db";
 import { assessTask, masterBrainSystemPrompt, specialistAgentTypes } from "@mantu/orchestrator";
 import { handleLearningRequest } from "./learning.js";
 import { processLearningQueue } from "./learning-worker.js";
+import type { DynamicWorkerLoader } from "./sandbox.js";
 
 type Env = {
   [key: string]: unknown;
   DATABASE_URL?: string;
+  LOADER?: DynamicWorkerLoader;
   LEARNING_DATABASE_URL?: string;
   NEON_FILES_FUNCTION_URL?: string;
   MANTU_DIAGNOSTIC_TOKEN?: string;
