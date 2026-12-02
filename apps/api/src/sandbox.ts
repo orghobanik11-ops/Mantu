@@ -27,8 +27,9 @@ function boundedText(value: unknown, max: number): string {
 export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, code: string): Promise<SandboxExecutionResult> {
   if (new TextEncoder().encode(code).byteLength > MAX_CODE_BYTES) throw new Error("sandbox_code_too_large");
   if (!code.trim()) throw new Error("sandbox_code_empty");
-  const guestModule = `
+  const runnerModule = `
     import { WorkerEntrypoint } from "cloudflare:workers";
+    import runGuest from "./guest.js";
     export class Code extends WorkerEntrypoint {
       run() {
         const logs = [];
@@ -38,10 +39,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
           error: (...values) => { if (logs.length < 20) logs.push(values.map(safe).join(" ").slice(0, 1000)); }
         };
         try {
-          const console = guestConsole;
-          const result = (() => {
-            ${code}
-          })();
+          const result = runGuest(guestConsole);
           if (result && typeof result.then === "function") return { success: false, result: null, logs, error: "async_code_not_supported" };
           let serialized;
           try { serialized = JSON.stringify(result); } catch { serialized = JSON.stringify("[unserializable result]"); }
@@ -54,8 +52,11 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
       }
     }
   `;
+  const guestModule = `export default function runGuest(console) {
+    ${code}
+  }`;
   const worker = loader.load({
-    compatibilityDate: "2026-12-02", mainModule: "code.js", modules: { "code.js": guestModule },
+    compatibilityDate: "2026-12-02", mainModule: "code.js", modules: { "code.js": runnerModule, "guest.js": guestModule },
     globalOutbound: null, limits: { cpuMs: 50 },
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
