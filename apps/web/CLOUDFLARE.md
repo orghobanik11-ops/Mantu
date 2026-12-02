@@ -9,3 +9,5 @@ References:
 - https://developers.cloudflare.com/workers/static-assets/migration-guides/vercel-to-workers/nextjs/
 
 The eventual web Worker needs server environment values `MANTU_API_URL` and `NEXT_PUBLIC_NEON_AUTH_URL`. Add the deployed web origin to Neon Auth trusted origins before production sign-in.
+
+A separate GitHub Actions workflow now runs the non-destructive vinext initializer in an isolated branch, builds it, re-runs backend checks, and opens a review pull request. It does not deploy or overwrite the current Next.js setup on main.
