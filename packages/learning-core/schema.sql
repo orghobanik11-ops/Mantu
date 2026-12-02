@@ -164,6 +164,15 @@ create table if not exists learning.audit_events (
 create index if not exists learning_audit_owner_idx
   on learning.audit_events(owner_user_id, created_at desc);
 
+-- The API connects with the least-privilege server role. No client role receives access.
+grant usage on schema learning to mantu_app;
+grant select, insert, update, delete on all tables in schema learning to mantu_app;
+grant usage, select on all sequences in schema learning to mantu_app;
+alter default privileges in schema learning
+  grant select, insert, update, delete on tables to mantu_app;
+alter default privileges in schema learning
+  grant usage, select on sequences to mantu_app;
+
 -- This schema intentionally does not enable client access or create permissive
 -- policies. All access is through authenticated server routes that scope every
 -- query by the verified app_users.id. Apply least-privilege grants separately.
