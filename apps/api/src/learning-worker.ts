@@ -164,7 +164,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         content: result.content,
         provider: result.provider,
         model: result.model,
-        teachers: teacherDrafts.map(({ role, provider, model }) => ({ role, provider, model })),
+        teachers: teacherDrafts.map(({ role, provider, model, content }) => ({ role, provider, model, content: content.slice(0, 3000) })),
         verification_status: "unverified",
         external_evidence_required: true,
         input_tokens: teacherRuns.reduce((sum, run) => sum + run.result.usage.input_tokens, result.usage.input_tokens),
