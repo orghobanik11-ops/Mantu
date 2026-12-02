@@ -172,6 +172,15 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         fallback_count: teacherRuns.reduce((sum, run) => sum + run.result.fallback_count, result.fallback_count),
       };
       const summary = result.content.slice(0, 2000);
+      const sessions = [
+        ...teacherRuns.map(run => ({
+          provider: run.result.provider,
+          model_id: run.result.model,
+          session_kind: sessionKind(jobType),
+          result_summary: run.result.content.slice(0, 1200),
+        })),
+        { provider: result.provider, model_id: result.model, session_kind: "review", result_summary: result.content.slice(0, 1200) },
+      ];
       const finalized = await sql`
         with finalized as (
           update learning.jobs
@@ -185,9 +194,12 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         session_insert as (
           insert into learning.teacher_sessions
             (owner_user_id, topic_id, provider, model_id, session_kind, result_summary)
-          select ${ownerId}::uuid, ${job.topic_id}::uuid, ${result.provider}, ${result.model},
-            ${sessionKind(jobType)}, ${summary}
-          from finalized returning id
+          select ${ownerId}::uuid, ${job.topic_id}::uuid, session.provider, session.model_id,
+            session.session_kind, session.result_summary
+          from finalized
+          cross join jsonb_to_recordset(${JSON.stringify(sessions)}::jsonb)
+            as session(provider text, model_id text, session_kind text, result_summary text)
+          returning id
         ),
         topic_update as (
           update learning.curriculum_topics set status = 'learning', updated_at = now()
