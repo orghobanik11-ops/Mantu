@@ -1,7 +1,7 @@
 import { createDatabase } from "@mantu/db";
 import { buildFoundationalCurriculum } from "@mantu/learning-core";
 
-type LearningEnv = { DATABASE_URL?: string };
+type LearningEnv = { DATABASE_URL?: string; LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> } };
 type Identity = { subject: string; name: string | null; email: string | null };
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -44,7 +44,9 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       const curricula = await sql`
         select c.id, c.title, c.description, c.status, c.created_at, c.updated_at,
           count(t.id)::int as topic_count,
-          count(t.id) filter (where t.status = 'mastered')::int as mastered_topics
+          count(t.id) filter (where t.status = 'mastered')::int as mastered_topics,
+          coalesce(json_agg(json_build_object('id', t.id, 'title', t.title, 'level', t.level, 'status', t.status)
+            order by t.sequence) filter (where t.id is not null), '[]'::json) as topics
         from learning.curricula c
         left join learning.curriculum_topics t on t.curriculum_id = c.id
         where c.owner_user_id = ${ownerId}::uuid
@@ -103,6 +105,55 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         limit 100
       `;
       return json({ jobs });
+    }
+
+    if (url.pathname === "/learning/jobs" && request.method === "POST") {
+      if (!env.LEARNING_QUEUE) return json({ error: "learning_queue_not_configured" }, 503);
+      let body: { topic_id?: unknown; job_type?: unknown; idempotency_key?: unknown; input?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      const jobTypes = new Set(["discover", "ingest", "compare", "verify", "practice", "assess", "review"]);
+      if (typeof body.topic_id !== "string" || !uuid.test(body.topic_id)) return json({ error: "invalid_topic_id" }, 400);
+      if (typeof body.job_type !== "string" || !jobTypes.has(body.job_type)) return json({ error: "invalid_job_type" }, 400);
+      if (typeof body.idempotency_key !== "string" || body.idempotency_key.length < 8 || body.idempotency_key.length > 120) {
+        return json({ error: "idempotency_key_must_be_8_to_120_characters" }, 400);
+      }
+      const input = body.input && typeof body.input === "object" && !Array.isArray(body.input) ? body.input : {};
+      if (JSON.stringify(input).length > 10_000) return json({ error: "job_input_too_large" }, 413);
+      const ownedTopic = await sql`
+        select t.id, t.title, t.description
+        from learning.curriculum_topics t
+        inner join learning.curricula c on c.id = t.curriculum_id
+        where t.id = ${body.topic_id}::uuid and c.owner_user_id = ${ownerId}::uuid
+        limit 1
+      `;
+      if (!ownedTopic.length) return json({ error: "topic_not_found" }, 404);
+      const inserted = await sql`
+        insert into learning.jobs (owner_user_id, topic_id, job_type, status, idempotency_key, input)
+        values (${ownerId}::uuid, ${body.topic_id}::uuid, ${body.job_type}, 'queued',
+          ${body.idempotency_key}, ${JSON.stringify({ ...input, topic_title: ownedTopic[0].title, topic_description: ownedTopic[0].description })}::jsonb)
+        on conflict (owner_user_id, idempotency_key) do nothing
+        returning id
+      `;
+      const jobId = inserted.length
+        ? String(inserted[0].id)
+        : String((await sql`select id from learning.jobs where owner_user_id = ${ownerId}::uuid and idempotency_key = ${body.idempotency_key} limit 1`)[0]?.id ?? "");
+      if (!jobId) return json({ error: "job_create_failed" }, 502);
+      if (inserted.length) {
+        try {
+          await env.LEARNING_QUEUE.send({ job_id: jobId, owner_user_id: ownerId }, { contentType: "json" });
+          await sql`
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            values (${ownerId}::uuid, 'user', 'learning_job.queued', 'learning_job', ${jobId},
+              ${JSON.stringify({ job_type: body.job_type, topic_id: body.topic_id })}::jsonb)
+          `;
+        } catch {
+          await sql`update learning.jobs set status = 'failed', last_error = 'Queue dispatch failed', completed_at = now(), updated_at = now() where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid`;
+          return json({ error: "learning_job_dispatch_failed" }, 502);
+        }
+      }
+      return json({ job_id: jobId, status: inserted.length ? "queued" : "already_exists", deduplicated: !inserted.length }, inserted.length ? 202 : 200);
     }
 
     if (url.pathname === "/learning/knowledge" && request.method === "GET") {
