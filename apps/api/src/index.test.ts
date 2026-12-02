@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import worker from "./index";
+import worker, { providerEnv } from "./index";
 import { checkDatabase } from "@mantu/db";
 import { providerStatus } from "@mantu/ai-router";
 
@@ -28,6 +28,32 @@ const providerCounts = {
     openrouter: { configured: 2, active: 2 },
   },
 };
+
+describe("provider environment isolation", () => {
+  it("passes only provider keys and provider-health bindings to the model router", () => {
+    const keyHealth = { get: vi.fn(), put: vi.fn(), delete: vi.fn() };
+    const routed = providerEnv({
+      DATABASE_URL: "postgres://platform-secret",
+      LEARNING_DATABASE_URL: "postgres://learning-secret",
+      MANTU_DIAGNOSTIC_TOKEN: "diagnostic-secret",
+      GEMINI_API_KEY1: "gemini-key",
+      GROK_API_KEY1: "grok-key",
+      OPEN_ROUTER_KEY1: "openrouter-key",
+      XAI_API_ENABLED: "false",
+      KEY_HEALTH: keyHealth,
+    } as any);
+    expect(routed).toEqual({
+      GEMINI_API_KEY1: "gemini-key",
+      GROK_API_KEY1: "grok-key",
+      OPEN_ROUTER_KEY1: "openrouter-key",
+      XAI_API_ENABLED: "false",
+      KEY_HEALTH: keyHealth,
+    });
+    expect(JSON.stringify(routed)).not.toContain("platform-secret");
+    expect(JSON.stringify(routed)).not.toContain("learning-secret");
+    expect(JSON.stringify(routed)).not.toContain("diagnostic-secret");
+  });
+});
 
 describe("Mantu Worker readiness", () => {
   beforeEach(() => {
