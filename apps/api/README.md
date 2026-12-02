@@ -44,6 +44,15 @@ npx wrangler queues create mantu-learning-dlq
 
 Apply `packages/learning-core/schema.sql` to a dedicated development branch after confirming the base `public.app_users(id)` contract. The hourly cron is configured, but `LEARNING_AUTORUN_ENABLED` is deliberately `false` by default to prevent unexpected provider usage. Enable it only after the schema and both queues are provisioned and usage limits are set.
 
+### Practical skill assessments
+
+- `GET|POST /learning/practical-assessments` — list assessments or atomically create an owner-scoped draft skill, bounded practical challenge, and audit record.
+- `POST /learning/practical-assessments/:id/submit` — validate and store one artifact per task, with strict size/type limits. Revisions are allowed after a review requests changes.
+- `POST /learning/practical-assessments/:id/review` — request independent Gemini and OpenRouter static reviews. Reviewer evidence must quote text present in the submitted artifact; distinct providers, evidence, and no unresolved concerns/limitations are required for approval readiness.
+- `POST /learning/practical-assessments/:id/approve` — the authenticated owner must explicitly acknowledge static-review-only approval. The skill is marked `approved` with an audit record and explicit `sandbox_execution=not_available` metadata.
+
+This is not a code sandbox: submitted code is never executed, and URL artifacts are not fetched. Static-review approval is not runtime-tested skill mastery. Artifacts are currently stored in bounded JSONB fields in the Learning database, not object storage. The API proxy is wired, but a learner-facing practical-assessment UI and isolated execution sandbox remain future work.
+
 ## Deployment note
 
 This source is not live until the monorepo is bundled and deployed to the Cloudflare Worker. The current GitHub deploy workflow requires the repository secret `CLOUDFLARE_API_TOKEN`. A skipped deployment is not a successful runtime deployment.
