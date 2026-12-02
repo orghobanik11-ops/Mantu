@@ -89,10 +89,11 @@ describe("Mantu eleven-key provider routing", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it("does not leak key values from provider diagnostics", async () => {
-    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+    const fetchMock = vi.fn(async () => new Response(null, { status: String(url).includes("api.x.ai") ? 402 : 200 }));
     vi.stubGlobal("fetch", fetchMock);
     const result = await verifyProviderKeys(elevenKeys);
     expect(result).toHaveLength(11);
+    expect(result.find(item => item.provider === "xai")?.status).toBe("billing_or_quota");
     expect(JSON.stringify(result)).not.toContain('"g1"');
     expect(JSON.stringify(result)).not.toContain('"x1"');
   });
