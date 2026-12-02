@@ -619,8 +619,7 @@ export default {
             update public.agent_tasks
             set status = 'failed', error_report = coalesce(error_report, 'Moved to dead-letter queue after retry limit'), completed_at = now()
             where workflow_run_id = ${workflow_run_id}::uuid
-              and (id = ${task_id}::uuid or id = ${reviewer_task_id ?? task_id}::uuid)
-              and status <> 'completed'
+              and status not in ('completed', 'failed', 'cancelled')
           `;
           await sql`
             update public.workflow_runs set status = 'failed', completed_at = now()
