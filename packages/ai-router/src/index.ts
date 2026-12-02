@@ -123,3 +123,34 @@ export function providerStatus(env: RouterEnv) {
     openrouter: numberedKeys(env, /^OPEN_?ROUTER_?KEY\d*$/i).length,
   };
 }
+
+
+export async function verifyProviderKeys(env: RouterEnv) {
+  const groups = [
+    { provider: "gemini", pattern: /^GEMINI_API_KEY\\d*$/i, endpoint: "https://generativelanguage.googleapis.com/v1beta/models", headers: (key: string) => ({ "x-goog-api-key": key }) },
+    { provider: "xai", pattern: /^GROK_API_KEY\\d*$/i, endpoint: "https://api.x.ai/v1/models", headers: (key: string) => ({ Authorization: `Bearer ${key}` }) },
+    { provider: "openrouter", pattern: /^OPEN_?ROUTER_?KEY\\d*$/i, endpoint: "https://openrouter.ai/api/v1/models", headers: (key: string) => ({ Authorization: `Bearer ${key}` }) },
+  ] as const;
+  const results = await Promise.all(groups.flatMap(group =>
+    Object.entries(env)
+      .filter(([name, value]) => group.pattern.test(name) && !!value?.trim())
+      .map(async ([name, key]) => {
+        try {
+          const response = await fetch(group.endpoint, {
+            method: "GET",
+            headers: group.headers(key as string),
+            signal: AbortSignal.timeout(12_000),
+          });
+          return {
+            provider: group.provider,
+            key_name: name,
+            status: response.ok ? "valid" : response.status === 401 || response.status === 403 ? "invalid" : "unavailable",
+            http_status: response.status,
+          };
+        } catch {
+          return { provider: group.provider, key_name: name, status: "unavailable", http_status: null };
+        }
+      })
+  ));
+  return results;
+}
