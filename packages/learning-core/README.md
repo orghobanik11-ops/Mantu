@@ -31,7 +31,11 @@ The migration is additive and idempotent. It is deliberately not executed automa
 
 ## Assessment and skill gates
 
-The `assess` job produces a bounded JSON multiple-choice knowledge check. The API validates the question schema, stores the answer key server-side, exposes only prompts/options to the learner, and grades submissions deterministically on the server using the curriculum topic's mastery threshold. A passing knowledge check moves a topic into `practicing`; it does not mark the topic mastered, mark a skill tested, or promote knowledge. Practical skill verification requires a separate practical-test workflow and evidence, which remains future work.
+The `assess` job produces a bounded JSON multiple-choice knowledge check. The API validates the question schema, stores the answer key server-side, exposes only prompts/options to the learner, and grades submissions deterministically on the server using the curriculum topic's mastery threshold. A passing knowledge check moves a topic into `practicing`; it does not mark the topic mastered, mark a skill tested, or promote knowledge.
+
+The Learning Core also provides structural primitives for practical assessments: bounded challenge parsing, task and acceptance-criteria validation, weighted rubrics that total 100 points, artifact completeness/type/size checks, and independent-review summaries. A submission is not a pass merely because its shape is valid. Reviewer summaries require evidence, two distinct reviewers and two distinct providers, and reject unresolved major concerns or limitations. Even a positive summary only makes an artifact eligible for a separate human approval step; it never changes a skill to `tested` or `approved`. These primitives are not yet wired to learner-facing API routes, persistent submission records, or a code-execution sandbox.
+
+A practical skill verification workflow still requires authenticated submission/review APIs, durable artifact storage, sandboxed execution where appropriate, audit history, and explicit human approval.
 
 ## Deferred
 
