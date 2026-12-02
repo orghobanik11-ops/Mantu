@@ -30,7 +30,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
   const guestModule = `
     import { WorkerEntrypoint } from "cloudflare:workers";
     export class Code extends WorkerEntrypoint {
-      async run() {
+      run() {
         const logs = [];
         const safe = (value) => { try { return typeof value === "string" ? value : JSON.stringify(value); } catch { return "[unserializable]"; } };
         const guestConsole = {
@@ -39,9 +39,10 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
         };
         try {
           const console = guestConsole;
-          const result = await (async () => {
+          const result = (() => {
             ${code}
           })();
+          if (result && typeof result.then === "function") return { success: false, result: null, logs, error: "async_code_not_supported" };
           let serialized;
           try { serialized = JSON.stringify(result); } catch { serialized = JSON.stringify("[unserializable result]"); }
           if (serialized && serialized.length > 12000) return { success: true, result: { truncated: true, preview: serialized.slice(0, 12000) }, logs };
