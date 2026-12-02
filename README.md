@@ -70,7 +70,7 @@ The repository contains the Worker implementation and a GitHub Actions deploymen
 - Durable task queue and resumable multi-agent execution.
 - Agent registry, handoffs, reviewer stage, and live task graph.
 - Open-web source discovery, broad crawling, and independent verification pipeline beyond owner-submitted allowlisted URLs.
-- Practical execution sandbox and measured runtime skill mastery. Objective multiple-choice knowledge checks are graded server-side. The Learning Master dashboard now supports practical challenge creation, bounded artifact submission/revision, independent Gemini/OpenRouter static reviews with artifact-grounded evidence, and explicit owner approval that is clearly marked static-only. No code execution or URL fetching occurs in this workflow.
+- Practical runtime execution has an initial JavaScript-only tier: owner-scoped practical code artifacts run in fresh Cloudflare Dynamic Worker isolates with no app bindings or outbound network, a 50 ms CPU cap, 2 s host timeout, and bounded source/output. Runtime output is stored as untrusted evidence and never automatically verifies mastery. Python/TypeScript, shell/build execution, dependency installation, and runtime mastery gates remain deferred. Objective multiple-choice checks remain server-graded; static Gemini/OpenRouter reviews and explicit static-only human approval remain separate.
 - Connector/MCP manager and broader research pipeline.
 - Isolated coding sandbox, preview, and controlled deployment.
 - Voice and desktop companion.
