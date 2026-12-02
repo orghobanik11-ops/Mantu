@@ -32,9 +32,6 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
     export class Code extends WorkerEntrypoint {
       run() {
         const blockedAsync = () => { throw new Error("async_apis_not_supported"); };
-        for (const name of ["setTimeout", "setInterval", "queueMicrotask"]) {
-          try { Object.defineProperty(globalThis, name, { value: blockedAsync, configurable: false, writable: false }); } catch {}
-        }
         const logs = [];
         const safe = (value) => { try { return typeof value === "string" ? value : JSON.stringify(value); } catch { return "[unserializable]"; } };
         const guestConsole = {
@@ -42,7 +39,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
           error: (...values) => { if (logs.length < 20) logs.push(values.map(safe).join(" ").slice(0, 1000)); }
         };
         try {
-          const result = runGuest(guestConsole);
+          const result = runGuest(guestConsole, blockedAsync, blockedAsync, blockedAsync);
           if (result && typeof result.then === "function") return { success: false, result: null, logs, error: "async_code_not_supported" };
           let serialized;
           try { serialized = JSON.stringify(result); } catch { serialized = JSON.stringify("[unserializable result]"); }
@@ -55,7 +52,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
       }
     }
   `;
-  const guestModule = `export default function runGuest(console) {
+  const guestModule = `export default function runGuest(console, setTimeout, setInterval, queueMicrotask) {
     ${code}
   }`;
   const worker = loader.load({
