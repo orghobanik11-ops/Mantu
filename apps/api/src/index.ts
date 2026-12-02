@@ -27,9 +27,11 @@ const JWKS = createRemoteJWKSet(AUTH_JWKS);
 
 function providerEnv(env: Env): RouterEnv {
   const values: RouterEnv = {};
+  const providerKey = /^(GEMINI_API_KEY\d*|GROK_API_KEY\d*|OPEN_?ROUTER_?KEY\d*)$/i;
   for (const [key, value] of Object.entries(env)) {
-    if (typeof value === "string") values[key] = value;
+    if (providerKey.test(key) && typeof value === "string") values[key] = value;
   }
+  values.XAI_API_ENABLED = env.XAI_API_ENABLED;
   values.KEY_HEALTH = env.KEY_HEALTH;
   return values;
 }
