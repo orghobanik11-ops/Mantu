@@ -8,6 +8,7 @@ type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
 type WorkerEnv = {
   [key: string]: unknown;
   DATABASE_URL?: string;
+  XAI_API_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
 };
 
