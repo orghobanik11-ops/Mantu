@@ -268,7 +268,9 @@ export default {
           for (const specialist of specialistTasks) {
             await env.TASK_QUEUE.send({ workflow_run_id: workflowId, task_id: specialist.id }, { contentType: "json" });
           }
-          await env.TASK_QUEUE.send({ workflow_run_id: workflowId, task_id: taskId, ...(reviewerTaskId ? { reviewer_task_id: reviewerTaskId } : {}) }, { contentType: "json" });
+          if (!specialistTasks.length) {
+            await env.TASK_QUEUE.send({ workflow_run_id: workflowId, task_id: taskId, ...(reviewerTaskId ? { reviewer_task_id: reviewerTaskId } : {}) }, { contentType: "json" });
+          }
         } catch (queueError) {
           await sql`update public.agent_tasks set status = 'failed', error_report = 'Queue send failed', completed_at = now() where workflow_run_id = ${workflowId}::uuid`;
           await sql`update public.workflow_runs set status = 'failed', completed_at = now() where id = ${workflowId}::uuid`;
