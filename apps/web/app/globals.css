@@ -10,3 +10,5 @@
 
 
 .panel-actions{display:flex;align-items:center;gap:6px}.verify-keys{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:7px;padding:6px 8px;font:600 8px 'DM Sans',sans-serif;cursor:pointer}.verify-keys:disabled{opacity:.5;cursor:wait}.provider-checks{display:grid;gap:5px;margin:12px 0 16px;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}.provider-summary{font-size:9px;color:var(--text);font-weight:700;padding-bottom:4px}.provider-key-row{display:flex;justify-content:space-between;align-items:center;gap:7px;font-size:8px;color:var(--muted)}.key-status{text-transform:capitalize;font-weight:700}.key-status.valid{color:#5ac89a}.key-status.invalid,.key-status.billing-or-quota{color:#e58b8b}.key-status.rate-limited,.key-status.unavailable{color:#e2b46e}.provider-error{font-size:8px;color:#e58b8b;line-height:1.5}
+
+.provider-warning{font-size:8px;line-height:1.45;color:#e2b46e;padding:6px 7px;border:1px solid color-mix(in srgb,#e2b46e 35%,transparent);border-radius:6px;background:color-mix(in srgb,#e2b46e 7%,transparent)}
