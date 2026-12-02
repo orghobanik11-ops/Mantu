@@ -41,7 +41,7 @@ export default function LearningMasterPage() {
       const bearer = await token();
       if (!bearer) throw new Error("Your session expired. Sign in again.");
       const headers = { authorization: `Bearer ${bearer}` };
-      const [o, c, j, k, t] = await Promise.all([
+      const [o, c, j, k, t, a] = await Promise.all([
         fetch("/api/learning/overview", { headers, cache: "no-store" }),
         fetch("/api/learning/curricula", { headers, cache: "no-store" }),
         fetch("/api/learning/jobs", { headers, cache: "no-store" }),
