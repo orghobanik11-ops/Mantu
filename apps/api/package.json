@@ -9,9 +9,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@mantu/ai-router": "workspace:*",
-    "@mantu/db": "workspace:*",
-    "@mantu/orchestrator": "workspace:*"
+    "@mantu/ai-router": "*",
+    "@mantu/db": "*",
+    "@mantu/orchestrator": "*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20261202.0",
