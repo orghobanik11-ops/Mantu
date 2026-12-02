@@ -59,6 +59,16 @@ function safeError(error: unknown) {
   return error instanceof Error ? error.message.slice(0, 240) : "unknown_error";
 }
 
+function specialistSystemPrompt(role: string, profile: ReturnType<typeof assessTask>) {
+  const prompts: Record<string, string> = {
+    researcher: "You are Mantu's Research Agent. Identify relevant facts, evidence needs, assumptions, and unknowns. Do not invent web access, sources, or verification. Return concise, actionable findings and clearly label uncertainty.",
+    builder: "You are Mantu's Builder Agent. Turn the request into a practical implementation approach, concrete steps, code or design recommendations where useful, and a short validation checklist. Never claim to have executed changes.",
+    connector: "You are Mantu's Connector Agent. Analyze required APIs, MCP tools, integrations, data flows, permissions, secrets handling, rate limits, and failure recovery. Never expose credentials or invent connected services.",
+    memory_curator: "You are Mantu's Memory Curator. Use only the information supplied in this task to identify relevant user context, constraints, and continuity. Do not invent personal facts or claim to save memory.",
+  };
+  return `${prompts[role] ?? "You are a specialist agent supporting Mantu's Master Brain. Return concise, actionable findings."}\nTask profile: ${profile.category}, ${profile.complexity}. Do not reveal private reasoning or chain-of-thought.`;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
