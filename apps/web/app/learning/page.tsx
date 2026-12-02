@@ -10,7 +10,7 @@ type Curriculum = { id: string; title: string; description: string | null; statu
 type Job = { id: string; job_type: string; status: string; attempts: number; last_error: string | null; created_at: string; output?: { content?: string; verification_status?: string; external_evidence_required?: boolean } | null };
 type Knowledge = { id: string; topic: string | null; claim: string; explanation?: string; verification_status: string; confidence: number; evidence_count: number; evidence?: { title: string; publisher: string; uri: string; excerpt?: string; license?: string | null; created_at: string }[]; updated_at: string };
 type TeacherSession = { id: string; topic: string | null; provider: string; model_id: string; session_kind: string; result_summary: string | null; created_at: string };
-type Assessment = { id: string; topic_id: string; topic: string | null; title: string | null; instructions: string | null; assessment_type: string; score: number | null; max_score: number; passed: boolean | null; assessed_at: string; questions: { id: string; prompt: string; options: string[] }[] };
+type Assessment = { id: string; topic_id: string; topic: string | null; title: string | null; instructions: string | null; assessment_type: string; score: number | null; max_score: number; passed: boolean | null; assessed_at: string; questions: { id: string; prompt: string; options: string[] }[]; review?: { questionId: string; correct: boolean; correctOptionIndex: number; explanation: string }[] | null };
 
 export default function LearningMasterPage() {
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -333,7 +333,7 @@ export default function LearningMasterPage() {
                 </div>
               </div>)}
               <button type="button" disabled={busy} onClick={() => void submitAssessment(assessment)} style={{ justifySelf: "start", padding: "9px 13px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Submit answers</button>
-            </div> : <p style={{ fontSize: 12, opacity: .65 }}>Submitted {new Date(assessment.assessed_at).toLocaleString()} · {assessment.passed ? "Pass" : "Review and retry with a new assessment"}.</p>}
+            </div> : <p style={{ fontSize: 12, opacity: .65 }}>Submitted {new Date(assessment.assessed_at).toLocaleString()} · {assessment.passed ? "Pass" : "Review and retry with a new assessment"}.</p>}{assessment.review?.map(result => { const question = assessment.questions.find(item => item.id === result.questionId); return <div key={result.questionId} style={{ fontSize: 12, padding: "8px 0", borderTop: "1px solid rgba(150,160,190,.12)" }}><strong>{result.correct ? "Correct" : "Incorrect"}</strong>{question && <span> · {question.options[result.correctOptionIndex]}</span>}<p style={{ opacity: .65, margin: "4px 0 0" }}>{result.explanation}</p></div>; })}
           </article>)}
         </div>}
       </section>
