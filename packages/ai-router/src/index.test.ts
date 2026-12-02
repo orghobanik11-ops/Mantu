@@ -60,6 +60,35 @@ describe("Mantu eleven-key provider routing", () => {
     expect(result.provider).toBe("openrouter");
     expect(result.content).toBe("OpenRouter result");
   });
+
+  it("persists cooldowns in KV so another Worker isolate can respect them", async () => {
+    const put = vi.fn(async () => {});
+    const get = vi.fn(async () => null);
+    const del = vi.fn(async () => {});
+    const kv = { put, get, delete: del };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response("limited", { status: 429, headers: { "retry-after": "45" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "backup" }] } }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ GEMINI_API_KEY1: "kv-first", GEMINI_API_KEY2: "kv-second", KEY_HEALTH: kv }, {
+      provider: "gemini", messages: [{ role: "user", content: "hi" }],
+    });
+    expect(result.content).toBe("backup");
+    expect(put).toHaveBeenCalledWith(expect.stringContaining("provider-cooldown:"), expect.any(String), expect.objectContaining({ expirationTtl: 60 }));
+  });
+  it("treats exhausted xAI credits as a temporary provider failure and falls back", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response("payment required", { status: 402 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "Gemini fallback" } }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ Grok_API_KEY1: "billing-xai", OPEN_ROUTER_KEY1: "billing-openrouter" }, {
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(result.provider).toBe("openrouter");
+    expect(result.content).toBe("Gemini fallback");
+    expect(result.failed_keys[0]).toMatchObject({ provider: "xai", reason: "billing_or_quota_exhausted", status: 402 });
+  });
+
   it("does not leak key values from provider diagnostics", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
