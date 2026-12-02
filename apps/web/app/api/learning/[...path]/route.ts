@@ -16,7 +16,7 @@ async function forward(request: Request, context: RouteContext) {
   const init: RequestInit = { method: request.method, headers: { authorization }, cache: "no-store" };
   if (request.method === "POST") {
     const body = await request.text();
-    if (body.length > 20_000) return Response.json({ error: "request_too_large" }, { status: 413 });
+    if (body.length > 40_000) return Response.json({ error: "request_too_large" }, { status: 413 });
     init.headers = { authorization, "content-type": "application/json" };
     init.body = body;
   }
