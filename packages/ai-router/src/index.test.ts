@@ -41,7 +41,7 @@ describe("Mantu configured provider keys", () => {
     expect(result.provider).toBe("xai");
     expect(result.fallback_count).toBe(1);
     expect(result.content).toBe("ok");
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("rotates through multiple keys for the same provider", async () => {
@@ -75,5 +75,6 @@ describe("provider credential diagnostics", () => {
     expect(result.find(item => item.provider === "xai")?.status).toBe("disabled_paid_provider");
     expect(JSON.stringify(result)).not.toContain("secret-");
     expect(result.filter(item => item.provider === "openrouter")).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
