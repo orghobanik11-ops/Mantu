@@ -317,6 +317,21 @@ export default {
       }
     }
 
+    if (url.pathname === "/providers/verify" && request.method === "POST") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      try {
+        const checks = await verifyProviderKeys(providerEnv(env));
+        return json({
+          provider_key_counts: providerStatus(providerEnv(env)),
+          checked_at: new Date().toISOString(),
+          key_checks: checks,
+        });
+      } catch (error) {
+        return json({ error: "provider_verification_failed", detail: safeError(error) }, 502);
+      }
+    }
+
     if (url.pathname === "/chat" && request.method === "POST") {
       const identity = await authenticatedUser(request);
       if (!identity) return json({ error: "unauthorized" }, 401);
