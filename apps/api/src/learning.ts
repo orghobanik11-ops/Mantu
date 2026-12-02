@@ -176,7 +176,15 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           k.verification_status, k.confidence, k.version, k.provenance, k.reviewed_at,
           k.created_at, k.updated_at,
           (select count(*)::int from learning.knowledge_evidence ke
-            where ke.knowledge_id = k.id and ke.relation = 'supports') as evidence_count
+            where ke.knowledge_id = k.id and ke.relation = 'supports') as evidence_count,
+          coalesce((select json_agg(json_build_object(
+            'title', es.title, 'publisher', es.publisher, 'uri', es.uri,
+            'excerpt', es.metadata->>'excerpt', 'license', es.license, 'created_at', es.created_at
+          ) order by es.created_at desc)
+          from learning.knowledge_evidence ke
+          join learning.evidence_sources es on es.id = ke.evidence_id
+          where ke.knowledge_id = k.id and ke.relation = 'supports'
+            and es.owner_user_id = ${ownerId}::uuid), '[]'::json) as evidence
         from learning.knowledge_items k
         left join learning.curriculum_topics t on t.id = k.topic_id
         where k.owner_user_id = ${ownerId}::uuid
