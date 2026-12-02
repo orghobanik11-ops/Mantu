@@ -150,6 +150,40 @@ create table if not exists learning.publication_proposals (
   reviewed_at timestamptz
 );
 
+create table if not exists learning.conversations (
+  id uuid primary key default gen_random_uuid(),
+  owner_user_id uuid not null references public.app_users(id) on delete cascade,
+  title text not null default 'Learning Master conversation',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  archived_at timestamptz,
+  unique (id, owner_user_id)
+);
+
+create index if not exists learning_conversations_owner_updated_idx
+  on learning.conversations(owner_user_id, updated_at desc)
+  where archived_at is null;
+
+create table if not exists learning.messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null,
+  owner_user_id uuid not null references public.app_users(id) on delete cascade,
+  role text not null check (role in ('user','assistant')),
+  content text not null check (length(content) between 1 and 20000),
+  provider text,
+  model_id text,
+  verification_status text check (verification_status in ('unverified','corroborated','tested')),
+  created_at timestamptz not null default now(),
+  foreign key (conversation_id, owner_user_id)
+    references learning.conversations(id, owner_user_id) on delete cascade
+);
+
+create index if not exists learning_messages_conversation_created_idx
+  on learning.messages(conversation_id, created_at asc);
+
+create index if not exists learning_messages_owner_created_idx
+  on learning.messages(owner_user_id, created_at desc);
+
 create table if not exists learning.audit_events (
   id bigserial primary key,
   owner_user_id uuid not null references public.app_users(id) on delete cascade,
