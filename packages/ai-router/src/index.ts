@@ -115,7 +115,7 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
   if (!routes.length) throw new Error(input.provider ? `No configured API key for ${input.provider}` : "No AI provider API keys are configured");
   const failures: Failure[] = [];
   const eligible = routes.filter(route => !keyIsCooling(route));
-  const attemptList = eligible.length ? eligible : routes; // if all are cooling, probe the earliest key instead of deadlocking.
+  const attemptList = eligible.length ? eligible : [routes.reduce((earliest, route) => (keyCooldowns.get(route.keyId) ?? 0) < (keyCooldowns.get(earliest.keyId) ?? 0) ? route : earliest)]; // probe only the earliest-expiring key when all are cooling.
   for (const route of attemptList) {
     try {
       const response = await callCandidate(route, input);
