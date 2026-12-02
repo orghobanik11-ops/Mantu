@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { chat, providerStatus, verifyProviderKeys } from "./index";
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("Mantu eleven-key provider routing", () => {
   const elevenKeys = {
@@ -28,6 +28,7 @@ describe("Mantu eleven-key provider routing", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
   it("rotates to the next key after 429 and later allows the first key to recover", async () => {
+    vi.useFakeTimers();
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response("limited", { status: 429, headers: { "retry-after": "60" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "second key" }] } }] }), { status: 200 }))
@@ -36,6 +37,7 @@ describe("Mantu eleven-key provider routing", () => {
     const env = { GEMINI_API_KEY1: "first", GEMINI_API_KEY2: "second" };
     const first = await chat(env, { provider: "gemini", messages: [{ role: "user", content: "hi" }] });
     expect(first.content).toBe("second key");
+    await vi.advanceTimersByTimeAsync(61_000);
     const second = await chat(env, { provider: "gemini", messages: [{ role: "user", content: "hi" }] });
     expect(second.content).toBe("recovered first key");
   });
@@ -79,7 +81,7 @@ describe("Mantu eleven-key provider routing", () => {
   it("treats exhausted xAI credits as a temporary provider failure and falls back", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response("payment required", { status: 402 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "Gemini fallback" } }] }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "OpenRouter fallback" } }] }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     const result = await chat({ Grok_API_KEY1: "billing-xai", OPEN_ROUTER_KEY1: "billing-openrouter" }, {
       messages: [{ role: "user", content: "hi" }],
