@@ -2,6 +2,7 @@ import { providerStatus } from "@mantu/ai-router";
 import { checkDatabase } from "@mantu/db";
 
 type Env = {
+  [key: string]: string | undefined;
   DATABASE_URL?: string;
   GEMINI_API_KEY1?: string; GEMINI_API_KEY2?: string; GEMINI_API_KEY3?: string; GEMINI_API_KEY4?: string;
   Grok_API_KEY1?: string; GROK_API_KEY2?: string; GROK_API_KEY3?: string; GROK_API_KEY4?: string; GROK_API_KEY5?: string;
