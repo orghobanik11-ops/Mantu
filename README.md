@@ -14,14 +14,14 @@ Mantu is a personal, web-based AI operating system built around a Master Brain, 
 - Background task creation and progress API, with Cloudflare Queue + dead-letter queue infrastructure.
 - Private Neon Object Storage bucket `mantu-files` provisioned for future uploads (Worker S3 credentials still need to be wired).
 - Live workflow activity list and background task submission in the chat UI.
-- Free-first provider router for Gemini and OpenRouter. xAI Grok keys are detected but the paid API is disabled by default; numbered keys are discovered dynamically and rotated on failure.
+- Multi-provider router actively uses all 11 configured keys: 4 Gemini, 5 xAI Grok, and 2 OpenRouter. It rotates keys on rate limits, timeouts, invalid credentials, billing/quota errors, and provider outages; cooldowns expire so recovered keys are retried.
 - Master Brain task classification (low/medium/high), multilingual Bengali/English intent hints, and task-aware system policy.
 - Unit tests for routing, fallback, orchestration, and Master Brain assessment.
 
 ## Current provider secret names
 
 - Gemini: `GEMINI_API_KEY1...`
-- xAI Grok: `GROK_API_KEY1...` (the first existing key may use mixed-case `Grok_API_KEY1`)
+- xAI Grok: `GROK_API_KEY1...` (the first existing key may use mixed-case `Grok_API_KEY1`); API use may be billable depending on the xAI account's credit balance and terms.
 - OpenRouter: `OPEN_ROUTER_KEY1...`
 - Database: `DATABASE_URL`
 - Diagnostics: `MANTU_DIAGNOSTIC_TOKEN`
