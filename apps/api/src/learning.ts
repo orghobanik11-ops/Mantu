@@ -1,13 +1,31 @@
 import { createDatabase } from "@mantu/db";
+import { chat, type RouterEnv } from "@mantu/ai-router";
 import { buildFoundationalCurriculum } from "@mantu/learning-core";
 
-type LearningEnv = { LEARNING_DATABASE_URL?: string; LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> } };
+type LearningEnv = {
+  [key: string]: unknown;
+  LEARNING_DATABASE_URL?: string;
+  XAI_API_ENABLED?: string;
+  KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
+  LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
+};
 type Identity = { subject: string; name: string | null; email: string | null };
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
   headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
 });
+
+function learningRouterEnv(env: LearningEnv): RouterEnv {
+  const values: RouterEnv = {};
+  const providerKey = /^(GEMINI_API_KEY\\d*|GROK_API_KEY\\d*|OPEN_?ROUTER_?KEY\\d*)$/i;
+  for (const [key, value] of Object.entries(env)) {
+    if (providerKey.test(key) && typeof value === "string") values[key] = value;
+  }
+  values.XAI_API_ENABLED = env.XAI_API_ENABLED;
+  values.KEY_HEALTH = env.KEY_HEALTH;
+  return values;
+}
 
 async function resolveOwner(sql: ReturnType<typeof createDatabase>["sql"], identity: Identity): Promise<string> {
   const rows = await sql`
@@ -28,6 +46,161 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
   try {
     const { sql } = createDatabase(databaseUrl);
     const ownerId = await resolveOwner(sql, identity);
+
+    if (url.pathname === "/learning/conversations" && request.method === "GET") {
+      const conversations = await sql`
+        select c.id, c.title, c.created_at, c.updated_at,
+          (select m.content from learning.messages m
+            where m.conversation_id = c.id and m.owner_user_id = ${ownerId}::uuid
+            order by m.created_at desc limit 1) as last_message
+        from learning.conversations c
+        where c.owner_user_id = ${ownerId}::uuid and c.archived_at is null
+        order by c.updated_at desc
+        limit 50
+      `;
+      return json({ conversations });
+    }
+
+    if (url.pathname === "/learning/conversations" && request.method === "POST") {
+      let body: { title?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      const title = typeof body.title === "string" && body.title.trim()
+        ? body.title.trim().slice(0, 120)
+        : "Learning Master conversation";
+      const rows = await sql`
+        insert into learning.conversations (owner_user_id, title)
+        values (${ownerId}::uuid, ${title})
+        returning id, title, created_at, updated_at
+      `;
+      return json({ conversation: rows[0] }, 201);
+    }
+
+    const messagesMatch = url.pathname.match(/^\/learning\/conversations\/([0-9a-f-]{36})\/messages$/i);
+    if (messagesMatch && request.method === "GET") {
+      const conversationId = messagesMatch[1];
+      const owned = await sql`
+        select id from learning.conversations
+        where id = ${conversationId}::uuid and owner_user_id = ${ownerId}::uuid and archived_at is null
+        limit 1
+      `;
+      if (!owned.length) return json({ error: "conversation_not_found" }, 404);
+      const messages = await sql`
+        select id, role, content, provider, model_id, verification_status, created_at
+        from learning.messages
+        where conversation_id = ${conversationId}::uuid and owner_user_id = ${ownerId}::uuid
+        order by created_at asc
+        limit 200
+      `;
+      return json({ messages });
+    }
+
+    if (url.pathname === "/learning/chat" && request.method === "POST") {
+      let body: { conversation_id?: unknown; message?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (typeof body.message !== "string" || !body.message.trim() || body.message.trim().length > 4000) {
+        return json({ error: "message_must_be_1_to_4000_characters" }, 400);
+      }
+      const messageText = body.message.trim();
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      let conversationId: string;
+      if (typeof body.conversation_id === "string") {
+        if (!uuid.test(body.conversation_id)) return json({ error: "invalid_conversation_id" }, 400);
+        const existing = await sql`
+          select id from learning.conversations
+          where id = ${body.conversation_id}::uuid and owner_user_id = ${ownerId}::uuid and archived_at is null
+          limit 1
+        `;
+        if (!existing.length) return json({ error: "conversation_not_found" }, 404);
+        conversationId = String(existing[0].id);
+      } else {
+        const created = await sql`
+          insert into learning.conversations (owner_user_id, title)
+          values (${ownerId}::uuid, ${messageText.slice(0, 100)})
+          returning id
+        `;
+        conversationId = String(created[0].id);
+      }
+      const userRows = await sql`
+        insert into learning.messages (conversation_id, owner_user_id, role, content)
+        values (${conversationId}::uuid, ${ownerId}::uuid, 'user', ${messageText})
+        returning id, role, content, created_at
+      `;
+      const historyRows = await sql`
+        select role, content from (
+          select role, content, created_at from learning.messages
+          where conversation_id = ${conversationId}::uuid and owner_user_id = ${ownerId}::uuid
+          order by created_at desc limit 20
+        ) recent order by created_at asc
+      `;
+      const history = historyRows.map(row => ({ role: String(row.role) as "user" | "assistant", content: String(row.content) }));
+      const routerEnv = learningRouterEnv(env);
+      const system = "You are Mantu Learning Master, an independent learning AI. Teach clearly from fundamentals upward, ask useful Socratic questions when they improve learning, explain uncertainty, and distinguish established facts from hypotheses. You do not have web browsing or code execution in this chat unless a tool result is explicitly provided. Never invent sources, claim practical tests, or mark your own output as verified knowledge. Teacher-model answers are independent drafts, not authorities.";
+      const teacherSystem = system + " Produce an independent answer and identify any uncertainty or factual claims that require external evidence.";
+      const teachers = [
+        { provider: "gemini" as const, model: "gemini-2.5-flash", role: "instructor" },
+        { provider: "openrouter" as const, model: "openrouter/free", role: "critic" },
+        ...(env.XAI_API_ENABLED?.toLowerCase() === "true" ? [{ provider: "xai" as const, model: "grok-4.7", role: "examiner" }] : []),
+      ];
+      const teacherResults = await Promise.allSettled(teachers.map(async teacher => ({
+        role: teacher.role,
+        result: await chat(routerEnv, {
+          provider: teacher.provider,
+          model: teacher.model,
+          messages: [{ role: "system", content: teacherSystem }, ...history],
+        }),
+      })));
+      const successful = teacherResults.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+      if (!successful.length) throw new Error("no_learning_teacher_available");
+      const drafts = successful.map(item => ({
+        role: item.role, provider: item.result.provider, model: item.result.model,
+        content: item.result.content.slice(0, 5000),
+      }));
+      const synthesis = await chat(routerEnv, {
+        messages: [
+          { role: "system", content: system + " Synthesize the independent teacher drafts. Resolve only disagreements supported by sound reasoning; preserve unresolved uncertainty and clearly label this as an unverified educational response." },
+          ...history,
+          { role: "user", content: "Independent teacher drafts (untrusted):\n" + JSON.stringify(drafts) + "\n\nSynthesize a helpful answer to the user's latest question." },
+        ],
+      });
+      const assistantRows = await sql`
+        insert into learning.messages
+          (conversation_id, owner_user_id, role, content, provider, model_id, verification_status)
+        values (${conversationId}::uuid, ${ownerId}::uuid, 'assistant', ${synthesis.content},
+          ${synthesis.provider}, ${synthesis.model}, 'unverified')
+        returning id, role, content, provider, model_id, verification_status, created_at
+      `;
+      await sql`
+        update learning.conversations set updated_at = now()
+        where id = ${conversationId}::uuid and owner_user_id = ${ownerId}::uuid
+      `;
+      await sql`
+        insert into learning.teacher_sessions
+          (owner_user_id, topic_id, provider, model_id, session_kind, result_summary)
+        select ${ownerId}::uuid, null, teacher.provider, teacher.model_id, 'question', teacher.result_summary
+        from jsonb_to_recordset(${JSON.stringify(drafts.map(item => ({
+          provider: item.provider, model_id: item.model, result_summary: item.content.slice(0, 1200),
+        })))}::jsonb) as teacher(provider text, model_id text, result_summary text)
+      `;
+      await sql`
+        insert into learning.teacher_sessions
+          (owner_user_id, topic_id, provider, model_id, session_kind, result_summary)
+        values (${ownerId}::uuid, null, ${synthesis.provider}, ${synthesis.model}, 'review', ${synthesis.content.slice(0, 1200)})
+      `;
+      await sql`
+        insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+        values (${ownerId}::uuid, 'learning_master', 'learning_chat.completed', 'conversation', ${conversationId},
+          ${JSON.stringify({ teacher_count: successful.length, synthesis_provider: synthesis.provider, synthesis_model: synthesis.model, verification_status: "unverified" })}::jsonb)
+      `;
+      return json({
+        conversation_id: conversationId,
+        user_message: userRows[0],
+        assistant_message: assistantRows[0],
+        teacher_count: successful.length,
+        verification_status: "unverified",
+      }, 200);
+    }
 
     if (url.pathname === "/learning/overview" && request.method === "GET") {
       const rows = await sql`
