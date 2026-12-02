@@ -22,12 +22,12 @@ jobs:
       - name: Verify Mantu API is deployed and healthy
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error https://mantu.orghobanik11.workers.dev/health -o api-health.json
+          curl --fail --silent --show-error https://mantu.orghobanik11.workers.dev/ready -o api-health.json
           node -e '
             const fs = require("node:fs");
             const health = JSON.parse(fs.readFileSync("api-health.json", "utf8"));
-            if (health.status !== "ok") throw new Error("Mantu API is not healthy");
-            if (health.database !== "configured") throw new Error("Mantu API database is not configured");
+            if (health.status !== "ready") throw new Error("Mantu API readiness check failed");
+            if (health.database !== "connected") throw new Error("Mantu API database connection failed");
             if (health.provider_key_counts?.total !== 11 || health.provider_key_counts?.active_total !== 6) throw new Error("Mantu API provider configuration is incomplete");
             if (health.provider_key_counts?.xai_enabled !== false) throw new Error("xAI billing guard is expected to remain off");
             if (health.bindings?.task_queue !== "configured" || health.bindings?.provider_health_kv !== "configured") throw new Error("Mantu API Queue/KV bindings are missing");
