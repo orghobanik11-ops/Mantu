@@ -16,7 +16,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 
 function providerEnv(env: WorkerEnv): RouterEnv {
   const values: RouterEnv = {};
-  for (const [key, value] of Object.entries(env)) if (typeof value === "string") values[key] = value;
+  const providerKey = /^(GEMINI_API_KEY\\d*|GROK_API_KEY\\d*|OPEN_?ROUTER_?KEY\\d*)$/i;
+  for (const [key, value] of Object.entries(env)) {
+    if (providerKey.test(key) && typeof value === "string") values[key] = value;
+  }
+  values.XAI_API_ENABLED = env.XAI_API_ENABLED;
   values.KEY_HEALTH = env.KEY_HEALTH;
   return values;
 }
