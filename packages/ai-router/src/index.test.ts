@@ -9,7 +9,7 @@ describe("Mantu eleven-key provider routing", () => {
     OPEN_ROUTER_KEY1: "o1", OPEN_ROUTER_KEY2: "o2",
   };
   it("detects all eleven keys and never exposes values", () => {
-    expect(providerStatus(elevenKeys)).toMatchObject({ gemini: 4, xai: 5, openrouter: 2, total: 11 });
+    expect(providerStatus(elevenKeys)).toMatchObject({ gemini: 4, xai: 5, openrouter: 2, total: 11, active_total: 6, xai_enabled: false });
     expect(JSON.stringify(providerStatus(elevenKeys))).not.toContain('"g1"');
   });
   it("does not call the potentially billable xAI API without explicit opt-in", async () => {
