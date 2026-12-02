@@ -407,6 +407,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       const assessments = await sql`
         select a.id, a.topic_id, t.title as topic, a.assessment_type, a.score, a.max_score, a.passed,
           a.assessed_at, a.evaluation->>'title' as title, a.evaluation->>'instructions' as instructions,
+          case when a.score is not null then a.evaluation->'review' else null end as review,
           coalesce((select json_agg(json_build_object(
             'id', question->>'id', 'prompt', question->>'prompt', 'options', question->'options'
           ) order by question->>'id') from jsonb_array_elements(a.questions) question), '[]'::json) as questions
