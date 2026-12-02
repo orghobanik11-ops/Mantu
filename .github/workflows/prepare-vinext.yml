@@ -27,9 +27,8 @@ jobs:
         run: |
           npm run typecheck --workspace @mantu/api
           npm test
-      - name: Create review branch and pull request
+      - name: Create review branch for manual PR review
         env:
-          GH_TOKEN: ${{ github.token }}
           BRANCH: automation/vinext-cloudflare-${{ github.run_id }}
         run: |
           git config user.name "github-actions[bot]"
