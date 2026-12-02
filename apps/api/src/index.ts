@@ -14,6 +14,7 @@ type Env = {
   TASK_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   LEARNING_AUTORUN_ENABLED?: string;
+  LEARNING_SOURCE_HOSTS?: string;
   XAI_API_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
 };
@@ -129,6 +130,7 @@ export default {
         task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
         learning_queue: env.LEARNING_QUEUE ? "configured" : "not_configured",
         learning_database: env.LEARNING_DATABASE_URL ? "configured" : "not_configured",
+        learning_source_allowlist: env.LEARNING_SOURCE_HOSTS?.trim() ? "configured" : "not_configured",
         provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
         file_storage_function: env.NEON_FILES_FUNCTION_URL ? "configured" : "not_configured",
       };
