@@ -9,7 +9,7 @@ type Env = {
   MANTU_DIAGNOSTIC_TOKEN?: string;
   TASK_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
 };
-type TaskQueueMessage = { workflow_run_id: string; task_id: string };
+type TaskQueueMessage = { workflow_run_id: string; task_id: string; reviewer_task_id?: string };
 type QueueMessage<T> = { body: T; ack(): void; retry(options?: { delaySeconds?: number }): void };
 type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
 
@@ -131,7 +131,10 @@ export default {
           category: profile.category,
           suggested_parallel_capacity: profile.maxParallelAgents,
           review_required: profile.requiresReview,
-          tasks: [{ agent_type: "master_brain", name: "Master Brain execution", status: "queued" }],
+          tasks: [
+            { agent_type: "master_brain", name: "Master Brain execution", status: "queued" },
+            ...(profile.requiresReview ? [{ agent_type: "reviewer", name: "Reviewer validation", status: "queued" }] : []),
+          ],
         };
         const workflowRows = await sql`
           insert into public.workflow_runs (user_id, conversation_id, title, status, priority, plan)
@@ -158,18 +161,44 @@ export default {
           returning id
         `;
         const taskId = taskRows[0].id as string;
+        let reviewerTaskId: string | undefined;
+        if (profile.requiresReview) {
+          const reviewerRows = await sql`
+            select id from public.agents
+            where user_id is null and agent_type = 'reviewer' and enabled = true
+            limit 1
+          `;
+          const reviewerTaskRows = await sql`
+            insert into public.agent_tasks (workflow_run_id, agent_id, task_name, task_description, input, status, priority)
+            values (
+              ${workflowId}::uuid,
+              ${reviewerRows[0]?.id ?? null}::uuid,
+              'Reviewer validation',
+              'Independently validate the Master Brain result against the user's request.',
+              ${JSON.stringify({ role: "reviewer", prompt: body.prompt.trim() })}::jsonb,
+              'queued',
+              ${priority}
+            )
+            returning id
+          `;
+          reviewerTaskId = reviewerTaskRows[0].id as string;
+          await sql`
+            insert into public.task_dependencies (task_id, depends_on_task_id)
+            values (${reviewerTaskId}::uuid, ${taskId}::uuid)
+          `;
+        }
         await sql`
           insert into public.messages (conversation_id, role, content, status)
           values (${conversationId}::uuid, 'user', ${body.prompt.trim()}, 'completed')
         `;
         try {
-          await env.TASK_QUEUE.send({ workflow_run_id: workflowId, task_id: taskId }, { contentType: "json" });
+          await env.TASK_QUEUE.send({ workflow_run_id: workflowId, task_id: taskId, ...(reviewerTaskId ? { reviewer_task_id: reviewerTaskId } : {}) }, { contentType: "json" });
         } catch (queueError) {
-          await sql`update public.agent_tasks set status = 'failed', error_report = 'Queue send failed', completed_at = now() where id = ${taskId}::uuid`;
+          await sql`update public.agent_tasks set status = 'failed', error_report = 'Queue send failed', completed_at = now() where workflow_run_id = ${workflowId}::uuid`;
           await sql`update public.workflow_runs set status = 'failed', completed_at = now() where id = ${workflowId}::uuid`;
           throw queueError;
         }
-        return json({ workflow_run_id: workflowId, task_id: taskId, conversation_id: conversationId, status: "queued", plan }, 202);
+        return json({ workflow_run_id: workflowId, task_id: taskId, reviewer_task_id: reviewerTaskId ?? null, conversation_id: conversationId, status: "queued", plan }, 202);
       } catch (error) {
         return json({ error: "task_enqueue_failed", detail: safeError(error) }, 502);
       }
