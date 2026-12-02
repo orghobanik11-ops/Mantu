@@ -485,7 +485,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         )
         select assessment.id as assessment_id, skill.id as skill_id from assessment cross join skill
       `;
-      return json({ assessment_id: String(created[0].assessment_id), skill_id: String(created[0].skill_id), status: "awaiting_submission", sandbox_execution: "not_run" }, 201);
+      return json({ assessment_id: String(created[0].assessment_id), skill_id: String(created[0].skill_id), status: "awaiting_submission", sandbox_execution: "available_if_loader_configured" }, 201);
     }
 
     const practicalSubmitMatch = url.pathname.match(/^\/learning\/practical-assessments\/([0-9a-f-]{36})\/submit$/i);
@@ -513,7 +513,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           update learning.assessments
           set answers = ${JSON.stringify(body.artifacts)}::jsonb, score = null, passed = null,
             evaluation = (evaluation - 'reviews' - 'review_summary' - 'review_failures' - 'approval' - 'runtime_execution')
-              || '{"practical_status":"submitted","sandbox_execution":"not_available"}'::jsonb,
+              || '{"practical_status":"submitted","sandbox_execution":"not_run"}'::jsonb,
             assessed_at = now()
           where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
             and assessment_type = 'practical'
@@ -718,7 +718,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           set score = ${summary.averageScore}, passed = ${summary.eligibleForHumanApproval},
             evaluation = evaluation || ${JSON.stringify({
               practical_status: summary.eligibleForHumanApproval ? "review_ready_for_human_approval" : "review_needs_revision",
-              reviews, review_summary: summary, review_failures: reviewFailures, sandbox_execution: "not_run",
+              reviews, review_summary: summary, review_failures: reviewFailures, sandbox_execution: "not_used_for_static_review",
             })}::jsonb,
             assessed_at = now()
           where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
@@ -730,7 +730,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           update learning.skills s set test_results = s.test_results || ${JSON.stringify({
             practical_status: summary.eligibleForHumanApproval ? "review_ready_for_human_approval" : "review_needs_revision",
             average_review_score: summary.averageScore, independent_provider_count: summary.independentProviderCount,
-            sandbox_execution: "not_run",
+            sandbox_execution: "not_used_for_static_review",
           })}::jsonb, updated_at = now()
           where s.id = (select (a.evaluation->>'skill_id')::uuid from learning.assessments a where a.id = ${assessmentId}::uuid)
             and s.owner_user_id = ${ownerId}::uuid and s.status = 'draft' and exists (select 1 from saved)
@@ -794,7 +794,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       `;
       if (!approved.length) return json({ error: "practical_review_not_eligible_or_already_approved" }, 409);
       return json({ assessment_id: assessmentId, skill_status: "approved",
-        approval_basis: "static_artifact_review_only", sandbox_execution: "not_run" });
+        approval_basis: "static_artifact_review_only", sandbox_execution: "not_used_for_approval" });
     }
 
     if (url.pathname === "/learning/assessments" && request.method === "GET") {
