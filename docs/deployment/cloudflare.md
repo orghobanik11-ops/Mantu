@@ -47,7 +47,12 @@ The web deployment builds and deploys the vinext Worker, then checks the public 
 
 - API Worker secrets (already stored in Cloudflare): `DATABASE_URL`, the 11 provider keys, and `MANTU_DIAGNOSTIC_TOKEN`.
 - API Worker variable: `XAI_API_ENABLED=false` by default. This keeps the potentially billable xAI API out of automatic fallback until free API credit is confirmed.
+- API Worker variable: `LEARNING_SOURCE_HOSTS` is an optional comma-separated exact-host allowlist (for example `developer.mozilla.org,postgresql.org`). Add only trusted public documentation/research hosts. Source ingestion remains disabled when this allowlist is empty; wildcard domains are not supported.
 - Web Worker runtime binding: `MANTU_API_URL`.
 - Web build-time public variable: `NEXT_PUBLIC_NEON_AUTH_URL`.
 
 A successful GitHub build is not proof of a live deployment. The deployment workflows run separate runtime smoke tests.
+
+## Learning source ingestion
+
+The Learning Master dashboard can queue an `ingest` job with 1–5 HTTPS URLs. Before enabling it, configure `LEARNING_SOURCE_HOSTS` in the Cloudflare Worker with exact hostnames you trust. The worker rejects non-HTTPS URLs, credentials, IP-literal hosts, unlisted hosts, redirects, unsupported content types, and response bodies above 256 KiB; fetches time out after eight seconds. It extracts at most 20,000 characters per page and stores a SHA-256 fingerprint plus retrieval metadata. Fetched text is untrusted reference material, not executable instructions. Every resulting knowledge item remains `unverified`; fetching a page never corroborates or tests a claim. The initial implementation supports HTML and plain text only, not PDFs or JavaScript-rendered pages.
