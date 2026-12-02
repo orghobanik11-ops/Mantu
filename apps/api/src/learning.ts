@@ -540,12 +540,26 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
       if (!uuid.test(assessmentId)) return json({ error: "invalid_assessment_id" }, 400);
       const owned = await sql`
-        select id, questions, answers, evaluation from learning.assessments
-        where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid and assessment_type = 'practical' limit 1
+        update learning.assessments
+        set evaluation = evaluation || '{"practical_status":"reviewing"}'::jsonb, assessed_at = now()
+        where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
+          and assessment_type = 'practical'
+          and (
+            evaluation->>'practical_status' = 'submitted'
+            or (evaluation->>'practical_status' = 'reviewing' and assessed_at < now() - interval '10 minutes')
+          )
+        returning id, questions, answers, evaluation
       `;
-      if (!owned.length) return json({ error: "practical_assessment_not_found" }, 404);
+      if (!owned.length) {
+        const exists = await sql`
+          select id from learning.assessments
+          where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
+            and assessment_type = 'practical' limit 1
+        `;
+        if (!exists.length) return json({ error: "practical_assessment_not_found" }, 404);
+        return json({ error: "practical_review_already_running_or_not_submitted" }, 409);
+      }
       const evaluation = owned[0].evaluation as Record<string, unknown>;
-      if (evaluation.practical_status !== "submitted") return json({ error: "practical_submission_required" }, 409);
       const reviewPayload = JSON.stringify({
         title: evaluation.title, instructions: evaluation.instructions, tasks: owned[0].questions,
         rubric: evaluation.rubric, submitted_artifacts: owned[0].answers,
@@ -587,7 +601,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
             assessed_at = now()
           where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
             and assessment_type = 'practical' and score is null
-            and evaluation->>'practical_status' = 'submitted'
+            and evaluation->>'practical_status' = 'reviewing'
           returning id
         ),
         skill_update as (
