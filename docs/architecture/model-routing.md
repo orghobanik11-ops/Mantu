@@ -1,31 +1,30 @@
 # Mantu Model Routing
 
-## Active free-first provider set
-The current Cloudflare Worker secret inventory contains eleven provider keys:
-- Google Gemini: four keys, `GEMINI_API_KEY1` through `GEMINI_API_KEY4`.
-- xAI Grok: five keys, `Grok_API_KEY1` and `GROK_API_KEY2` through `GROK_API_KEY5`.
-- OpenRouter: two keys, `OPEN_ROUTER_KEY1` and `OPEN_ROUTER_KEY2`.
+## Configured provider inventory
+The Cloudflare Worker has eleven AI provider secrets:
+- Google Gemini: 4 keys — `GEMINI_API_KEY1` through `GEMINI_API_KEY4`.
+- xAI Grok: 5 keys — `Grok_API_KEY1` and `GROK_API_KEY2` through `GROK_API_KEY5`.
+- OpenRouter: 2 keys — `OPEN_ROUTER_KEY1` and `OPEN_ROUTER_KEY2`.
 
-The key presence is not proof that API calls are free. xAI's official API pricing states that API usage is billed per token, so the five Grok keys are detected but **xAI API execution is disabled by default**. Only enable it by setting the Worker variable `ALLOW_PAID_XAI_API=true` after explicit user approval and confirming the account's billing/credits. Never automatically call the paid Grok API just because a key exists. See xAI API pricing: https://docs.x.ai/developers/pricing
+All eleven keys are included in automatic routing. Groq is not configured. Secret values never appear in diagnostics, logs, source code, or responses.
 
-## Free routing
-- Gemini default: `gemini-2.5-flash`.
-- OpenRouter default: `openrouter/free`, which dynamically routes to currently available free models rather than a paid model.
-- Groq is not configured or included.
-- xAI Grok remains a separately implemented optional provider, disabled by default.
+## Default models and endpoints
+- Gemini: `gemini-2.5-flash`, native `generateContent`.
+- xAI Grok: `grok-4.3`, OpenAI-compatible `/v1/chat/completions`.
+- OpenRouter: `openrouter/free`, OpenAI-compatible `/api/v1/chat/completions`.
+- xAI API is usage-based; free access to the consumer Grok app does not itself mean API requests are free. The router will use configured Grok API keys as requested, but an account without API credits may return a billing/quota error. Check the account's actual billing/credits before relying on free usage. Official pricing: https://docs.x.ai/developers/pricing and API quickstart: https://grok.com/product/api
 
-OpenRouter free variants are rate-limited; its free-model page currently documents 20 requests/minute and 50 requests/day for free variants. https://openrouter.ai/collections/free-models/
+## Adaptive key rotation and recovery
+1. Automatic routing tries available keys across Gemini, xAI Grok, then OpenRouter. Manual provider selection stays within that provider's keys.
+2. HTTP 401/403 marks a key as unauthorized and cools it for five minutes; the system tries the next key.
+3. HTTP 402 marks billing/credits exhausted and cools that key for one hour; other providers continue.
+4. HTTP 429 observes `Retry-After` when present, otherwise cools the key for one minute.
+5. HTTP 408/425, 5xx, timeout, and network failures trigger short cooldowns and fallback to another key/provider.
+6. HTTP 404 model/endpoint mismatches are isolated to that route and do not disable other providers.
+7. HTTP 400/422 invalid request errors stop fallback because repeating the same malformed request on other keys will not fix it.
+8. Cooldowns are temporary. A key becomes eligible again after its cooldown and can recover automatically. If every key is cooling, only the earliest-expiring key is probed instead of hammering all keys.
+9. The router reports safe key slot names and failure classes only; never logs or returns credential values.
+10. Provider diagnostics can verify each key without returning its value.
 
-## API formats
-- Gemini uses native `generateContent` and `x-goog-api-key`.
-- xAI Grok uses `https://api.x.ai/v1/chat/completions` with bearer auth, but only after the paid opt-in variable is explicitly enabled.
-- OpenRouter uses `https://openrouter.ai/api/v1/chat/completions` with bearer auth and `openrouter/free` by default.
-
-## Routing rules
-1. Automatic mode tries configured Gemini keys in numeric order, then OpenRouter keys in numeric order.
-2. xAI keys are excluded from automatic and manual routing unless `ALLOW_PAID_XAI_API=true`.
-3. A manually selected provider is strict and only tries that provider's configured keys.
-4. A failed key moves to the next key; after all keys for a provider fail, automatic routing continues to the next eligible free provider.
-5. Numbered keys are discovered dynamically; the router currently detects 4 Gemini + 5 Grok + 2 OpenRouter = 11 keys.
-6. Provider diagnostics return key slot names and status only, never key values.
-7. The deployed Worker is not considered integrated until the monorepo bundle is deployed and runtime diagnostics pass.
+## Important billing distinction
+An xAI/Grok app subscription or free app quota is separate from xAI developer API billing. xAI's API is usage-based and may require prepaid credits. Mantu does not assume that a key is free simply because it exists. The user's configured keys are used, and account billing/quota responses are handled without crashing the workflow.
