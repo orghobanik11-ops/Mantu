@@ -35,9 +35,10 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
       run() {
         const blockedAsync = () => { throw new Error("async_apis_not_supported"); };
         const logs = [];
-        const bounded = (value, depth = 0, seen = new WeakSet()) => {
+        const bounded = (value, depth = 0, seen = new WeakSet(), budget = { remaining: 256 }) => {
+          if (budget.remaining-- <= 0) return "[truncated]";
           if (value === null || typeof value === "number" || typeof value === "boolean") return value;
-          if (typeof value === "string") return value.length > 4000 ? value.slice(0, 4000) + "[truncated]" : value;
+          if (typeof value === "string") return value.length > 2000 ? value.slice(0, 2000) + "[truncated]" : value;
           if (typeof value === "bigint") return value.toString();
           if (typeof value === "undefined") return null;
           if (typeof value === "function" || typeof value === "symbol") return "[" + typeof value + "]";
@@ -45,16 +46,16 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
           if (seen.has(value)) return "[circular]";
           seen.add(value);
           if (Array.isArray(value)) {
-            const items = value.slice(0, 50).map(item => bounded(item, depth + 1, seen));
-            if (value.length > 50) items.push("[truncated]");
+            const items = value.slice(0, 30).map(item => bounded(item, depth + 1, seen, budget));
+            if (value.length > 30) items.push("[truncated]");
             return items;
           }
           const output = {};
           let count = 0;
           for (const key in value) {
             if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
-            if (count >= 50) { output.__truncated = true; break; }
-            output[key.slice(0, 100)] = bounded(value[key], depth + 1, seen);
+            if (count >= 30 || budget.remaining <= 0) { output.__truncated = true; break; }
+            output[key.slice(0, 100)] = bounded(value[key], depth + 1, seen, budget);
             count += 1;
           }
           return output;
