@@ -184,7 +184,7 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       if (error instanceof Error && error.message.startsWith("MANTU_REQUEST_ERROR:")) throw new Error(error.message.slice("MANTU_REQUEST_ERROR:".length));
       const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
       const cooldown = timeout ? 20_000 : 10_000;
-      setCooldown(route, cooldown);
+      await setCooldown(env, route, cooldown);
       failures.push({ provider: route.provider, key_name: route.keyName, reason: timeout ? "timeout" : "network_or_response_error", retry_after_ms: cooldown });
     }
   }
