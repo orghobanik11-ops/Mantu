@@ -7,13 +7,49 @@ import { Activity, ArrowUp, AudioLines, Bot, ChevronDown, FileText, FolderKanban
 const quick = [{icon:WandSparkles,title:'Create something',desc:'Build an app, website or workflow'},{icon:Globe2,title:'Deep research',desc:'Explore a topic and verify sources'},{icon:FolderKanban,title:'Work on a project',desc:'Continue where you left off'},{icon:Workflow,title:'Plan a task',desc:'Break a goal into clear steps'}];
 
 function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}}){
- const [theme,setTheme]=useState<'dark'|'light'>('dark'),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<{role:'user'|'assistant';content:string}[]>([]),[activity,setActivity]=useState(true),[sidebar,setSidebar]=useState(true),[modelOpen,setModelOpen]=useState(false),[model,setModel]=useState('Auto · Mantu Router'),[toast,setToast]=useState(false),[conversationId,setConversationId]=useState<string|null>(null),[sending,setSending]=useState(false),[chats,setChats]=useState<{id:string;title:string}[]>([]);
- useEffect(()=>{refreshChats();},[]);
+ const [theme,setTheme]=useState<'dark'|'light'>('dark'),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<{role:'user'|'assistant';content:string}[]>([]),[activity,setActivity]=useState(true),[sidebar,setSidebar]=useState(true),[modelOpen,setModelOpen]=useState(false),[model,setModel]=useState('Auto · Mantu Router'),[toast,setToast]=useState(false),[conversationId,setConversationId]=useState<string|null>(null),[sending,setSending]=useState(false),[chats,setChats]=useState<{id:string;title:string}[]>([]),[workflows,setWorkflows]=useState<{id:string;title:string;status:string;task_count:number;completed_tasks:number;conversation_id:string}[]>([]),[activeTaskId,setActiveTaskId]=useState<string|null>(null);
+ useEffect(()=>{refreshChats();refreshWorkflows();},[]);
  async function refreshChats(){
   try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
    const response=await fetch('/api/chat',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    if(response.ok){const data=await response.json();setChats(data.conversations??[]);}
   }catch{}
+ }
+ async function refreshWorkflows(){
+  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+   const response=await fetch('/api/workflows',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
+   if(response.ok){const data=await response.json();setWorkflows(data.workflows??[]);}
+  }catch{}
+ }
+ useEffect(()=>{
+  if(!activeTaskId)return;
+  const timer=window.setInterval(async()=>{
+   try{
+    const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+    const response=await fetch(`/api/tasks/${activeTaskId}`,{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
+    if(!response.ok)return;
+    const data=await response.json();const task=data.task;
+    if(task?.task_status==='completed'||task?.task_status==='failed'){
+     setActiveTaskId(null);refreshWorkflows();
+     if(task.conversation_id)openConversation(task.conversation_id);
+    }
+   }catch{}
+  },4000);
+  return ()=>window.clearInterval(timer);
+ },[activeTaskId]);
+ async function startTask(value=prompt){
+  const v=value.trim();if(!v||sending)return;
+  setPrompt('');setSending(true);setMessages(p=>[...p,{role:'user',content:v},{role:'assistant',content:'Adding this to the background task queue…'}]);
+  try{
+   const auth=await authClient.token() as any;const token=auth?.data?.token;
+   if(!token)throw new Error('Your session expired. Please sign in again.');
+   const response=await fetch('/api/tasks',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({prompt:v,conversation_id:conversationId??undefined,priority:'normal'})});
+   const data=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not queue task');
+   setConversationId(data.conversation_id);setActiveTaskId(data.task_id);
+   setMessages(p=>[...p.slice(0,-1),{role:'assistant',content:`Task queued successfully. Workflow: ${data.workflow_run_id}. I’ll update this conversation when it finishes.`}]);
+   refreshChats();refreshWorkflows();
+  }catch(error){setMessages(p=>[...p.slice(0,-1),{role:'assistant',content:`Could not start background task: ${error instanceof Error?error.message:'Unknown error'}`}]);}
+  finally{setSending(false);}
  }
  async function openConversation(id:string){
   try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
@@ -45,8 +81,8 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
  <section className="main-content"><div className="content-toolbar"><div className="crumb"><span>Chat</span><span className="crumb-muted">/ Personal workspace</span></div><div className="toolbar-right"><span className="secure-label"><ShieldCheck size={13}/> Private workspace</span><button className="activity-toggle" onClick={()=>setActivity(!activity)}><Activity size={15}/> Activity</button></div></div>
  <div className="chat-scroll"><div className="chat-column">{messages.length===0&&<div className="welcome-block"><div className="orb-wrap"><div className="orb-core"><div className="orb-shine"/></div><div className="orb-ring ring-a"/><div className="orb-ring ring-b"/><div className="orb-spark spark-a"/><div className="orb-spark spark-b"/></div><div className="eyebrow"><span className="eyebrow-line"/> YOUR AI, YOUR WORKSPACE <span className="eyebrow-line"/></div><h1>What can we <span>create</span><br/>together?</h1><p className="welcome-copy">Think out loud. Make a plan. Build something extraordinary.<br/>Mantu is here to help you move from idea to done.</p><div className="quick-grid">{quick.map(({icon:Icon,title,desc})=><button className="quick-card" key={title} onClick={()=>send(title)}><span className="quick-icon"><Icon size={17}/></span><span className="quick-title">{title}</span><span className="quick-desc">{desc}</span><ArrowUp size={14} className="quick-arrow"/></button>)}</div></div>}
  <div className="messages-list">{sending&&<div className="message-row assistant"><div className="message-label"><span className="mini-brand"><AudioLines size={12}/></span> MANTU</div><div className="message-content">Thinking…</div></div>}{messages.map((m,i)=><div className={'message-row '+m.role} key={i}><div className="message-label">{m.role==='user'?'YOU':<><span className="mini-brand"><AudioLines size={12}/></span> MANTU</>}</div><div className="message-content">{m.content}</div></div>)}</div></div></div>
- <div className="composer-wrap"><div className="composer"><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}}} placeholder="Message Mantu..." rows={1}/><div className="composer-footer"><div className="composer-tools"><button className="composer-icon" aria-label="Attach file"><Paperclip size={17}/></button><button className="tool-chip"><Sparkles size={13}/> Tools <ChevronDown size={12}/></button><button className="tool-chip">Web search</button></div><div className="composer-submit"><button className="mic-button" aria-label="Voice input"><Mic size={17}/></button><button className="send-button" onClick={()=>send()} disabled={!prompt.trim()||sending} aria-label="Send message"><Send size={16}/></button></div></div></div><div className="composer-note">Mantu can make mistakes. Verify important information.</div></div></section>
- {activity&&<aside className="activity-panel"><div className="panel-heading"><div><span className="panel-kicker">LIVE WORKSPACE</span><h3>Agent activity</h3></div><button className="icon-button small" onClick={()=>setActivity(false)}><X size={15}/></button></div><div className="activity-status"><span className="pulse-dot"/> System ready <span className="status-divider"/> 0 active tasks</div><div className="activity-empty"><div className="empty-orb"><AudioLines size={18}/></div><strong>All clear for now</strong><p>When Mantu starts working, your agents and task progress will appear here.</p></div><div className="task-preview"><div className="task-preview-top"><span>TASK GRAPH</span><span className="live-tag">LIVE</span></div><div className="graph-placeholder"><div className="graph-node root-node"><Sparkles size={13}/> Master Brain</div><div className="graph-connector"/><div className="graph-branches"><div className="graph-node muted-node">Research</div><div className="graph-node muted-node">Builder</div><div className="graph-node muted-node">Reviewer</div></div></div></div><div className="panel-footer"><span><span className="tiny-green"/> All systems nominal</span><button onClick={()=>setToast(true)}>View logs <ArrowUp size={12}/></button></div></aside>}</div>
+ <div className="composer-wrap"><div className="composer"><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}}} placeholder="Message Mantu..." rows={1}/><div className="composer-footer"><div className="composer-tools"><button className="composer-icon" aria-label="Attach file"><Paperclip size={17}/></button><button className="tool-chip"><Sparkles size={13}/> Tools <ChevronDown size={12}/></button><button className="tool-chip">Web search</button><button className="tool-chip" onClick={()=>startTask()} disabled={!prompt.trim()||sending}>Run in background</button></div><div className="composer-submit"><button className="mic-button" aria-label="Voice input"><Mic size={17}/></button><button className="send-button" onClick={()=>send()} disabled={!prompt.trim()||sending} aria-label="Send message"><Send size={16}/></button></div></div></div><div className="composer-note">Mantu can make mistakes. Verify important information.</div></div></section>
+ {activity&&<aside className="activity-panel"><div className="panel-heading"><div><span className="panel-kicker">LIVE WORKSPACE</span><h3>Agent activity</h3></div><button className="icon-button small" onClick={()=>setActivity(false)}><X size={15}/></button></div><div className="activity-status"><span className="pulse-dot"/> System ready <span className="status-divider"/> {workflows.filter(w=>w.status==='queued'||w.status==='running').length} active tasks</div>{workflows.length===0?<div className="activity-empty"><div className="empty-orb"><AudioLines size={18}/></div><strong>All clear for now</strong><p>Background tasks and progress will appear here.</p></div>:<div className="workflow-list">{workflows.slice(0,4).map(w=><div className="workflow-row" key={w.id}><strong>{w.title}</strong><span>{w.status} · {w.completed_tasks}/{w.task_count} steps</span></div>)}</div>}<div className="task-preview"><div className="task-preview-top"><span>TASK GRAPH</span><span className="live-tag">LIVE</span></div><div className="graph-placeholder"><div className="graph-node root-node"><Sparkles size={13}/> Master Brain</div><div className="graph-connector"/><div className="graph-branches"><div className="graph-node muted-node">Research</div><div className="graph-node muted-node">Builder</div><div className="graph-node muted-node">Reviewer</div></div></div></div><div className="panel-footer"><span><span className="tiny-green"/> All systems nominal</span><button onClick={()=>setToast(true)}>View logs <ArrowUp size={12}/></button></div></aside>}</div>
  {toast&&<div className="toast" onClick={()=>setToast(false)}>No workflow logs yet <button><X size={13}/></button></div>}<button className="theme-switch" onClick={()=>setTheme(theme==='dark'?'light':'dark')}>{theme==='dark'?<Sun size={16}/>:<Moon size={16}/>}<span>{theme==='dark'?'Light':'Dark'} mode</span></button></main>
 }
 
