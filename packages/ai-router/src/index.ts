@@ -33,7 +33,9 @@ function numberedKeys(env: RouterEnv, pattern: RegExp): Array<{ name: string; va
     .map(([name, value]) => ({ name, value: value as string }));
 }
 function candidates(env: RouterEnv, requested?: ProviderName, model?: string): Candidate[] {
-  const providers: ProviderName[] = requested ? [requested] : ["gemini", "openrouter", "xai"];
+  const xaiEnabled = env.XAI_API_ENABLED?.toLowerCase() === "true";
+  if (requested === "xai" && !xaiEnabled) return [];
+  const providers: ProviderName[] = requested ? [requested] : xaiEnabled ? ["gemini", "openrouter", "xai"] : ["gemini", "openrouter"];
   return providers.flatMap(provider => numberedKeys(env, KEY_PATTERNS[provider]).map(item => ({
     provider, keyName: item.name, keyId: item.name, key: item.value, model: model || DEFAULT_MODELS[provider],
   })));
@@ -128,6 +130,7 @@ function parseContent(provider: ProviderName, payload: Record<string, any>): str
 }
 export async function chat(env: RouterEnv, input: RouteRequest) {
   const routes = candidates(env, input.provider, input.provider ? input.model : undefined);
+  if (!routes.length && input.provider === "xai" && env.XAI_API_ENABLED?.toLowerCase() !== "true") throw new Error("xAI API is disabled to prevent unexpected paid usage; enable XAI_API_ENABLED only after confirming API billing or free credits");
   if (!routes.length) throw new Error(input.provider ? `No configured API key for ${input.provider}` : "No AI provider API keys are configured");
   const failures: Failure[] = [];
   const requestDeadline = Date.now() + 24_000;
@@ -192,6 +195,7 @@ export function providerStatus(env: RouterEnv) {
   const status = {
     gemini: numberedKeys(env, KEY_PATTERNS.gemini).length,
     xai: numberedKeys(env, KEY_PATTERNS.xai).length,
+    xai_enabled: env.XAI_API_ENABLED?.toLowerCase() === "true",
     openrouter: numberedKeys(env, KEY_PATTERNS.openrouter).length,
     total: 0,
   };
