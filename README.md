@@ -1,31 +1,66 @@
 # Mantu — Personal AI OS
 
-Mantu is a personal, web-based AI workspace. This repository starts with the frontend foundation and will grow in staged phases.
+Mantu is a personal, web-based AI operating system built around a Master Brain, provider routing, persistent memory, and a developer workspace.
 
-## Current phase
-- Next.js + TypeScript frontend
-- Premium futuristic UI
-- Bubble-free chat layout (no message bubbles/cards)
-- Responsive sidebar and composer
-- Dark/light theme toggle
-- Compact Agent Activity panel and task graph placeholder
+## Implemented foundation
+
+- Next.js 15 + TypeScript responsive workspace UI.
+- Bubble-free chat layout, sidebar, composer, theme toggle, and activity panel.
+- Neon Managed Better Auth sign-in and sign-up UI.
+- Authenticated chat API with Neon JWT verification.
+- Neon PostgreSQL persistence for users, conversations, messages, and model usage.
+- Conversation history list and restore.
+- User memory read/write API; saved memories are added to chat context as untrusted reference data.
+- Provider router for Gemini, xAI Grok, and OpenRouter. Numbered keys are discovered dynamically and rotated on failure.
+- Master Brain task classification (low/medium/high), multilingual Bengali/English intent hints, and task-aware system policy.
+- Unit tests for routing, fallback, orchestration, and Master Brain assessment.
+
+## Current provider secret names
+
+- Gemini: `GEMINI_API_KEY1...`
+- xAI Grok: `GROK_API_KEY1...` (the first existing key may use mixed-case `Grok_API_KEY1`)
+- OpenRouter: `OPEN_ROUTER_KEY1...`
+- Database: `DATABASE_URL`
+- Diagnostics: `MANTU_DIAGNOSTIC_TOKEN`
+
+Groq is not part of the active provider set.
 
 ## Run locally
+
+1. Copy `apps/web/.env.example` to `apps/web/.env.local`.
+2. Confirm `NEXT_PUBLIC_NEON_AUTH_URL` points to the Neon Auth branch URL.
+3. Set `MANTU_API_URL` to the deployed Mantu Worker URL.
+4. Install and run:
+
 ```bash
 npm install
 npm run dev
 ```
+
 Then open http://localhost:3000.
 
-## Important
-This initial UI is a prototype. Model selection, chat responses, and agent activity are demo interactions only. No provider API keys or real AI backend are connected yet.
+## API routes
 
-## Planned architecture
-- `apps/web`: Next.js frontend
-- `apps/api`: Cloudflare Workers API
-- `packages/ai-router`: Gemini, Groq, OpenRouter adapters
-- `packages/orchestrator`: Master Brain and workflow graph
-- Neon PostgreSQL: application data
-- Cloudflare Queues / Durable Objects: resumable workflows and live activity
+- Worker `GET /health`: service and configured provider-key counts.
+- Worker `GET /__mantu_diag`: protected database connectivity check.
+- Worker `POST /chat`: authenticated AI chat and persistence.
+- Worker `GET /conversations`: authenticated conversation list.
+- Worker `GET /conversations/:id/messages`: authenticated conversation history.
+- Worker `GET|POST /memories`: authenticated user memory read/write.
+- Next.js proxies chat, conversations, and memories to the Worker without exposing provider keys.
 
-Security baseline: provider keys stay server-side; code execution is sandboxed; destructive or production actions require approval.
+## Deployment and verification boundary
+
+The repository contains the Worker implementation and a GitHub Actions deployment workflow. The currently deployed Cloudflare Worker still needs the latest monorepo bundle deployed before the new authenticated chat routes are live. GitHub Actions deployment is skipped unless the repository has the required Cloudflare deployment credentials. Never treat a passing unit test as proof of a live Worker runtime connection.
+
+## Planned next stages
+
+- Durable task queue and resumable multi-agent execution.
+- Agent registry, handoffs, reviewer stage, and live task graph.
+- Semantic memory and knowledge retrieval.
+- File uploads and object storage.
+- Connector/MCP manager, research pipeline, and skill learning.
+- Isolated coding sandbox, preview, and controlled deployment.
+- Voice and desktop companion.
+
+Security baseline: provider keys stay server-side; JWT signatures are verified; user data is scoped by authenticated identity; external content is untrusted; destructive or production actions require approval.
