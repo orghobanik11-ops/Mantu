@@ -12,6 +12,15 @@ describe("Mantu eleven-key provider routing", () => {
     expect(providerStatus(elevenKeys)).toMatchObject({ gemini: 4, xai: 5, openrouter: 2, total: 11 });
     expect(JSON.stringify(providerStatus(elevenKeys))).not.toContain('"g1"');
   });
+  it("does not call the potentially billable xAI API without explicit opt-in", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(chat({ Grok_API_KEY1: "x1" }, {
+      provider: "xai", messages: [{ role: "user", content: "hi" }],
+    })).rejects.toThrow(/disabled to prevent unexpected paid usage/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(providerStatus({ Grok_API_KEY1: "x1" })).toMatchObject({ xai: 1, xai_enabled: false, total: 1 });
+  });
   it("keeps manual provider selection strict", async () => {
     await expect(chat({ Grok_API_KEY1: "x1" }, { provider: "gemini", messages: [{ role: "user", content: "hi" }] }))
       .rejects.toThrow(/No configured API key for gemini/);
@@ -21,7 +30,7 @@ describe("Mantu eleven-key provider routing", () => {
       .mockResolvedValueOnce(new Response("rate limit", { status: 429, headers: { "retry-after": "30" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "Grok result" } }], model: "grok-test" }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    const result = await chat({ GEMINI_API_KEY1: "g1", Grok_API_KEY1: "x1" }, { messages: [{ role: "user", content: "hi" }] });
+    const result = await chat({ GEMINI_API_KEY1: "g1", Grok_API_KEY1: "x1", XAI_API_ENABLED: "true" }, { messages: [{ role: "user", content: "hi" }] });
     expect(result.provider).toBe("xai");
     expect(result.content).toBe("Grok result");
     expect(result.fallback_count).toBe(1);
@@ -89,7 +98,7 @@ describe("Mantu eleven-key provider routing", () => {
   it("cools down exhausted xAI API credits and does not hammer the same key", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response("payment required", { status: 402 }));
     vi.stubGlobal("fetch", fetchMock);
-    const env = { Grok_API_KEY1: "billing-xai" };
+    const env = { Grok_API_KEY1: "billing-xai", XAI_API_ENABLED: "true" };
     await expect(chat(env, { messages: [{ role: "user", content: "hi" }] }))
       .rejects.toThrow(/retry_after_ms=3600000.*billing_or_quota_exhausted/);
     await expect(chat(env, { messages: [{ role: "user", content: "hi" }] }))
