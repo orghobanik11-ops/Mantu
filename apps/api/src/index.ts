@@ -551,20 +551,31 @@ export default {
           : "";
         const searchTerms = body.message.trim().split(/\s+/).filter((term: string) => term.length >= 4).slice(0, 10).join(" ");
         let verifiedLearning: Array<{ claim: string; explanation: string; confidence: number }> = [];
-        if (searchTerms) {
+        const learningDatabaseUrl = env.LEARNING_DATABASE_URL ?? env.DATABASE_URL;
+        if (searchTerms && learningDatabaseUrl) {
           try {
-            verifiedLearning = await sql`
-              select k.claim, k.explanation, k.confidence
-              from learning.knowledge_items k
-              where k.owner_user_id = ${userId}::uuid
-                and k.verification_status in ('corroborated','tested')
-                and to_tsvector('simple', coalesce(k.claim, '') || ' ' || coalesce(k.explanation, ''))
-                    @@ plainto_tsquery('simple', ${searchTerms})
-              order by k.confidence desc, k.updated_at desc
-              limit 6
-            ` as typeof verifiedLearning;
+            const learningSql = env.LEARNING_DATABASE_URL ? createDatabase(env.LEARNING_DATABASE_URL).sql : sql;
+            const learningUsers = await learningSql`
+              insert into public.app_users (auth_subject, display_name)
+              values (${identity.subject}, ${identity.name ?? identity.email})
+              on conflict (auth_subject) do update set updated_at = now()
+              returning id
+            `;
+            const learningOwnerId = learningUsers[0]?.id;
+            if (learningOwnerId) {
+              verifiedLearning = await learningSql`
+                select k.claim, k.explanation, k.confidence
+                from learning.knowledge_items k
+                where k.owner_user_id = ${learningOwnerId}::uuid
+                  and k.verification_status in ('corroborated','tested')
+                  and to_tsvector('simple', coalesce(k.claim, '') || ' ' || coalesce(k.explanation, ''))
+                      @@ plainto_tsquery('simple', ${searchTerms})
+                order by k.confidence desc, k.updated_at desc
+                limit 6
+              ` as typeof verifiedLearning;
+            }
           } catch {
-            // Learning schema is optional until the development migration is applied.
+            // Learning schema is optional until its separate development database is configured.
           }
         }
         const learningContext = verifiedLearning.length
