@@ -10,6 +10,7 @@ type Curriculum = { id: string; title: string; description: string | null; statu
 type Job = { id: string; job_type: string; status: string; attempts: number; last_error: string | null; created_at: string; output?: { content?: string; verification_status?: string; external_evidence_required?: boolean } | null };
 type Knowledge = { id: string; topic: string | null; claim: string; explanation?: string; verification_status: string; confidence: number; evidence_count: number; evidence?: { title: string; publisher: string; uri: string; excerpt?: string; license?: string | null; created_at: string }[]; updated_at: string };
 type TeacherSession = { id: string; topic: string | null; provider: string; model_id: string; session_kind: string; result_summary: string | null; created_at: string };
+type Assessment = { id: string; topic_id: string; topic: string | null; title: string | null; instructions: string | null; assessment_type: string; score: number | null; max_score: number; passed: boolean | null; assessed_at: string; questions: { id: string; prompt: string; options: string[] }[] };
 
 export default function LearningMasterPage() {
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -17,6 +18,8 @@ export default function LearningMasterPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [knowledge, setKnowledge] = useState<Knowledge[]>([]);
   const [teacherSessions, setTeacherSessions] = useState<TeacherSession[]>([]);
+  const [assessments, setAssessments] = useState<Assessment[]>([]);
+  const [assessmentAnswers, setAssessmentAnswers] = useState<Record<string, Record<string, number>>>({});
   const [topic, setTopic] = useState("");
   const [description, setDescription] = useState("");
   const [ingestTopicId, setIngestTopicId] = useState("");
@@ -44,6 +47,7 @@ export default function LearningMasterPage() {
         fetch("/api/learning/jobs", { headers, cache: "no-store" }),
         fetch("/api/learning/knowledge", { headers, cache: "no-store" }),
         fetch("/api/learning/teachers", { headers, cache: "no-store" }),
+        fetch("/api/learning/assessments", { headers, cache: "no-store" }),
       ]);
       const responses = [o, c, j, k, t];
       const payloads = await Promise.all(responses.map(response => response.json()));
@@ -54,6 +58,7 @@ export default function LearningMasterPage() {
       setJobs(payloads[2].jobs ?? []);
       setKnowledge(payloads[3].knowledge ?? []);
       setTeacherSessions(payloads[4].teacher_sessions ?? []);
+      setAssessments(payloads[5].assessments ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load Learning Master");
     } finally {
@@ -112,6 +117,44 @@ export default function LearningMasterPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function startAssessment(topicId: string) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const bearer = await token();
+      if (!bearer) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/learning/jobs", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, "content-type": "application/json" },
+        body: JSON.stringify({ topic_id: topicId, job_type: "assess", idempotency_key: crypto.randomUUID(), input: { assessment_format: "objective_mcq" } }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not queue assessment");
+      setNotice("Knowledge check queued. The assessment will appear here when the teacher models finish generating it.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not queue assessment"); }
+    finally { setBusy(false); }
+  }
+
+  async function submitAssessment(assessment: Assessment) {
+    const answers = assessment.questions.map(question => ({ questionId: question.id, selectedOptionIndex: assessmentAnswers[assessment.id]?.[question.id] }));
+    if (answers.some(answer => !Number.isInteger(answer.selectedOptionIndex))) { setError("Answer every question before submitting."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const bearer = await token();
+      if (!bearer) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/learning/assessments/" + assessment.id + "/submit", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, "content-type": "application/json" },
+        body: JSON.stringify({ answers }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not submit assessment");
+      setNotice("Knowledge check: " + data.score + "% · " + (data.passed ? "passed" : "not passed") + ". This is not practical skill verification.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not submit assessment"); }
+    finally { setBusy(false); }
   }
 
   async function startIngestion(event: FormEvent<HTMLFormElement>) {
@@ -242,7 +285,7 @@ export default function LearningMasterPage() {
               <div style={{ display: "grid", gap: 7, marginTop: 12 }}>
                 {(item.topics ?? []).map(stage => <div key={stage.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, fontSize: 12 }}>
                   <span style={{ opacity: .78 }}>L{stage.level + 1} · {stage.title}</span>
-                  <button disabled={busy} onClick={() => void startJob(stage.id, stage.level)} style={{ border: "1px solid rgba(150,160,190,.25)", borderRadius: 8, padding: "5px 9px", background: "transparent", color: "inherit", cursor: "pointer", whiteSpace: "nowrap" }}>Generate lesson</button>
+                  <button disabled={busy} onClick={() => void startJob(stage.id, stage.level)} style={{ border: "1px solid rgba(150,160,190,.25)", borderRadius: 8, padding: "5px 9px", background: "transparent", color: "inherit", cursor: "pointer", whiteSpace: "nowrap" }}>Generate lesson</button><button disabled={busy} onClick={() => void startAssessment(stage.id)} style={{ border: "1px solid rgba(150,160,190,.25)", borderRadius: 8, padding: "5px 9px", background: "transparent", color: "inherit", cursor: "pointer", whiteSpace: "nowrap" }}>Knowledge check</button>
                 </div>)}
               </div>
             </article>)}
@@ -271,6 +314,28 @@ export default function LearningMasterPage() {
           <textarea value={sourceUrls} onChange={event => setSourceUrls(event.target.value)} rows={4} placeholder={"https://docs.example.org/guide\\nhttps://research.example.org/paper"} style={{ width: "100%", boxSizing: "border-box", padding: 11, borderRadius: 9, border: "1px solid rgba(150,160,190,.25)", background: "rgba(0,0,0,.16)", color: "inherit", resize: "vertical" }} />
           <button type="submit" disabled={busy || !ingestTopicId || !sourceUrls.trim()} style={{ justifySelf: "start", padding: "9px 14px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Queue source ingestion</button>
         </form>
+      </section>
+
+      <section style={{ border: "1px solid rgba(150,160,190,.18)", borderRadius: 18, padding: 20, marginTop: 18, background: "rgba(255,255,255,.025)" }}>
+        <h2 style={{ fontSize: 17, margin: "0 0 8px" }}>Knowledge checks</h2>
+        <p style={{ fontSize: 12, opacity: .62, marginTop: 0 }}>Teacher-generated multiple-choice checks are graded server-side. Passing a quiz does not mark a practical skill as mastered.</p>
+        {assessments.length === 0 ? <p style={{ opacity: .6, fontSize: 13 }}>No assessments yet. Choose “Knowledge check” beside a curriculum stage.</p> : <div style={{ display: "grid", gap: 14 }}>
+          {assessments.map(assessment => <article key={assessment.id} style={{ padding: 14, borderRadius: 12, border: "1px solid rgba(150,160,190,.16)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><strong style={{ fontSize: 14 }}>{assessment.title || assessment.topic || "Knowledge check"}</strong><span style={{ fontSize: 11, opacity: .65 }}>{assessment.score === null ? "not attempted" : `${assessment.score}% · ${assessment.passed ? "passed" : "not passed"}`}</span></div>
+            {assessment.instructions && <p style={{ fontSize: 12, opacity: .68 }}>{assessment.instructions}</p>}
+            {assessment.score === null ? <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
+              {assessment.questions.map((question, index) => <div key={question.id}>
+                <strong style={{ fontSize: 13 }}>{index + 1}. {question.prompt}</strong>
+                <div style={{ display: "grid", gap: 6, marginTop: 7 }}>
+                  {question.options.map((option, optionIndex) => <label key={optionIndex} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, padding: "7px 9px", borderRadius: 8, background: "rgba(255,255,255,.025)" }}>
+                    <input type="radio" name={`${assessment.id}-${question.id}`} checked={assessmentAnswers[assessment.id]?.[question.id] === optionIndex} onChange={() => setAssessmentAnswers(previous => ({ ...previous, [assessment.id]: { ...previous[assessment.id], [question.id]: optionIndex } }))} />{option}
+                  </label>)}
+                </div>
+              </div>)}
+              <button type="button" disabled={busy} onClick={() => void submitAssessment(assessment)} style={{ justifySelf: "start", padding: "9px 13px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Submit answers</button>
+            </div> : <p style={{ fontSize: 12, opacity: .65 }}>Submitted {new Date(assessment.assessed_at).toLocaleString()} · {assessment.passed ? "Pass" : "Review and retry with a new assessment"}.</p>}
+          </article>)}
+        </div>}
       </section>
 
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 18, marginTop: 18 }}>
