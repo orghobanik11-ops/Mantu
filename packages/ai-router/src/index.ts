@@ -1,5 +1,6 @@
 export type ProviderName = "gemini" | "xai" | "openrouter";
-export type RouterEnv = { [key: string]: string | undefined; KEY_HEALTH?: { get(key: string): Promise<string | null>; put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>; delete(key: string): Promise<void> } };
+type KVStore = { get(key: string): Promise<string | null>; put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>; delete(key: string): Promise<void> };
+export type RouterEnv = { [key: string]: string | KVStore | undefined; KEY_HEALTH?: KVStore };
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 export type RouteRequest = {
   messages: ChatMessage[];
@@ -27,7 +28,7 @@ const KEY_PATTERNS: Record<ProviderName, RegExp> = {
 
 function numberedKeys(env: RouterEnv, pattern: RegExp): Array<{ name: string; value: string }> {
   return Object.entries(env)
-    .filter(([name, value]) => pattern.test(name) && !!value?.trim())
+    .filter(([name, value]) => pattern.test(name) && typeof value === "string" && !!value.trim())
     .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }))
     .map(([name, value]) => ({ name, value: value as string }));
 }
@@ -200,7 +201,7 @@ export async function verifyProviderKeys(env: RouterEnv) {
     { provider: "openrouter", pattern: KEY_PATTERNS.openrouter, endpoint: "https://openrouter.ai/api/v1/models", headers: (key: string) => ({ Authorization: `Bearer ${key}` }) },
   ] as const;
   return Promise.all(groups.flatMap(group => Object.entries(env)
-    .filter(([name, value]) => group.pattern.test(name) && !!value?.trim())
+    .filter(([name, value]) => group.pattern.test(name) && typeof value === "string" && !!value.trim())
     .map(async ([name, key]) => {
       try {
         const response = await fetch(group.endpoint, { method: "GET", headers: group.headers(key as string), signal: AbortSignal.timeout(8_000) });
