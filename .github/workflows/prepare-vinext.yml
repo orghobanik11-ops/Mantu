@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "apps/web/**"
+      - ".github/workflows/prepare-vinext.yml"
 
 permissions:
   contents: write
