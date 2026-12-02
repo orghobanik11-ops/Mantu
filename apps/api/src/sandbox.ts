@@ -1,0 +1,73 @@
+/**
+ * One-shot JavaScript execution in a Dynamic Worker.
+ * The guest receives no application bindings and has no outbound network.
+ */
+export type DynamicWorkerLoader = {
+  load(options: {
+    compatibilityDate: string;
+    mainModule: string;
+    modules: Record<string, string>;
+    globalOutbound: null;
+    limits: { cpuMs: number };
+  }): { getEntrypoint(name: string): { run(): Promise<unknown> } };
+};
+export type SandboxExecutionResult = {
+  success: boolean; result: unknown; logs: string[]; error?: string;
+  runtime: "cloudflare_dynamic_worker"; language: "javascript"; network: "disabled";
+};
+const MAX_CODE_BYTES = 8_000;
+const MAX_OUTPUT_BYTES = 12_000;
+const WALL_TIMEOUT_MS = 2_000;
+function boundedText(value: unknown, max: number): string {
+  let text: string;
+  try { text = typeof value === "string" ? value : JSON.stringify(value); }
+  catch { text = "[unserializable output]"; }
+  return (text ?? "undefined").slice(0, max);
+}
+export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, code: string): Promise<SandboxExecutionResult> {
+  if (new TextEncoder().encode(code).byteLength > MAX_CODE_BYTES) throw new Error("sandbox_code_too_large");
+  if (!code.trim()) throw new Error("sandbox_code_empty");
+  const guestModule = `
+    import { WorkerEntrypoint } from "cloudflare:workers";
+    export class Code extends WorkerEntrypoint {
+      async run() {
+        const logs = [];
+        const safe = (value) => { try { return typeof value === "string" ? value : JSON.stringify(value); } catch { return "[unserializable]"; } };
+        const guestConsole = {
+          log: (...values) => { if (logs.length < 20) logs.push(values.map(safe).join(" ").slice(0, 1000)); },
+          error: (...values) => { if (logs.length < 20) logs.push(values.map(safe).join(" ").slice(0, 1000)); }
+        };
+        try {
+          const result = await (async () => {
+            ${code}
+          })();
+          let serialized;
+          try { serialized = JSON.stringify(result); } catch { serialized = JSON.stringify("[unserializable result]"); }
+          if (serialized && serialized.length > 12000) serialized = JSON.stringify(serialized.slice(0, 12000));
+          return { success: true, result: serialized ? JSON.parse(serialized) : null, logs };
+        } catch (error) {
+          return { success: false, result: null, logs,
+            error: String(error && error.message ? error.message : error).slice(0, 1000) };
+        }
+      }
+    }
+  `;
+  const worker = loader.load({
+    compatibilityDate: "2026-12-02", mainModule: "code.js", modules: { "code.js": guestModule },
+    globalOutbound: null, limits: { cpuMs: 50 },
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const outcome = await Promise.race([
+      worker.getEntrypoint("Code").run(),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("sandbox_wall_timeout")), WALL_TIMEOUT_MS); }),
+    ]);
+    const value = outcome && typeof outcome === "object" ? outcome as Record<string, unknown> : {};
+    const logs = Array.isArray(value.logs) ? value.logs.slice(0, 20).map(item => boundedText(item, 1000)) : [];
+    return {
+      success: value.success === true, result: value.result ?? null, logs,
+      ...(typeof value.error === "string" ? { error: value.error.slice(0, 1000) } : {}),
+      runtime: "cloudflare_dynamic_worker", language: "javascript", network: "disabled",
+    };
+  } finally { if (timer) clearTimeout(timer); }
+}
