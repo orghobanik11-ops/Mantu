@@ -95,7 +95,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
     const logs = Array.isArray(value.logs) ? value.logs.slice(0, PRACTICAL_SANDBOX_POLICY.maxLogEntries).map(item => boundedText(item, PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes)) : [];
     return {
       success: value.success === true, result: value.result ?? null, logs,
-      ...(typeof value.error === "string" ? { error: value.error.slice(0, ${PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes}) } : {}),
+      ...(typeof value.error === "string" ? { error: value.error.slice(0, PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes) } : {}),
       runtime: "cloudflare_dynamic_worker", language: "javascript", network: "disabled",
     };
   } finally { if (timer) clearTimeout(timer); }
