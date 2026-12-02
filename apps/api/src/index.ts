@@ -397,25 +397,57 @@ export default {
           ...(body.provider ? { provider: body.provider as ProviderName } : {}),
           ...(body.model ? { model: body.model as string } : {}),
         });
+        let finalContent = result.content;
+        let finalProvider = result.provider;
+        let finalModel = result.model;
+        let totalInputTokens = result.usage.input_tokens;
+        let totalOutputTokens = result.usage.output_tokens;
+        let fallbackCount = result.fallback_count;
+        let reviewStatus: "completed" | "unavailable" | "skipped" = "skipped";
+        if (taskProfile.requiresReview) {
+          try {
+            const review = await chat(providerEnv(env), {
+              provider: result.provider,
+              model: result.model,
+              messages: [
+                {
+                  role: "system",
+                  content: "You are Mantu's independent Reviewer Agent. Validate the draft against the user's exact request, check factual consistency, completeness, safety, and whether it claims unverified actions. Correct errors and return the best final answer only. Do not reveal private reasoning. If the draft is already good, improve it only where useful.",
+                },
+                { role: "user", content: `USER REQUEST:\n${body.message.trim()}\n\nMASTER BRAIN DRAFT:\n${result.content}` },
+              ],
+            });
+            finalContent = review.content;
+            finalProvider = review.provider;
+            finalModel = review.model;
+            totalInputTokens += review.usage.input_tokens;
+            totalOutputTokens += review.usage.output_tokens;
+            fallbackCount += review.fallback_count;
+            reviewStatus = "completed";
+          } catch {
+            reviewStatus = "unavailable";
+          }
+        }
         await sql`
           insert into public.messages (conversation_id, role, content, model_provider, model_id, token_input, token_output, status)
-          values (${conversationId}::uuid, 'assistant', ${result.content}, ${result.provider}, ${result.model}, ${result.usage.input_tokens}, ${result.usage.output_tokens}, 'completed')
+          values (${conversationId}::uuid, 'assistant', ${finalContent}, ${finalProvider}, ${finalModel}, ${totalInputTokens}, ${totalOutputTokens}, 'completed')
         `;
         await sql`
           update public.conversations
-          set model_provider = ${result.provider}, model_id = ${result.model}, updated_at = now()
+          set model_provider = ${finalProvider}, model_id = ${finalModel}, updated_at = now()
           where id = ${conversationId}::uuid and user_id = ${userId}::uuid
         `;
         await sql`
           insert into public.model_usage (user_id, provider, model_id, input_tokens, output_tokens, latency_ms, success)
-          values (${userId}::uuid, ${result.provider}, ${result.model}, ${result.usage.input_tokens}, ${result.usage.output_tokens}, ${Date.now() - started}, true)
+          values (${userId}::uuid, ${finalProvider}, ${finalModel}, ${totalInputTokens}, ${totalOutputTokens}, ${Date.now() - started}, true)
         `;
         return json({
           conversation_id: conversationId,
-          message: { role: "assistant", content: result.content },
-          provider: result.provider,
-          model: result.model,
-          fallback_count: result.fallback_count,
+          message: { role: "assistant", content: finalContent },
+          provider: finalProvider,
+          model: finalModel,
+          fallback_count: fallbackCount,
+          review_status: reviewStatus,
           task_profile: taskProfile,
         });
       } catch (error) {
