@@ -37,3 +37,34 @@ export default {
         },
       });
     }
+
+    if (url.pathname === "/__mantu_diag" && request.method === "GET") {
+      const token = env.MANTU_DIAGNOSTIC_TOKEN;
+      if (!token || request.headers.get("authorization") !== `Bearer ${token}`) {
+        return new Response("Not found", { status: 404 });
+      }
+
+      let database: "connected" | "not_configured" | "unavailable" = "not_configured";
+      if (env.DATABASE_URL) {
+        try {
+          await checkDatabase(env.DATABASE_URL);
+          database = "connected";
+        } catch {
+          database = "unavailable";
+        }
+      }
+
+      return json({
+        service: "mantu-api",
+        database,
+        provider_key_counts: providerStatus(env),
+      });
+    }
+
+    if (url.pathname === "/" && request.method === "GET") {
+      return json({ name: "Mantu", message: "Mantu API is running", health: "/health" });
+    }
+
+    return json({ error: "not_found" }, 404);
+  },
+};
