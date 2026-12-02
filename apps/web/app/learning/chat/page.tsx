@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, MessageSquare, Plus, Send } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
@@ -10,6 +10,7 @@ type ChatMessage = { id: string; role: "user" | "assistant"; content: string; pr
 
 export default function LearningMasterChatPage() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const conversationsLoaded = useRef(false);
   const [activeId, setActiveId] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -33,13 +34,16 @@ export default function LearningMasterChatPage() {
       if (!response.ok) throw new Error(data.detail || data.error || "Could not load conversations");
       const items = (data.conversations ?? []) as Conversation[];
       setConversations(items);
-      if (!activeId && items.length) setActiveId(items[0].id);
+      if (!conversationsLoaded.current) {
+        conversationsLoaded.current = true;
+        if (items.length) setActiveId(items[0].id);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load conversations");
     } finally {
       setLoading(false);
     }
-  }, [token, activeId]);
+  }, [token]);
 
   const loadMessages = useCallback(async (conversationId: string) => {
     try {
