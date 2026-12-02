@@ -37,6 +37,27 @@ jobs:
           accountId: 8bce093018af0f96b547eccf476d7214
           workingDirectory: apps/api
           command: deploy
+      - name: Verify Cloudflare Queue producer and consumers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 8bce093018af0f96b547eccf476d7214
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/queues" -o queues.json
+          node -e '
+            const data = require("./queues.json");
+            if (!data.success) throw new Error("Cloudflare Queue API request failed");
+            const queues = new Map((data.result || []).map(queue => [queue.queue_name, queue]));
+            const tasks = queues.get("mantu-tasks");
+            const dlq = queues.get("mantu-tasks-dlq");
+            if (!tasks || !dlq) throw new Error("Task or dead-letter queue is missing");
+            if (!(tasks.producers || []).some(p => p.type === "worker" && p.script === "mantu")) throw new Error("Mantu task queue producer is not bound");
+            if (!(tasks.consumers || []).some(c => c.type === "worker" && c.script_name === "mantu")) throw new Error("Mantu task queue consumer is not bound");
+            if (!(dlq.consumers || []).some(c => c.type === "worker" && c.script_name === "mantu")) throw new Error("Mantu dead-letter queue consumer is not bound");
+            console.log("Cloudflare Queue producer, task consumer, and dead-letter consumer are connected.");
+          '
       - name: Smoke test deployed Worker
         run: |
           set -euo pipefail
