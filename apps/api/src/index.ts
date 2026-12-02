@@ -194,8 +194,8 @@ export default {
           ...(body.model ? { model: body.model as string } : {}),
         });
         await sql`
-          insert into public.messages (conversation_id, role, content, model_provider, model_id, status)
-          values (${conversationId}::uuid, 'assistant', ${result.content}, ${result.provider}, ${result.model}, 'completed')
+          insert into public.messages (conversation_id, role, content, model_provider, model_id, token_input, token_output, status)
+          values (${conversationId}::uuid, 'assistant', ${result.content}, ${result.provider}, ${result.model}, ${result.usage.input_tokens}, ${result.usage.output_tokens}, 'completed')
         `;
         await sql`
           update public.conversations
@@ -203,8 +203,8 @@ export default {
           where id = ${conversationId}::uuid and user_id = ${userId}::uuid
         `;
         await sql`
-          insert into public.model_usage (user_id, provider, model_id, latency_ms, success)
-          values (${userId}::uuid, ${result.provider}, ${result.model}, ${Date.now() - started}, true)
+          insert into public.model_usage (user_id, provider, model_id, input_tokens, output_tokens, latency_ms, success)
+          values (${userId}::uuid, ${result.provider}, ${result.model}, ${result.usage.input_tokens}, ${result.usage.output_tokens}, ${Date.now() - started}, true)
         `;
         return json({
           conversation_id: conversationId,
