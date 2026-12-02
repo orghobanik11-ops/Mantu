@@ -113,6 +113,23 @@ describe("Learning Master assessment API", () => {
     expect(calls.some(call => call.query.includes("with run_insert as"))).toBe(false);
   });
 
+  it("rejects protected branches and malformed repository identifiers", async () => {
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/engineering-runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        goal: "Do not target production",
+        repository: "orghobanik11-ops/Mantu",
+        base_ref: "feature/base",
+        work_branch: "main",
+        tasks: [{ id: "a", title: "Task", instructions: "Task instructions" }],
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(400);
+    expect((await response!.json() as any).error).toBe("invalid_engineering_run_metadata_or_protected_branch");
+    expect(calls.some(call => call.query.includes("with run_insert as"))).toBe(false);
+  });
+
   it("pauses an owned engineering run and records an audit transition", async () => {
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = strings.join("?");
