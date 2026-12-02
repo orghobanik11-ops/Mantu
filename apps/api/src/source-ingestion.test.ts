@@ -32,7 +32,7 @@ describe("Learning Master source ingestion safety", () => {
 
   it("extracts text, hashes it, and records the source hostname", async () => {
     const fetcher = vi.fn(async () => new Response(
-      "<html><head><title>Trusted Docs</title></head><body><script>ignore()</script><h1>Heading</h1><p>" + "Useful learning material. ".repeat(12) + "</p></body></html>",
+      "<html><head><title>Trusted Docs</title></head><body><script>ignore()</script><iframe>ignoreframe</iframe><h1>Heading</h1><p>" + "Useful learning material. ".repeat(12) + "</p></body></html>",
       { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
     ));
     const result = await fetchLearningSource("https://docs.example.org/guide", ["docs.example.org"], fetcher as any);
@@ -41,6 +41,7 @@ describe("Learning Master source ingestion safety", () => {
       expect(result.source.title).toBe("Trusted Docs");
       expect(result.source.publisher).toBe("docs.example.org");
       expect(result.source.content).not.toContain("ignore()");
+      expect(result.source.content).not.toContain("ignoreframe");
       expect(result.source.contentHash).toMatch(/^[a-f0-9]{64}$/);
     }
   });
