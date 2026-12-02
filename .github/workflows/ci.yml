@@ -30,9 +30,6 @@ jobs:
         run: npm run build --workspace @mantu/api
       - name: Build web application
         run: npm run build --workspace @mantu/web
-      - name: Build Cloudflare vinext application (pull requests only)
-        if: github.event_name == 'pull_request'
-        run: npm run build:vinext --workspace @mantu/web
       - name: Upload API Worker bundle
         uses: actions/upload-artifact@v4
         with:
