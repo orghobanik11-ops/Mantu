@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { ArrowLeft, Bot, CirclePause, Play, RefreshCw, Square } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
@@ -134,7 +134,7 @@ export default function EngineeringAgentPage() {
     }
   }
 
-  const panel: React.CSSProperties = { border: "1px solid rgba(150,160,190,.18)", borderRadius: 16, padding: 18, background: "rgba(255,255,255,.025)" };
+  const panel: CSSProperties = { border: "1px solid rgba(150,160,190,.18)", borderRadius: 16, padding: 18, background: "rgba(255,255,255,.025)" };
   const field: React.CSSProperties = { width: "100%", padding: 10, borderRadius: 8, border: "1px solid rgba(150,160,190,.25)", background: "#111827", color: "inherit" };
   const actionStyle: React.CSSProperties = { padding: "7px 10px", borderRadius: 8, border: "1px solid rgba(150,160,190,.3)", background: "transparent", color: "inherit", cursor: "pointer" };
 
