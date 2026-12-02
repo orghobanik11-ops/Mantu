@@ -15,7 +15,7 @@ All eleven keys are included in automatic routing. Groq is not configured. Secre
 - xAI API is usage-based; free access to the consumer Grok app does not itself mean API requests are free. The router will use configured Grok API keys as requested, but an account without API credits may return a billing/quota error. Check the account's actual billing/credits before relying on free usage. Official pricing: https://docs.x.ai/developers/pricing and API quickstart: https://grok.com/product/api
 
 ## Adaptive key rotation and recovery
-1. Automatic routing tries available keys across Gemini, OpenRouter, then xAI Grok. This keeps free-first providers ahead of the usage-billed xAI API; Grok remains active as the final automatic fallback and can be selected manually. Manual provider selection stays within that provider's keys.
+1. Automatic routing tries Gemini, then OpenRouter. The five configured xAI Grok keys are detected and verified, but Grok API calls are disabled by default because xAI API usage is credit-funded and billed separately from the consumer Grok app. Set `XAI_API_ENABLED=true` only after explicitly deciding to use xAI API credits; once enabled, Grok is the final automatic fallback and can also be selected manually. Manual provider selection stays within that provider's keys.
 2. HTTP 401/403 marks a key as unauthorized and cools it for five minutes; the system tries the next key.
 3. HTTP 402 marks billing/credits exhausted and cools that key for one hour; other providers continue.
 4. HTTP 429 observes `Retry-After` when present, otherwise cools the key for one minute.
