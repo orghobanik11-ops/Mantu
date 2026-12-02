@@ -74,7 +74,7 @@ async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: n
       ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
       ...(input.max_tokens !== undefined ? { max_tokens: input.max_tokens } : {}),
     }),
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 }
 function retryAfterMs(response: Response, fallback: number): number {
