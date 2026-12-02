@@ -16,6 +16,7 @@ describe("isolated JavaScript practical runner", () => {
     expect(options?.globalOutbound).toBeNull();
     expect(options?.limits.cpuMs).toBe(50);
     expect(options?.modules["guest.js"]).toContain("return 42;");
+    expect(options?.modules["code.js"]).toContain("import runGuest from \"./guest.js\";");
     expect(options?.modules["code.js"]).not.toContain("return 42;");
     expect(result).toMatchObject({
       success: true, result: 42, logs: ["hello"],
