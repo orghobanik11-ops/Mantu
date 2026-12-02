@@ -29,7 +29,7 @@ Then add the token in GitHub:
 
 After that, run the **Deploy Mantu Worker** workflow manually, or push a change under `apps/api/**`, `packages/ai-router/**`, `packages/db/**`, or `packages/orchestrator/**`.
 
-The workflow fails explicitly if the secret is missing. After deployment it checks `/health`, verifies that the database URL is configured, and expects all 11 provider keys to be detected. This health check confirms configured secret presence, not that every provider key has active credit or a valid subscription. `XAI_API_ENABLED` is deliberately `false` by default; the five Grok keys are verified without sending billable generation requests. Change this flag to `true` only after confirming that xAI API usage is acceptable.
+The workflow fails explicitly if the secret is missing. After deployment it checks `/ready`, which opens a real Neon database connection and verifies the Queue and provider-health KV bindings. It also verifies the exact 4 Gemini / 5 Grok / 2 OpenRouter key distribution, six active free-first keys, and that the xAI billing guard remains off. `/health` is a lightweight configuration-only endpoint. This health check confirms configured secret presence, not that every provider key has active credit or a valid subscription. `XAI_API_ENABLED` is deliberately `false` by default; the five Grok keys are verified without sending billable generation requests. Change this flag to `true` only after confirming that xAI API usage is acceptable.
 
 ## Web application environment
 
