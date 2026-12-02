@@ -3,6 +3,7 @@ import { chat, type RouterEnv } from "@mantu/ai-router";
 import { buildFoundationalCurriculum, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, validateSandboxCodeArtifacts, type AssessmentQuestion, type AssessmentAnswer, type PracticalReview } from "@mantu/learning-core";
 import { validateLearningSourceUrl } from "./source-ingestion.js";
 import { executeJavaScriptInIsolate, type DynamicWorkerLoader } from "./sandbox.js";
+import { validatePlan, type WorkflowPlan } from "@mantu/orchestrator";
 
 type LearningEnv = {
   [key: string]: unknown;
@@ -67,6 +68,137 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
   try {
     const { sql } = createDatabase(databaseUrl);
     const ownerId = await resolveOwner(sql, identity);
+
+    if (url.pathname === "/learning/engineering-runs" && request.method === "GET") {
+      const runs = await sql`
+        select r.id, r.goal, r.repository, r.base_ref, r.work_branch, r.status,
+          r.max_tasks, r.max_attempts_per_task, r.max_runtime_seconds, r.max_provider_cost,
+          r.tasks_completed, r.tasks_failed, r.budget_used, r.created_at, r.updated_at,
+          coalesce((
+            select json_agg(json_build_object(
+              'id', t.id, 'sequence', t.sequence, 'title', t.title, 'status', t.status,
+              'attempts', t.attempts, 'max_attempts', t.max_attempts,
+              'next_run_at', t.next_run_at, 'lease_expires_at', t.lease_expires_at,
+              'last_error', t.last_error, 'commit_sha', t.commit_sha
+            ) order by t.sequence)
+            from learning.engineering_tasks t
+            where t.run_id = r.id and t.owner_user_id = r.owner_user_id
+          ), '[]'::json) as tasks
+        from learning.engineering_runs r
+        where r.owner_user_id = ${ownerId}::uuid
+        order by r.created_at desc
+        limit 30
+      `;
+      return json({ runs });
+    }
+
+    if (url.pathname === "/learning/engineering-runs" && request.method === "POST") {
+      let body: {
+        goal?: unknown; repository?: unknown; base_ref?: unknown; work_branch?: unknown;
+        tasks?: unknown; max_tasks?: unknown; max_attempts_per_task?: unknown;
+        max_runtime_seconds?: unknown; max_provider_cost?: unknown;
+      };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      const boundedText = (value: unknown, max: number): value is string =>
+        typeof value === "string" && value.trim().length > 0 && value.trim().length <= max;
+      if (!boundedText(body.goal, 8000) || !boundedText(body.repository, 240)
+        || !boundedText(body.base_ref, 160) || !boundedText(body.work_branch, 200)) {
+        return json({ error: "invalid_engineering_run_metadata" }, 400);
+      }
+      if (!Array.isArray(body.tasks) || body.tasks.length < 1 || body.tasks.length > 40) {
+        return json({ error: "engineering_tasks_must_be_1_to_40" }, 400);
+      }
+      const rawTasks = body.tasks as Array<Record<string, unknown>>;
+      const planTasks = rawTasks.map((task, index) => ({
+        id: typeof task.id === "string" ? task.id : `task_${index + 1}`,
+        name: typeof task.title === "string" ? task.title : "",
+        agentType: "engineering",
+        input: {},
+        dependsOn: Array.isArray(task.depends_on) ? task.depends_on.filter((item): item is string => typeof item === "string") : [],
+        priority: "normal" as const,
+      }));
+      const plan: WorkflowPlan = { title: body.goal.trim().slice(0, 120), complexity: "high", tasks: planTasks };
+      try { validatePlan(plan); }
+      catch (error) { return json({ error: error instanceof Error ? error.message : "engineering_plan_invalid" }, 400); }
+      for (const task of rawTasks) {
+        if (!boundedText(task.title, 240) || !boundedText(task.instructions, 12000)) {
+          return json({ error: "engineering_task_title_or_instructions_invalid" }, 400);
+        }
+        if (task.acceptance_criteria !== undefined
+          && (!Array.isArray(task.acceptance_criteria) || task.acceptance_criteria.length > 30
+            || task.acceptance_criteria.some(item => typeof item !== "string" || !item.trim() || item.length > 1000))) {
+          return json({ error: "engineering_acceptance_criteria_invalid" }, 400);
+        }
+      }
+      const maxTasks = Number.isInteger(body.max_tasks) ? Number(body.max_tasks) : Math.max(20, rawTasks.length);
+      const maxAttempts = Number.isInteger(body.max_attempts_per_task) ? Number(body.max_attempts_per_task) : 3;
+      const maxRuntime = Number.isInteger(body.max_runtime_seconds) ? Number(body.max_runtime_seconds) : 3600;
+      const maxCost = typeof body.max_provider_cost === "number" ? body.max_provider_cost : 5;
+      if (maxTasks < rawTasks.length || maxTasks > 500 || maxAttempts < 1 || maxAttempts > 10
+        || maxRuntime < 60 || maxRuntime > 86400 || !Number.isFinite(maxCost) || maxCost < 0 || maxCost > 10000) {
+        return json({ error: "engineering_run_budget_invalid" }, 400);
+      }
+      const taskIds = new Map(planTasks.map(task => [task.id, crypto.randomUUID()]));
+      const serializedTasks = rawTasks.map((task, index) => ({
+        id: taskIds.get(planTasks[index].id),
+        sequence: index,
+        title: String(task.title).trim(),
+        instructions: String(task.instructions).trim(),
+        acceptance_criteria: task.acceptance_criteria ?? [],
+        depends_on: planTasks[index].dependsOn.map(id => taskIds.get(id)),
+      }));
+      const rows = await sql`
+        with run_insert as (
+          insert into learning.engineering_runs
+            (owner_user_id, goal, repository, base_ref, work_branch, status,
+             max_tasks, max_attempts_per_task, max_runtime_seconds, max_provider_cost, started_at)
+          values (${ownerId}::uuid, ${body.goal.trim()}, ${body.repository.trim()},
+            ${body.base_ref.trim()}, ${body.work_branch.trim()}, 'queued',
+            ${maxTasks}, ${maxAttempts}, ${maxRuntime}, ${maxCost}, now())
+          returning id, owner_user_id
+        ),
+        task_input as (
+          select * from jsonb_to_recordset(${JSON.stringify(serializedTasks)}::jsonb)
+            as t(id text, sequence integer, title text, instructions text,
+              acceptance_criteria jsonb, depends_on uuid[])
+        ),
+        task_insert as (
+          insert into learning.engineering_tasks
+            (id, run_id, owner_user_id, sequence, title, instructions, acceptance_criteria,
+             depends_on, max_attempts)
+          select task_input.id::uuid, run_insert.id, run_insert.owner_user_id,
+            task_input.sequence, task_input.title, task_input.instructions,
+            task_input.acceptance_criteria, task_input.depends_on, ${maxAttempts}
+          from run_insert cross join task_input
+          returning id, run_id, owner_user_id, sequence, depends_on
+        ),
+        outbox_insert as (
+          insert into learning.engineering_task_outbox
+            (owner_user_id, run_id, task_id, idempotency_key, payload)
+          select task_insert.owner_user_id, task_insert.run_id, task_insert.id,
+            'engineering:' || task_insert.run_id::text || ':' || task_insert.id::text || ':attempt:1',
+            jsonb_build_object('run_id', task_insert.run_id, 'task_id', task_insert.id,
+              'owner_user_id', task_insert.owner_user_id)
+          from task_insert
+          where cardinality(task_insert.depends_on) = 0
+          returning id
+        )
+        select run_insert.id as run_id,
+          (select count(*)::int from task_insert) as task_count,
+          (select count(*)::int from outbox_insert) as ready_task_count
+        from run_insert
+      `;
+      const run = rows[0];
+      await sql`
+        insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+        values (${ownerId}::uuid, 'user', 'engineering_run.created', 'engineering_run', ${String(run.run_id)},
+          ${JSON.stringify({ task_count: Number(run.task_count), ready_task_count: Number(run.ready_task_count), repository: body.repository, work_branch: body.work_branch })}::jsonb)
+      `;
+      return json({ run_id: run.run_id, task_count: Number(run.task_count),
+        ready_task_count: Number(run.ready_task_count), status: "queued",
+        dispatch_status: "outbox_pending" }, 201);
+    }
 
     if (url.pathname === "/learning/conversations" && request.method === "GET") {
       const conversations = await sql`
