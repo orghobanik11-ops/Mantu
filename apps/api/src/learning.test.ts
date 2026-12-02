@@ -234,7 +234,7 @@ describe("Learning Master practical assessment API", () => {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ artifacts: practicalArtifacts }),
     }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
     expect(response!.status).toBe(200);
-    expect(await response!.json()).toMatchObject({ practical_status: "submitted", sandbox_execution: "not_available", artifact_count: 1 });
+    expect(await response!.json()).toMatchObject({ practical_status: "submitted", sandbox_execution: "not_run", artifact_count: 1 });
     const update = calls.find(call => call.query.includes("with updated as"));
     expect(update).toBeDefined();
     expect(update!.query).toContain("sandbox_execution");
@@ -324,7 +324,7 @@ describe("Learning Master practical assessment API", () => {
       body: JSON.stringify({ acknowledge_static_review_only: true }),
     }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
     expect(response!.status).toBe(200);
-    expect(await response!.json()).toMatchObject({ skill_status: "approved", approval_basis: "static_artifact_review_only", sandbox_execution: "not_available" });
+    expect(await response!.json()).toMatchObject({ skill_status: "approved", approval_basis: "static_artifact_review_only", sandbox_execution: "not_used_for_approval" });
     const update = calls.find(call => call.query.includes("with target as"));
     expect(update?.query).toContain("status = 'approved'");
     expect(update?.query).toContain("learning.audit_events");
