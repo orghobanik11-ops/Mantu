@@ -2,6 +2,9 @@ name = "mantu"
 main = "src/index.ts"
 compatibility_date = "2026-12-02"
 
+[vars]
+XAI_API_ENABLED = "false"
+
 [observability]
 enabled = true
 
