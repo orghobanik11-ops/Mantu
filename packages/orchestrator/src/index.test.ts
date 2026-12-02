@@ -38,6 +38,11 @@ describe("Master Brain task assessment", () => {
   it("keeps simple conversation lightweight", () => {
     expect(assessTask("Hi, how are you?").complexity).toBe("low");
   });
+  it("keeps short writing requests lightweight", () => {
+    const profile = assessTask("Write a short email to thank my teacher");
+    expect(profile.complexity).toBe("low");
+    expect(specialistAgentTypes(profile)).toEqual([]);
+  });
   it("marks multi-step engineering work high complexity", () => {
     const profile = assessTask("Build a full website and database, integrate APIs, deploy it, then test and fix the entire system from scratch");
     expect(profile.category).toBe("engineering");
