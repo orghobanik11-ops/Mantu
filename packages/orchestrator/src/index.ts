@@ -68,11 +68,11 @@ export type TaskProfile = {
 export function assessTask(message: string): TaskProfile {
   const value = message.trim().toLowerCase();
   const words = value.split(/\s+/).filter(Boolean).length;
-  const engineering = /\b(build|code|program|deploy|database|api|website|app|debug|integrat|implement|fix)\b/.test(value);
-  const research = /\b(research|investigate|compare|analy[sz]e|sources|report|study)\b/.test(value);
-  const planning = /\b(plan|strategy|workflow|roadmap|steps|organize|orchestrat)\b/.test(value);
-  const creation = /\b(write|draft|design|create|generate|make|compose)\b/.test(value);
-  const multiStep = /\b(and then|after that|multiple|all|complete|end.to.end|from scratch|entire|full system)\b/.test(value);
+  const engineering = /\b(build|code|program|deploy|database|api|website|app|debug|integrat|implement|fix)\b/.test(value) || ["কোড","ডাটাবেস","ওয়েবসাইট","ওয়েবসাইট","অ্যাপ","ইন্টিগ্রেশন","ডিপ্লয়","ডিপ্লয়","সিস্টেম তৈরি"].some(term => value.includes(term));
+  const research = /\b(research|investigate|compare|analy[sz]e|sources|report|study)\b/.test(value) || ["গবেষণা","তুলনা","বিশ্লেষণ","সূত্র","রিপোর্ট"].some(term => value.includes(term));
+  const planning = /\b(plan|strategy|workflow|roadmap|steps|organize|orchestrat)\b/.test(value) || ["পরিকল্পনা","কর্মপরিকল্পনা","ধাপ","ওয়ার্কফ্লো","ওয়র্কফ্লো"].some(term => value.includes(term));
+  const creation = /\b(write|draft|design|create|generate|make|compose)\b/.test(value) || ["লিখে","তৈরি","ডিজাইন","বানাও","গঠন"].some(term => value.includes(term));
+  const multiStep = /\b(and then|after that|multiple|all|complete|end.to.end|from scratch|entire|full system)\b/.test(value) || ["এবং","তারপর","সব","পুরো","সম্পূর্ণ","একসাথে","শুরু থেকে"].some(term => value.includes(term));
   const complexity: TaskComplexity =
     (engineering && (multiStep || words > 35)) || (research && (multiStep || words > 45)) || words > 100
       ? "high"
