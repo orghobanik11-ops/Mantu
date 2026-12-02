@@ -21,11 +21,13 @@ describe("Learning Master source ingestion safety", () => {
   });
 
   it("rejects redirects instead of following them to an unchecked host", async () => {
-    const fetcher = vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://127.0.0.1/" } }));
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.redirect).toBe("manual");
+      return new Response(null, { status: 302, headers: { location: "https://127.0.0.1/" } });
+    });
     const result = await fetchLearningSource("https://docs.example.org/start", ["docs.example.org"], fetcher as any);
     expect(result).toMatchObject({ ok: false, error: "source_redirect_rejected" });
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher.mock.calls[0][1]).toMatchObject({ redirect: "manual" });
   });
 
   it("extracts text, hashes it, and records the source hostname", async () => {
