@@ -718,7 +718,7 @@ export default {
         }
 
         const specialistRows = await sql`
-          select task_name, input->>'role' as role, left(output->>'content', 6000) as findings
+          select task_name, input->>'role' as role, left(output->>'content', 6000) as findings, coalesce((output->>'fallback_count')::int, 0) as fallback_count
           from public.agent_tasks
           where workflow_run_id = ${workflow_run_id}::uuid
             and id <> ${task_id}::uuid
@@ -733,7 +733,7 @@ export default {
         let draftContent = "";
         let finalProvider: ProviderName;
         let finalModel = "";
-        let fallbackCount = 0;
+        let fallbackCount = specialistRows.reduce((total: number, row: any) => total + Number(row.fallback_count ?? 0), 0);
         let inputTokens = 0;
         let outputTokens = 0;
 
@@ -833,7 +833,7 @@ export default {
             where id = ${task_id}::uuid
           `,
           sql`
-            update public.workflow_runs set status = 'completed', result = ${JSON.stringify({ provider: finalProvider, model: finalModel, fallback_count: fallbackCount, reviewed: Boolean(reviewer_task_id) })}::jsonb, completed_at = now()
+            update public.workflow_runs set status = 'completed', result = ${JSON.stringify({ provider: finalProvider, model: finalModel, fallback_count: fallbackCount, specialist_count: specialistRows.length, specialist_agents: specialistRows.map((row: any) => row.role), reviewed: Boolean(reviewer_task_id) })}::jsonb, completed_at = now()
             where id = ${workflow_run_id}::uuid
           `,
           sql`
