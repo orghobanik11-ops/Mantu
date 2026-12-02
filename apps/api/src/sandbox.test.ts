@@ -15,7 +15,8 @@ describe("isolated JavaScript practical runner", () => {
     const result = await executeJavaScriptInIsolate(loader, "return 42;");
     expect(options?.globalOutbound).toBeNull();
     expect(options?.limits.cpuMs).toBe(50);
-    expect(options?.modules["code.js"]).toContain("return 42;");
+    expect(options?.modules["guest.js"]).toContain("return 42;");
+    expect(options?.modules["code.js"]).not.toContain("return 42;");
     expect(result).toMatchObject({
       success: true, result: 42, logs: ["hello"],
       runtime: "cloudflare_dynamic_worker", language: "javascript", network: "disabled",
