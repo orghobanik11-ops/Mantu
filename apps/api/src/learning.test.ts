@@ -127,6 +127,9 @@ const practicalArtifacts = [{
 }];
 
 describe("Learning Master practical assessment API", () => {
+  const calls: { query: string; values: unknown[] }[] = [];
+  let sql: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
     calls.length = 0;
     sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
