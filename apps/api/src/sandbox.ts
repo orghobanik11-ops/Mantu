@@ -38,7 +38,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
         const safe = (value) => { try { return typeof value === "string" ? value : JSON.stringify(value); } catch { return "[unserializable]"; } };
         const guestConsole = {
           log: (...values) => { if (logs.length < ${PRACTICAL_SANDBOX_POLICY.maxLogEntries}) logs.push(values.map(safe).join(" ").slice(0, ${PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes})); },
-          error: (...values) => { if (logs.length < 20) logs.push(values.map(safe).join(" ").slice(0, 1000)); }
+          error: (...values) => { if (logs.length < ${PRACTICAL_SANDBOX_POLICY.maxLogEntries}) logs.push(values.map(safe).join(" ").slice(0, ${PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes})); }
         };
         try {
           const result = runGuest(guestConsole, blockedAsync, blockedAsync, blockedAsync);
@@ -49,7 +49,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
           return { success: true, result: serialized ? JSON.parse(serialized) : null, logs };
         } catch (error) {
           return { success: false, result: null, logs,
-            error: String(error && error.message ? error.message : error).slice(0, 1000) };
+            error: String(error && error.message ? error.message : error).slice(0, ${PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes}) };
         }
       }
     }
@@ -71,7 +71,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
     const logs = Array.isArray(value.logs) ? value.logs.slice(0, PRACTICAL_SANDBOX_POLICY.maxLogEntries).map(item => boundedText(item, PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes)) : [];
     return {
       success: value.success === true, result: value.result ?? null, logs,
-      ...(typeof value.error === "string" ? { error: value.error.slice(0, 1000) } : {}),
+      ...(typeof value.error === "string" ? { error: value.error.slice(0, ${PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes}) } : {}),
       runtime: "cloudflare_dynamic_worker", language: "javascript", network: "disabled",
     };
   } finally { if (timer) clearTimeout(timer); }
