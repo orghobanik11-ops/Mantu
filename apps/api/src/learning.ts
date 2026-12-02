@@ -261,7 +261,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           with changed as (
             update learning.engineering_runs set status = 'queued', updated_at = now()
             where id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
-              and status in ('paused','blocked')
+              and status = 'paused'
               and budget_used < max_provider_cost
               and (started_at is null or started_at > now() - (max_runtime_seconds * interval '1 second'))
               and tasks_completed + tasks_failed < max_tasks
@@ -273,9 +273,9 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
             inner join changed r on r.id = t.run_id and r.owner_user_id = t.owner_user_id
             where t.status = 'queued'
               and not exists (
-                select 1 from unnest(t.depends_on) dependency_id
+                select 1 from unnest(t.depends_on) as dep(dependency_id)
                 left join learning.engineering_tasks dependency
-                  on dependency.id = dependency_id and dependency.run_id = t.run_id
+                  on dependency.id = dep.dependency_id and dependency.run_id = t.run_id
                 where dependency.id is null or dependency.status <> 'completed'
               )
           ),
