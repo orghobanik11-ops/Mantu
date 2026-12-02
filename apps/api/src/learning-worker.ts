@@ -7,7 +7,6 @@ type QueueMessage<T> = { body: T; ack(): void; retry(options?: { delaySeconds?: 
 type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
 type WorkerEnv = {
   [key: string]: unknown;
-  DATABASE_URL?: string;
   LEARNING_DATABASE_URL?: string;
   XAI_API_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
@@ -58,7 +57,7 @@ function learningPrompt(jobType: string, topic: string, description: string, inp
 
 /** Executes learning jobs independently of Platform task queues. AI-generated output stays unverified. */
 export async function processLearningQueue(batch: QueueBatch<LearningMessage>, env: WorkerEnv): Promise<void> {
-  const databaseUrl = env.LEARNING_DATABASE_URL ?? env.DATABASE_URL;
+  const databaseUrl = env.LEARNING_DATABASE_URL;
   if (!databaseUrl) {
     for (const message of batch.messages) message.retry({ delaySeconds: 60 });
     return;
