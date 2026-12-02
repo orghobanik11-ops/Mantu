@@ -8,6 +8,7 @@ import { processLearningQueue } from "./learning-worker.js";
 type Env = {
   [key: string]: unknown;
   DATABASE_URL?: string;
+  LEARNING_DATABASE_URL?: string;
   NEON_FILES_FUNCTION_URL?: string;
   MANTU_DIAGNOSTIC_TOKEN?: string;
   TASK_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
@@ -1034,8 +1035,9 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    if (env.LEARNING_AUTORUN_ENABLED !== "true" || !env.DATABASE_URL || !env.LEARNING_QUEUE) return;
-    const { sql } = createDatabase(env.DATABASE_URL);
+    const learningDatabaseUrl = env.LEARNING_DATABASE_URL ?? env.DATABASE_URL;
+    if (env.LEARNING_AUTORUN_ENABLED !== "true" || !learningDatabaseUrl || !env.LEARNING_QUEUE) return;
+    const { sql } = createDatabase(learningDatabaseUrl);
     const dayKey = new Date().toISOString().slice(0, 10);
     const topics = await sql`
       select t.id as topic_id, c.owner_user_id, t.title
