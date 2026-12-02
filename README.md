@@ -29,6 +29,14 @@ Mantu is a personal, web-based AI operating system built around a Master Brain, 
 
 Groq is not part of the active provider set.
 
+## Cloudflare web deployment
+
+- The web Worker is named `mantu-web` and uses the vinext Cloudflare integration.
+- Its runtime `MANTU_API_URL` binding points to the Mantu API Worker.
+- The public Neon Auth endpoint is supplied as `NEXT_PUBLIC_NEON_AUTH_URL` at build time.
+- The repository includes a manual GitHub Actions workflow named **Deploy Mantu Web**. It requires the `CLOUDFLARE_API_TOKEN` repository secret and deploys the app, then smoke-tests the workers.dev homepage.
+- The API Worker has a separate **Deploy Mantu Worker** workflow. It deploys the backend and verifies the Neon connection, Queue, KV, and provider key inventory.
+
 ## Run locally
 
 1. Copy `apps/web/.env.example` to `apps/web/.env.local`.

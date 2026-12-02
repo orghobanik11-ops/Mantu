@@ -1,0 +1,48 @@
+name: Deploy Mantu Web
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require deployment credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Missing repository secret CLOUDFLARE_API_TOKEN. Add a scoped Cloudflare API token before deploying."
+            exit 1
+          fi
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install monorepo dependencies
+        run: npm install --no-audit --no-fund
+      - name: Deploy web Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 8bce093018af0f96b547eccf476d7214
+          NEXT_PUBLIC_NEON_AUTH_URL: https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth
+        run: npm run deploy:vinext --workspace @mantu/web
+      - name: Smoke test deployed web Worker
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            if curl --fail --silent --show-error https://mantu-web.orghobanik11.workers.dev/ -o homepage.html; then
+              break
+            fi
+            if [ "$attempt" -eq 6 ]; then
+              echo "::error::Mantu Web did not become available after deployment."
+              exit 1
+            fi
+            sleep 5
+          done
+          grep -qi "mantu" homepage.html
