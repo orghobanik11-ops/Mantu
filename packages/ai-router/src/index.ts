@@ -138,7 +138,11 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
   const requestDeadline = Date.now() + 24_000;
   const cooldowns = await Promise.all(routes.map(async route => ({ route, until: await getCooldownUntil(env, route) })));
   const eligible = cooldowns.filter(item => item.until <= Date.now()).map(item => item.route);
-  const attemptList = eligible.length ? eligible : [cooldowns.reduce((earliest, item) => item.until < earliest.until ? item : earliest).route]; // probe only the earliest-expiring key when all are cooling.
+  if (!eligible.length) {
+    const retryAfter = Math.max(1_000, Math.min(...cooldowns.map(item => item.until - Date.now())));
+    throw new Error(`All configured keys are temporarily cooling down; retry_after_ms=${retryAfter}`);
+  }
+  const attemptList = eligible;
   for (const route of attemptList) {
     const remainingMs = requestDeadline - Date.now();
     if (remainingMs < 1_000) {
