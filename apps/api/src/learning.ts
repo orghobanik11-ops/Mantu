@@ -1,9 +1,8 @@
 import { createDatabase } from "@mantu/db";
 import { chat, type RouterEnv } from "@mantu/ai-router";
-import { buildFoundationalCurriculum, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, type AssessmentQuestion, type AssessmentAnswer, type PracticalReview } from "@mantu/learning-core";
+import { buildFoundationalCurriculum, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, validateSandboxCodeArtifacts, type AssessmentQuestion, type AssessmentAnswer, type PracticalReview } from "@mantu/learning-core";
 import { validateLearningSourceUrl } from "./source-ingestion.js";
 import { executeJavaScriptInIsolate, type DynamicWorkerLoader } from "./sandbox.js";
-import { validateSandboxCodeArtifacts } from "@mantu/learning-core";
 
 type LearningEnv = {
   [key: string]: unknown;
