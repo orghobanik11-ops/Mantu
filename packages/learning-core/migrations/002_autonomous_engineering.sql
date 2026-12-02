@@ -40,7 +40,7 @@ create table if not exists learning.engineering_tasks (
   title text not null check (length(title) between 1 and 240),
   instructions text not null check (length(instructions) between 1 and 12000),
   acceptance_criteria jsonb not null default '[]'::jsonb
-    check (jsonb_typeof(acceptance_criteria) = 'array' and jsonb_array_length(acceptance_criteria) <= 30),
+    check (case when jsonb_typeof(acceptance_criteria) = 'array' then jsonb_array_length(acceptance_criteria) <= 30 else false end),
   depends_on uuid[] not null default '{}'
     check (cardinality(depends_on) <= 50),
   status text not null default 'queued'
