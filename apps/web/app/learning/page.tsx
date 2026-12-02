@@ -11,6 +11,7 @@ type Job = { id: string; job_type: string; status: string; attempts: number; las
 type Knowledge = { id: string; topic: string | null; claim: string; explanation?: string; verification_status: string; confidence: number; evidence_count: number; evidence?: { title: string; publisher: string; uri: string; excerpt?: string; license?: string | null; created_at: string }[]; updated_at: string };
 type TeacherSession = { id: string; topic: string | null; provider: string; model_id: string; session_kind: string; result_summary: string | null; created_at: string };
 type Assessment = { id: string; topic_id: string; topic: string | null; title: string | null; instructions: string | null; assessment_type: string; score: number | null; max_score: number; passed: boolean | null; assessed_at: string; questions: { id: string; prompt: string; options: string[] }[]; review?: { questionId: string; correct: boolean; correctOptionIndex: number; explanation: string }[] | null };
+type PracticalAssessment = { id: string; title: string; instructions: string; tasks: { id: string; prompt: string; expectedArtifact: string; acceptanceCriteria: string[] }[]; artifacts: { taskId: string; artifactType: "text" | "code" | "url"; artifact: string }[] | null; rubric: { id: string; description: string; weight: number }[]; practical_status: string; review_summary?: { eligibleForHumanApproval: boolean; reasons: string[]; averageScore: number | null; independentProviderCount: number } | null; reviews?: { provider: string; modelId: string; score: number; evidence: string[]; majorConcerns: string[]; limitations: string[] }[]; skill_id: string; skill_name: string; skill_status: string; approval?: { basis: string; sandbox_execution: string } | null };
 
 export default function LearningMasterPage() {
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -19,6 +20,17 @@ export default function LearningMasterPage() {
   const [knowledge, setKnowledge] = useState<Knowledge[]>([]);
   const [teacherSessions, setTeacherSessions] = useState<TeacherSession[]>([]);
   const [assessments, setAssessments] = useState<Assessment[]>([]);
+  const [practicalAssessments, setPracticalAssessments] = useState<PracticalAssessment[]>([]);
+  const [practicalSkillName, setPracticalSkillName] = useState("");
+  const [practicalSkillDescription, setPracticalSkillDescription] = useState("");
+  const [practicalChallengeDraft, setPracticalChallengeDraft] = useState(JSON.stringify({
+    title: "Practical task",
+    instructions: "Complete the tasks and submit your own work.",
+    tasks: [{ id: "task_1", prompt: "Describe the practical work to complete.", expectedArtifact: "Code, text, or a secure HTTPS URL", acceptanceCriteria: ["Meets the stated requirements", "Explains important decisions"] }],
+    rubric: [{ id: "correctness", description: "Correctness and completeness", weight: 60 }, { id: "reasoning", description: "Reasoning and clarity", weight: 40 }],
+  }, null, 2));
+  const [practicalArtifactDrafts, setPracticalArtifactDrafts] = useState<Record<string, string>>({});
+  const [staticApprovalAcknowledged, setStaticApprovalAcknowledged] = useState<Record<string, boolean>>({});
   const [assessmentAnswers, setAssessmentAnswers] = useState<Record<string, Record<string, number>>>({});
   const [topic, setTopic] = useState("");
   const [description, setDescription] = useState("");
@@ -41,15 +53,16 @@ export default function LearningMasterPage() {
       const bearer = await token();
       if (!bearer) throw new Error("Your session expired. Sign in again.");
       const headers = { authorization: `Bearer ${bearer}` };
-      const [o, c, j, k, t, a] = await Promise.all([
+      const [o, c, j, k, t, a, p] = await Promise.all([
         fetch("/api/learning/overview", { headers, cache: "no-store" }),
         fetch("/api/learning/curricula", { headers, cache: "no-store" }),
         fetch("/api/learning/jobs", { headers, cache: "no-store" }),
         fetch("/api/learning/knowledge", { headers, cache: "no-store" }),
         fetch("/api/learning/teachers", { headers, cache: "no-store" }),
         fetch("/api/learning/assessments", { headers, cache: "no-store" }),
+        fetch("/api/learning/practical-assessments", { headers, cache: "no-store" }),
       ]);
-      const responses = [o, c, j, k, t, a];
+      const responses = [o, c, j, k, t, a, p];
       const payloads = await Promise.all(responses.map(response => response.json()));
       const failed = responses.findIndex(response => !response.ok);
       if (failed >= 0) throw new Error(payloads[failed]?.detail || payloads[failed]?.error || "Could not load Learning Master data");
@@ -59,6 +72,7 @@ export default function LearningMasterPage() {
       setKnowledge(payloads[3].knowledge ?? []);
       setTeacherSessions(payloads[4].teacher_sessions ?? []);
       setAssessments(payloads[5].assessments ?? []);
+      setPracticalAssessments(payloads[6].practical_assessments ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load Learning Master");
     } finally {
