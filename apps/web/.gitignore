@@ -1,3 +1,5 @@
 /dist/
 .vinext/
 .cloudflare/
+.wrangler/
+.output/
