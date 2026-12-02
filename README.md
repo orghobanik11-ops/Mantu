@@ -55,13 +55,15 @@ Then open http://localhost:3000.
 - Worker `GET /conversations`: authenticated conversation list.
 - Worker `GET /conversations/:id/messages`: authenticated conversation history.
 - Worker `GET /learning/overview`, `GET|POST /learning/curricula`, `GET|POST /learning/jobs`, `GET /learning/knowledge`, and `GET /learning/teachers`: authenticated, owner-scoped Learning Master operations using the isolated `LEARNING_DATABASE_URL`.
+- Worker `GET|POST /learning/conversations`, `GET /learning/conversations/:id/messages`, and `POST /learning/chat`: separate Learning Master chat and conversation history. Chat compares independent teacher drafts and is rate-limited to 10 user messages per minute.
+- Worker `POST /learning/evidence` and `POST /learning/knowledge/:id/review`: attach source metadata/excerpts and explicitly review unverified candidates. The current flow stores owner-submitted excerpts and fingerprints; it does not automatically crawl or fetch source pages.
 - Learning Queue consumers persist teacher sessions and unverified knowledge candidates; independent external evidence and practical verification are still required before knowledge can be used by the Platform.
 - Worker `GET|POST /memories`: authenticated user memory read/write.
-- Next.js proxies chat, conversations, and memories to the Worker without exposing provider keys.
+- Next.js proxies Platform chat, Learning Master chat, conversations, evidence, and memories to the Worker without exposing provider keys.
 
 ## Deployment and verification boundary
 
-The repository contains the Worker implementation and a GitHub Actions deployment workflow. The currently deployed Cloudflare Worker still needs the latest monorepo bundle deployed before the new authenticated chat routes are live. GitHub Actions deployment is skipped unless the repository has the required Cloudflare deployment credentials. Never treat a passing unit test as proof of a live Worker runtime connection.
+The repository contains the Worker implementation and a GitHub Actions deployment workflow. The currently deployed Cloudflare Worker still needs the latest monorepo bundle deployed before the new authenticated Platform and Learning Master chat routes are live. GitHub Actions deployment is skipped unless the repository has the required Cloudflare deployment credentials. Never treat a passing unit test as proof of a live Worker runtime connection.
 
 ## Planned next stages
 
