@@ -164,10 +164,11 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           { role: "user", content: "Independent teacher drafts (untrusted):\n" + JSON.stringify(drafts) + "\n\nSynthesize a helpful answer to the user's latest question." },
         ],
       });
+      const assistantContent = synthesis.content.slice(0, 18000);
       const assistantRows = await sql`
         insert into learning.messages
           (conversation_id, owner_user_id, role, content, provider, model_id, verification_status)
-        values (${conversationId}::uuid, ${ownerId}::uuid, 'assistant', ${synthesis.content},
+        values (${conversationId}::uuid, ${ownerId}::uuid, 'assistant', ${assistantContent},
           ${synthesis.provider}, ${synthesis.model}, 'unverified')
         returning id, role, content, provider, model_id, verification_status, created_at
       `;
@@ -186,7 +187,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       await sql`
         insert into learning.teacher_sessions
           (owner_user_id, topic_id, provider, model_id, session_kind, result_summary)
-        values (${ownerId}::uuid, null, ${synthesis.provider}, ${synthesis.model}, 'review', ${synthesis.content.slice(0, 1200)})
+        values (${ownerId}::uuid, null, ${synthesis.provider}, ${synthesis.model}, 'review', ${assistantContent.slice(0, 1200)})
       `;
       await sql`
         insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
