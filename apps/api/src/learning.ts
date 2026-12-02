@@ -174,7 +174,9 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       const items = await sql`
         select k.id, k.topic_id, t.title as topic, k.claim, k.explanation,
           k.verification_status, k.confidence, k.version, k.provenance, k.reviewed_at,
-          k.created_at, k.updated_at
+          k.created_at, k.updated_at,
+          (select count(*)::int from learning.knowledge_evidence ke
+            where ke.knowledge_id = k.id and ke.relation = 'supports') as evidence_count
         from learning.knowledge_items k
         left join learning.curriculum_topics t on t.id = k.topic_id
         where k.owner_user_id = ${ownerId}::uuid
@@ -182,6 +184,103 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         limit 100
       `;
       return json({ knowledge: items });
+    }
+
+    if (url.pathname === "/learning/evidence" && request.method === "POST") {
+      let body: { knowledge_id?: unknown; source_kind?: unknown; uri?: unknown; title?: unknown; publisher?: unknown; license?: unknown; excerpt?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      const allowedKinds = new Set(["documentation", "research", "repository", "educational_media", "other"]);
+      if (typeof body.knowledge_id !== "string" || !uuid.test(body.knowledge_id)) return json({ error: "invalid_knowledge_id" }, 400);
+      if (typeof body.source_kind !== "string" || !allowedKinds.has(body.source_kind)) return json({ error: "invalid_source_kind" }, 400);
+      if (typeof body.title !== "string" || !body.title.trim() || body.title.trim().length > 300) return json({ error: "title_must_be_1_to_300_characters" }, 400);
+      if (typeof body.publisher !== "string" || !body.publisher.trim() || body.publisher.trim().length > 180) return json({ error: "publisher_required" }, 400);
+      if (typeof body.excerpt !== "string" || body.excerpt.trim().length < 40 || body.excerpt.length > 8000) return json({ error: "excerpt_must_be_40_to_8000_characters" }, 400);
+      let uri: string;
+      try {
+        if (typeof body.uri !== "string" || body.uri.length > 2000) throw new Error("invalid");
+        const parsed = new URL(body.uri);
+        if (!["https:", "http:"].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error("invalid");
+        uri = parsed.toString();
+      } catch { return json({ error: "source_uri_must_be_http_or_https" }, 400); }
+      const owned = await sql`
+        select id, verification_status from learning.knowledge_items
+        where id = ${body.knowledge_id}::uuid and owner_user_id = ${ownerId}::uuid limit 1
+      `;
+      if (!owned.length) return json({ error: "knowledge_item_not_found" }, 404);
+      if (owned[0].verification_status !== "unverified") return json({ error: "knowledge_item_not_pending_review" }, 409);
+      const excerpt = body.excerpt.trim();
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(excerpt));
+      const contentHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      const created = await sql`
+        with source as (
+          insert into learning.evidence_sources
+            (owner_user_id, source_kind, uri, title, publisher, license, content_hash, metadata)
+          values (${ownerId}::uuid, ${body.source_kind}, ${uri}, ${body.title.trim()},
+            ${body.publisher.trim()}, ${typeof body.license === "string" ? body.license.trim().slice(0, 300) : null},
+            ${contentHash}, ${JSON.stringify({ excerpt, submitted_by: "owner_review", fetched_automatically: false })}::jsonb)
+          returning id
+        ), linked as (
+          insert into learning.knowledge_evidence (knowledge_id, evidence_id, relation)
+          select ${body.knowledge_id}::uuid, source.id, 'supports' from source
+          on conflict do nothing returning evidence_id
+        )
+        select source.id from source
+      `;
+      await sql`
+        insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+        values (${ownerId}::uuid, 'user', 'knowledge.evidence_added', 'knowledge', ${body.knowledge_id},
+          ${JSON.stringify({ source_kind: body.source_kind, publisher: body.publisher.trim(), content_hash: contentHash })}::jsonb)
+      `;
+      return json({ evidence_id: String(created[0].id), content_hash: contentHash, verification_status: "unverified" }, 201);
+    }
+
+    const reviewMatch = url.pathname.match(/^\/learning\/knowledge\/([0-9a-f-]{36})\/review$/i);
+    if (reviewMatch && request.method === "POST") {
+      let body: { action?: unknown; notes?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (body.action !== "corroborate" && body.action !== "reject") return json({ error: "action_must_be_corroborate_or_reject" }, 400);
+      const knowledgeId = reviewMatch[1];
+      const owned = await sql`
+        select id from learning.knowledge_items
+        where id = ${knowledgeId}::uuid and owner_user_id = ${ownerId}::uuid
+          and verification_status = 'unverified' limit 1
+      `;
+      if (!owned.length) return json({ error: "pending_knowledge_item_not_found" }, 404);
+      let publisherCount = 0;
+      let evidenceCount = 0;
+      if (body.action === "corroborate") {
+        const evidence = await sql`
+          select count(distinct lower(trim(es.publisher)))::int as publishers,
+            count(distinct es.uri)::int as uris, count(*)::int as evidence_count
+          from learning.knowledge_evidence ke
+          join learning.evidence_sources es on es.id = ke.evidence_id
+          where ke.knowledge_id = ${knowledgeId}::uuid and ke.relation = 'supports'
+            and es.owner_user_id = ${ownerId}::uuid
+            and es.source_kind <> 'teacher_model'
+        `;
+        publisherCount = Number(evidence[0]?.publishers ?? 0);
+        evidenceCount = Number(evidence[0]?.evidence_count ?? 0);
+        const uriCount = Number(evidence[0]?.uris ?? 0);
+        if (publisherCount < 2 || uriCount < 2 || evidenceCount < 2) {
+          return json({ error: "independent_evidence_required", publishers: publisherCount, distinct_sources: uriCount, evidence_count: evidenceCount }, 409);
+        }
+      }
+      const status = body.action === "corroborate" ? "corroborated" : "rejected";
+      await sql`
+        update learning.knowledge_items
+        set verification_status = ${status}, confidence = case when ${status} = 'corroborated' then greatest(confidence, 0.700) else confidence end,
+            reviewed_at = now(), updated_at = now()
+        where id = ${knowledgeId}::uuid and owner_user_id = ${ownerId}::uuid
+      `;
+      await sql`
+        insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+        values (${ownerId}::uuid, 'user', ${"knowledge." + status}, 'knowledge', ${knowledgeId},
+          ${JSON.stringify({ evidence_count: evidenceCount, distinct_publishers: publisherCount, notes: typeof body.notes === "string" ? body.notes.slice(0, 1000) : null })}::jsonb)
+      `;
+      return json({ knowledge_id: knowledgeId, verification_status: status, evidence_count: evidenceCount, distinct_publishers: publisherCount });
     }
 
     return json({ error: "method_not_allowed_or_route_not_found" }, 404);
