@@ -103,4 +103,14 @@ describe("Mantu Worker readiness", () => {
     expect(body.file_storage).toBe("unavailable");
   });
 
+  it("protects Learning Master data routes before touching the database", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/learning/curricula"), {
+      DATABASE_URL: "postgres://private-value",
+    } as any);
+    const body = await response.json() as any;
+
+    expect(response.status).toBe(401);
+    expect(body.error).toBe("unauthorized");
+  });
+
 });
