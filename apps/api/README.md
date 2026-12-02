@@ -27,6 +27,23 @@ Cloudflare Worker API source for the Mantu Personal AI OS.
 
 Neon Auth JWT signatures are verified against the branch JWKS endpoint. Provider credentials remain server-side. User-owned rows are selected and mutated only after mapping the authenticated subject to an application user.
 
+## Learning Master API
+
+- `GET /learning/overview` — authenticated counts for curricula, jobs, assessments, and verified knowledge.
+- `GET /learning/curricula` and `POST /learning/curricula` — list curricula or create a four-stage fundamentals-to-advanced curriculum.
+- `GET /learning/jobs` and `POST /learning/jobs` — inspect jobs or enqueue an idempotent learning task for an owned curriculum topic.
+- `GET /learning/knowledge` — list evidence-reviewed knowledge items. Teacher-generated lesson output is stored separately and remains `unverified`.
+
+Learning jobs use the independent `mantu-learning` Queue and `mantu-learning-dlq`, not the Platform task queue. The worker claims jobs with expiring leases, stores teacher sessions and audit events, and uses bounded exponential retries. It never promotes a teacher response to verified knowledge. The current worker generates lesson/research-plan/practice/assessment drafts; independent web-source ingestion and evidence verification are separate capabilities still to be integrated.
+
+Before deployment, create both Cloudflare Queues:
+```sh
+npx wrangler queues create mantu-learning
+npx wrangler queues create mantu-learning-dlq
+```
+
+Apply `packages/learning-core/schema.sql` to a dedicated development branch after confirming the base `public.app_users(id)` contract. The hourly cron is configured, but `LEARNING_AUTORUN_ENABLED` is deliberately `false` by default to prevent unexpected provider usage. Enable it only after the schema and both queues are provisioned and usage limits are set.
+
 ## Deployment note
 
 This source is not live until the monorepo is bundled and deployed to the Cloudflare Worker. The current GitHub deploy workflow requires the repository secret `CLOUDFLARE_API_TOKEN`. A skipped deployment is not a successful runtime deployment.
