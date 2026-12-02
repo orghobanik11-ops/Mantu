@@ -2,10 +2,13 @@ import { createDatabase } from "@mantu/db";
 import { chat, type RouterEnv } from "@mantu/ai-router";
 import { buildFoundationalCurriculum, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, type AssessmentQuestion, type AssessmentAnswer, type PracticalReview } from "@mantu/learning-core";
 import { validateLearningSourceUrl } from "./source-ingestion.js";
+import { executeJavaScriptInIsolate, type DynamicWorkerLoader } from "./sandbox.js";
+import { validateSandboxCodeArtifacts } from "@mantu/learning-core";
 
 type LearningEnv = {
   [key: string]: unknown;
   LEARNING_DATABASE_URL?: string;
+  LOADER?: DynamicWorkerLoader;
   LEARNING_SOURCE_HOSTS?: string;
   XAI_API_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
@@ -427,6 +430,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           a.evaluation->>'title' as title, a.evaluation->>'instructions' as instructions,
           a.evaluation->'rubric' as rubric, a.evaluation->>'practical_status' as practical_status,
           a.evaluation->'review_summary' as review_summary, a.evaluation->'reviews' as reviews,
+          a.evaluation->'runtime_execution' as runtime_execution,
           a.evaluation->'approval' as approval, a.assessed_at,
           s.id as skill_id, s.name as skill_name, s.status as skill_status
         from learning.assessments a
@@ -532,6 +536,124 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       `;
       if (!saved.length) return json({ error: "practical_submission_not_open" }, 409);
       return json({ assessment_id: assessmentId, practical_status: "submitted", artifact_count: (body.artifacts as unknown[]).length, sandbox_execution: "not_available" });
+    }
+
+    const practicalExecuteMatch = url.pathname.match(/^\/learning\/practical-assessments\/([0-9a-f-]{36})\/execute$/i);
+    if (practicalExecuteMatch && request.method === "POST") {
+      const assessmentId = practicalExecuteMatch[1];
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (!uuid.test(assessmentId)) return json({ error: "invalid_assessment_id" }, 400);
+      if (!env.LOADER) return json({ error: "sandbox_loader_not_configured" }, 503);
+
+      const claimed = await sql`
+        update learning.assessments
+        set evaluation = evaluation || jsonb_build_object('runtime_execution',
+          jsonb_build_object('status', 'running', 'started_at', now(), 'runtime', 'cloudflare_dynamic_worker')),
+          assessed_at = now()
+        where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
+          and assessment_type = 'practical'
+          and evaluation->>'practical_status' in ('submitted','review_needs_revision')
+          and (
+            evaluation->'runtime_execution' is null
+            or evaluation->'runtime_execution'->>'status' = 'failed'
+            or (evaluation->'runtime_execution'->>'status' = 'running'
+              and (evaluation->'runtime_execution'->>'started_at')::timestamptz < now() - interval '10 minutes')
+          )
+        returning id, questions, answers, evaluation
+      `;
+      if (!claimed.length) {
+        const exists = await sql`
+          select id from learning.assessments
+          where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
+            and assessment_type = 'practical' limit 1
+        `;
+        if (!exists.length) return json({ error: "practical_assessment_not_found" }, 404);
+        return json({ error: "practical_execution_already_running_or_not_available" }, 409);
+      }
+
+      const validation = validateSandboxCodeArtifacts(claimed[0].answers);
+      if (!validation.accepted) {
+        await sql`
+          update learning.assessments
+          set evaluation = evaluation || jsonb_build_object('runtime_execution',
+            jsonb_build_object('status', 'failed', 'error', ${validation.reasons[0]}, 'finished_at', now())),
+            assessed_at = now()
+          where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
+            and evaluation->'runtime_execution'->>'status' = 'running'
+        `;
+        return json({ error: "sandbox_artifacts_invalid", reasons: validation.reasons }, 400);
+      }
+
+      const results = [];
+      try {
+        for (const artifact of validation.codeArtifacts) {
+          const result = await executeJavaScriptInIsolate(env.LOADER, artifact.artifact);
+          results.push({ task_id: artifact.taskId, ...result });
+        }
+      } catch (error) {
+        const detail = error instanceof Error ? error.message.slice(0, 160) : "sandbox_execution_failed";
+        const failure = { status: "failed", runtime: "cloudflare_dynamic_worker", language: "javascript",
+          network: "disabled", error: detail, results, finished_at: new Date().toISOString() };
+        await sql`
+          with saved as (
+            update learning.assessments
+            set evaluation = evaluation || jsonb_build_object('runtime_execution', ${JSON.stringify(failure)}::jsonb),
+              assessed_at = now()
+            where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
+              and evaluation->'runtime_execution'->>'status' = 'running'
+            returning id, evaluation
+          ),
+          skill_update as (
+            update learning.skills s set test_results = s.test_results || jsonb_build_object('runtime_execution', ${JSON.stringify(failure)}::jsonb),
+              updated_at = now()
+            where s.id = (select (evaluation->>'skill_id')::uuid from saved)
+              and s.owner_user_id = ${ownerId}::uuid and s.status = 'draft' returning id
+          ),
+          audit as (
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            select ${ownerId}::uuid, 'sandbox', 'practical_assessment.execution_failed', 'assessment', id::text,
+              jsonb_build_object('error', ${detail}, 'runtime', 'cloudflare_dynamic_worker')
+            from saved returning id
+          )
+          select id from saved
+        `;
+        return json({ assessment_id: assessmentId, runtime_execution: failure }, 200);
+      }
+
+      const succeeded = results.every(result => result.success);
+      const runtimeExecution = {
+        status: succeeded ? "completed" : "failed",
+        runtime: "cloudflare_dynamic_worker", language: "javascript", network: "disabled",
+        cpu_limit_ms: 50, wall_timeout_ms: 2000, results, finished_at: new Date().toISOString(),
+        note: "Execution output is untrusted evidence only; it does not grade correctness or verify skill mastery.",
+      };
+      const saved = await sql`
+        with updated as (
+          update learning.assessments
+          set evaluation = evaluation || jsonb_build_object('runtime_execution', ${JSON.stringify(runtimeExecution)}::jsonb),
+            assessed_at = now()
+          where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
+            and evaluation->'runtime_execution'->>'status' = 'running'
+          returning id, evaluation
+        ),
+        skill_update as (
+          update learning.skills s set test_results = s.test_results || jsonb_build_object('runtime_execution', ${JSON.stringify(runtimeExecution)}::jsonb),
+            updated_at = now()
+          where s.id = (select (evaluation->>'skill_id')::uuid from updated)
+            and s.owner_user_id = ${ownerId}::uuid and s.status = 'draft' returning id
+        ),
+        audit as (
+          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+          select ${ownerId}::uuid, 'sandbox', 'practical_assessment.executed', 'assessment', updated.id::text,
+            jsonb_build_object('status', ${runtimeExecution.status}, 'artifact_count', ${results.length},
+              'runtime', 'cloudflare_dynamic_worker', 'network', 'disabled')
+          from updated returning id
+        )
+        select id from updated
+      `;
+      if (!saved.length) return json({ error: "practical_execution_claim_lost" }, 409);
+      return json({ assessment_id: assessmentId, runtime_execution: runtimeExecution,
+        skill_status: "draft", mastery_verified: false });
     }
 
     const practicalReviewMatch = url.pathname.match(/^\/learning\/practical-assessments\/([0-9a-f-]{36})\/review$/i);
