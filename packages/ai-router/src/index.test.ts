@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { chat, providerStatus } from "./index";
+import { chat, providerStatus, verifyProviderKeys } from "./index";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -46,5 +46,24 @@ describe("Mantu configured provider keys", () => {
     expect(result.content).toBe("ok");
     expect(result.fallback_count).toBe(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("provider credential diagnostics", () => {
+  it("checks numbered keys without returning their values", async () => {
+    const fetchMock = vi.fn(async (url: string | URL) => new Response(null, {
+      status: String(url).includes("api.x.ai") ? 401 : 200,
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await verifyProviderKeys({
+      GEMINI_API_KEY1: "secret-gemini",
+      Grok_API_KEY1: "secret-grok",
+      OPEN_ROUTER_KEY1: "secret-openrouter",
+      OPEN_ROUTER_KEY2: "secret-openrouter-2",
+    });
+    expect(result).toHaveLength(4);
+    expect(result.find(item => item.provider === "xai")?.status).toBe("invalid");
+    expect(JSON.stringify(result)).not.toContain("secret-");
+    expect(result.filter(item => item.provider === "openrouter")).toHaveLength(2);
   });
 });
