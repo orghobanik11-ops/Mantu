@@ -2,13 +2,6 @@ name: Deploy Mantu Worker
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "apps/api/**"
-      - "packages/ai-router/**"
-      - "packages/db/**"
-      - "packages/orchestrator/**"
 
 jobs:
   deploy:
