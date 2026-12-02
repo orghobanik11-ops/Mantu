@@ -76,6 +76,26 @@ export default {
       });
     }
 
+    if (url.pathname === "/ready" && request.method === "GET") {
+      let database: "connected" | "not_configured" | "unavailable" = "not_configured";
+      if (env.DATABASE_URL) {
+        try { await checkDatabase(env.DATABASE_URL); database = "connected"; }
+        catch { database = "unavailable"; }
+      }
+      const bindings = {
+        task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
+        provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
+      };
+      const isReady = database === "connected" && bindings.task_queue === "configured" && bindings.provider_health_kv === "configured";
+      return json({
+        service: "mantu-api",
+        status: isReady ? "ready" : "not_ready",
+        database,
+        bindings,
+        provider_key_counts: providerStatus(providerEnv(env)),
+      }, isReady ? 200 : 503);
+    }
+
     if (url.pathname === "/__mantu_diag" && request.method === "GET") {
       const token = env.MANTU_DIAGNOSTIC_TOKEN;
       if (!token || request.headers.get("authorization") !== `Bearer ${token}`) {
