@@ -54,6 +54,8 @@ Then open http://localhost:3000.
 - Worker `POST /chat`: authenticated AI chat and persistence.
 - Worker `GET /conversations`: authenticated conversation list.
 - Worker `GET /conversations/:id/messages`: authenticated conversation history.
+- Worker `GET /learning/overview`, `GET|POST /learning/curricula`, `GET|POST /learning/jobs`, `GET /learning/knowledge`, and `GET /learning/teachers`: authenticated, owner-scoped Learning Master operations using the isolated `LEARNING_DATABASE_URL`.
+- Learning Queue consumers persist teacher sessions and unverified knowledge candidates; independent external evidence and practical verification are still required before knowledge can be used by the Platform.
 - Worker `GET|POST /memories`: authenticated user memory read/write.
 - Next.js proxies chat, conversations, and memories to the Worker without exposing provider keys.
 
@@ -65,9 +67,9 @@ The repository contains the Worker implementation and a GitHub Actions deploymen
 
 - Durable task queue and resumable multi-agent execution.
 - Agent registry, handoffs, reviewer stage, and live task graph.
-- Semantic memory and knowledge retrieval.
-- File uploads and object storage.
-- Connector/MCP manager, research pipeline, and skill learning.
+- External source ingestion, evidence collection, and independent verification pipeline.
+- Practical execution sandbox, assessment scoring, and measured skill mastery.
+- Connector/MCP manager and broader research pipeline.
 - Isolated coding sandbox, preview, and controlled deployment.
 - Voice and desktop companion.
 
