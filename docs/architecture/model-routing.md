@@ -27,3 +27,7 @@ The existing Worker account currently has three xAI/Grok key secrets and does no
 
 ## Current implementation boundary
 The provider router is implemented in `packages/ai-router` with unit tests. The deployed Worker has not yet been wired to this package, so the repository implementation and live API runtime must not be treated as the same deployment.
+
+
+## Active account configuration (2026-12-02)
+The user has xAI Grok credentials configured, but does not have Groq credentials. Treat Groq as unavailable/inactive for the current account. The router may retain its generic Groq adapter for future optional use, but it must not be described as configured or tested. Do not ask the user to create or supply Groq credentials unless they later choose to add Groq.
