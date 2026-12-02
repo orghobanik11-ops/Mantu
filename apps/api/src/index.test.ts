@@ -46,7 +46,7 @@ describe("Mantu Worker readiness", () => {
       KEY_HEALTH: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
       GEMINI_API_KEY1: "never-return-this",
     };
-    const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any, {} as any);
+    const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any);
     const body = await response.json() as any;
 
     expect(response.status).toBe(200);
@@ -65,7 +65,7 @@ describe("Mantu Worker readiness", () => {
       NEON_FILES_FUNCTION_URL: "https://files.test/",
       KEY_HEALTH: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
     };
-    const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any, {} as any);
+    const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any);
     const body = await response.json() as any;
 
     expect(response.status).toBe(503);
@@ -81,7 +81,7 @@ describe("Mantu Worker readiness", () => {
       TASK_QUEUE: { send: vi.fn() },
       KEY_HEALTH: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
     };
-    const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any, {} as any);
+    const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any);
     const body = await response.json() as any;
 
     expect(response.status).toBe(503);
@@ -96,7 +96,7 @@ describe("Mantu Worker readiness", () => {
       TASK_QUEUE: { send: vi.fn() },
       KEY_HEALTH: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
     };
-    const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any, {} as any);
+    const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any);
     const body = await response.json() as any;
 
     expect(response.status).toBe(503);
