@@ -1,6 +1,6 @@
 # Learning Master AI data model
 
-The Learning Master has its own `learning` schema. Platform conversations, messages, memories and agent workflow tables remain separate.
+The Learning Master has its own `learning` schema (13 tables). Its conversations and messages are separate from Platform conversations, messages, memories and agent workflow tables.
 
 ## Apply procedure
 
@@ -16,16 +16,18 @@ The migration is additive and idempotent. It is deliberately not executed automa
 
 ## Isolation
 
-- Every user-owned record is scoped by `owner_user_id`.
+- Every user-owned record is scoped by `owner_user_id`, including chat messages through a composite conversation/owner foreign key.
+- Direct Learning Master chat stores its own conversation history, compares independent teacher drafts, and is limited to 10 user messages per minute.
 - Platform and Learning Master use separate tables and memory namespaces.
 - Learning records retain evidence provenance, confidence, verification state and versions.
 - Teacher output is not accepted as verified knowledge by default.
+- Source excerpts can be submitted with publisher, URL, license and SHA-256 fingerprint, then reviewed by the owner. The current evidence flow does not automatically fetch source pages; source metadata and excerpts remain owner-submitted evidence until an independent ingestion pipeline is implemented.
 - Knowledge/skills move to Platform only through an explicit publication proposal and approval.
 - No secrets, credentials, raw private conversations or unlicensed source dumps belong in the knowledge store.
 
 ## Continuous learning
 
-`learning.jobs` persists job status, idempotency key, retry count, worker lease, schedule and checkpoint. The dedicated `mantu-learning` Queue consumer claims jobs atomically, uses expiring worker leases, retries failures with bounded backoff, routes exhausted deliveries to `mantu-learning-dlq`, and persists teacher sessions plus explicitly unverified knowledge candidates. The hourly trigger is present but automatic learning remains disabled unless `LEARNING_AUTORUN_ENABLED=true`. The Cloudflare Queue resources exist; the Worker still needs its deployment credentials and Learning Master database secret configured before consumers become live.
+`learning.jobs` persists job status, idempotency key, retry count, worker lease, schedule and checkpoint. The dedicated `mantu-learning` Queue consumer claims jobs atomically, uses expiring worker leases, retries failures with bounded backoff, routes exhausted deliveries to `mantu-learning-dlq`, and persists teacher sessions plus explicitly unverified knowledge candidates. The hourly trigger is present but automatic learning remains disabled unless `LEARNING_AUTORUN_ENABLED=true`. Direct chat is separately available through the Learning Master UI and stores messages in `learning.conversations` and `learning.messages`. The Cloudflare Queue resources exist; the Worker still needs its deployment credentials and Learning Master database secret configured before consumers become live.
 
 ## Deferred
 
