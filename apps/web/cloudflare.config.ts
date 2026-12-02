@@ -12,6 +12,7 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
+      MANTU_API_URL: bindings.text("https://mantu.orghobanik11.workers.dev"),
     },
   }),
 });
