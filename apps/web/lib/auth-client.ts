@@ -1,4 +1,4 @@
-import { createAuthClient } from "@neon/auth";
+import { createAuthClient } from "@neondatabase/auth";
 
 const authUrl = process.env.NEXT_PUBLIC_NEON_AUTH_URL;
 if (!authUrl) {
