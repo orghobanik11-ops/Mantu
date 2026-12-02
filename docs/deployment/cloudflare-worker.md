@@ -43,3 +43,5 @@ The API URL is server-only. The Neon Auth URL is public client configuration; it
 ## Authentication hardening
 
 Neon Auth email/password sign-up now requires email OTP verification. The initial user count was zero when this was configured, so sign-up remains enabled temporarily to let the owner create the first account. After the owner account is created, disable public sign-up in Neon Auth settings; do not disable it before the first account exists. Production sign-in also requires adding the final web origin to Neon Auth trusted origins.
+
+The deployment smoke test also verifies that exactly six free-first keys are active by default (four Gemini plus two OpenRouter), the xAI billing guard remains off, and the Queue producer plus provider-health KV bindings are present. Cloudflare queue consumers are attached by Wrangler from the config during deployment.
