@@ -467,7 +467,16 @@ export default {
           task_profile: taskProfile,
         });
       } catch (error) {
-        return json({ error: "chat_failed", detail: safeError(error) }, 502);
+        const detail = safeError(error);
+        const retryMatch = detail.match(/retry_after_ms=(\d+)/);
+        if (retryMatch) {
+          const retryAfterMs = Math.max(1_000, Math.min(Number(retryMatch[1]), 3_600_000));
+          return new Response(JSON.stringify({ error: "providers_temporarily_unavailable", detail, retry_after_ms: retryAfterMs }), {
+            status: 503,
+            headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "retry-after": String(Math.ceil(retryAfterMs / 1000)) },
+          });
+        }
+        return json({ error: "chat_failed", detail }, 502);
       }
     }
 
@@ -714,7 +723,11 @@ export default {
             where id = ${workflow_run_id}::uuid and status <> 'completed'
           `;
         } catch {}
-        message.retry({ delaySeconds: 30 });
+        const retryMatch = safeError(error).match(/retry_after_ms=(\d+)/);
+        const delaySeconds = retryMatch
+          ? Math.max(1, Math.min(3_600, Math.ceil(Number(retryMatch[1]) / 1000)))
+          : 30;
+        message.retry({ delaySeconds });
       }
     }
   },
