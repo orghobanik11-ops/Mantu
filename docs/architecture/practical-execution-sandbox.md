@@ -2,7 +2,7 @@
 
 ## Initial execution tier
 
-The first runtime tier executes **JavaScript snippets only** in a fresh Cloudflare Dynamic Worker isolate. It is intentionally not a general-purpose shell, package installer, browser, or Linux container.
+The first runtime tier executes **synchronous JavaScript snippets only** in a fresh Cloudflare Dynamic Worker isolate. It is intentionally not a general-purpose shell, package installer, browser, or Linux container.
 
 - A fresh isolate is created for each artifact execution; no warm/shared user context is reused.
 - The guest receives no application environment bindings, database handles, provider credentials, queue bindings, or storage bindings.
@@ -19,7 +19,7 @@ The first runtime tier executes **JavaScript snippets only** in a fresh Cloudfla
 
 Dynamic Worker isolation is a runtime boundary, not proof that an artifact is correct. Execution output is stored as runtime evidence and remains untrusted. A successful run does **not** mark a skill as `tested`, `approved`, or mastered, does not promote knowledge, and does not publish anything to Mantu Platform. The existing static-review approval remains explicitly labelled static-only.
 
-The first tier does not install dependencies, run arbitrary shell commands, access files, or support Python/TypeScript. A later Linux/container tier must use a fresh sandbox per assessment, deny outbound networking by default, inject no live secrets, cap CPU/memory/disk/processes/wall time, and destroy the sandbox after the run. Do not share one container between users or trust a separate Linux user as an isolation boundary.
+The first tier does not install dependencies, run arbitrary shell commands, access files, await asynchronous work, or support Python/TypeScript. A later Linux/container tier must use a fresh sandbox per assessment, deny outbound networking by default, inject no live secrets, cap CPU/memory/disk/processes/wall time, and destroy the sandbox after the run. Do not share one container between users or trust a separate Linux user as an isolation boundary.
 
 ## Required rollout gates
 
