@@ -86,6 +86,7 @@ describe("Mantu Worker readiness", () => {
       task_queue: "configured",
       learning_queue: "configured",
       learning_database: "configured",
+      learning_source_allowlist: "not_configured",
       provider_health_kv: "configured",
       file_storage_function: "configured",
     });
