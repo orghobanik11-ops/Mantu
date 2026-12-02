@@ -28,7 +28,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
     const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
     const response=await fetch(`/api/tasks/${activeTaskId}`,{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
     if(!response.ok)return;
-    const data=await response.json();const task=data.task;
+    const data=await response.json();const task=data.task;refreshWorkflows();
     if(task?.task_status==='completed'||task?.task_status==='failed'){
      setActiveTaskId(null);refreshWorkflows();
      if(task.conversation_id)openConversation(task.conversation_id);
