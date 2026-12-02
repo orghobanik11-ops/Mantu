@@ -58,7 +58,7 @@ describe("Mantu eleven-key provider routing", () => {
       .mockRejectedValueOnce(Object.assign(new Error("timeout"), { name: "TimeoutError" }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "OpenRouter result" } }] }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    const result = await chat({ GEMINI_API_KEY1: "g1", OPEN_ROUTER_KEY1: "o1" }, { messages: [{ role: "user", content: "hi" }] });
+    const result = await chat({ GEMINI_API_KEY1: "timeout-gemini", OPEN_ROUTER_KEY1: "timeout-openrouter" }, { messages: [{ role: "user", content: "hi" }] });
     expect(result.provider).toBe("openrouter");
     expect(result.content).toBe("OpenRouter result");
   });
