@@ -1,5 +1,5 @@
 export type ProviderName = "gemini" | "xai" | "openrouter";
-export type RouterEnv = { [key: string]: string | undefined };
+export type RouterEnv = { [key: string]: string | undefined; ALLOW_PAID_XAI_API?: string };
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 export type RouteRequest = {
   messages: ChatMessage[];
@@ -13,7 +13,7 @@ type Candidate = { provider: ProviderName; key: string; model: string };
 const DEFAULT_MODELS: Record<ProviderName, string> = {
   gemini: "gemini-2.5-flash",
   xai: "grok-3-mini",
-  openrouter: "openai/gpt-4o-mini",
+  openrouter: "openrouter/free",
 };
 
 function numberedKeys(env: RouterEnv, pattern: RegExp): string[] {
@@ -27,8 +27,9 @@ function candidates(env: RouterEnv, requested?: ProviderName, model?: string): C
   const all: Candidate[] = [
     ...numberedKeys(env, /^GEMINI_API_KEY\d*$/i)
       .map(key => ({ provider: "gemini" as const, key, model: model || DEFAULT_MODELS.gemini })),
-    ...numberedKeys(env, /^GROK_API_KEY\d*$/i)
-      .map(key => ({ provider: "xai" as const, key, model: model || DEFAULT_MODELS.xai })),
+    ...(env.ALLOW_PAID_XAI_API?.toLowerCase() === "true"
+      ? numberedKeys(env, /^GROK_API_KEY\d*$/i).map(key => ({ provider: "xai" as const, key, model: model || DEFAULT_MODELS.xai }))
+      : []),
     ...numberedKeys(env, /^OPEN_?ROUTER_?KEY\d*$/i)
       .map(key => ({ provider: "openrouter" as const, key, model: model || DEFAULT_MODELS.openrouter })),
   ];
@@ -80,8 +81,11 @@ async function callCandidate(route: Candidate, input: RouteRequest): Promise<Res
 }
 
 export async function chat(env: RouterEnv, input: RouteRequest) {
+  if (input.provider === "xai" && env.ALLOW_PAID_XAI_API?.toLowerCase() !== "true") {
+    throw new Error("xai_api_disabled_paid_provider: set ALLOW_PAID_XAI_API=true only after explicitly enabling paid xAI billing");
+  }
   const routes = candidates(env, input.provider, input.provider ? input.model : undefined);
-  if (!routes.length) throw new Error(input.provider ? `No configured API key for ${input.provider}` : "No AI provider API keys are configured");
+  if (!routes.length) throw new Error(input.provider ? `No configured API key for ${input.provider}` : "No free AI provider API keys are configured");
   const failures: Array<{ provider: ProviderName; status?: number; reason: string }> = [];
   for (const route of routes) {
     try {
@@ -120,6 +124,7 @@ export function providerStatus(env: RouterEnv) {
   return {
     gemini: numberedKeys(env, /^GEMINI_API_KEY\d*$/i).length,
     xai: numberedKeys(env, /^GROK_API_KEY\d*$/i).length,
+    xai_enabled: env.ALLOW_PAID_XAI_API?.toLowerCase() === "true",
     openrouter: numberedKeys(env, /^OPEN_?ROUTER_?KEY\d*$/i).length,
   };
 }
@@ -135,6 +140,9 @@ export async function verifyProviderKeys(env: RouterEnv) {
     Object.entries(env)
       .filter(([name, value]) => group.pattern.test(name) && !!value?.trim())
       .map(async ([name, key]) => {
+        if (group.provider === "xai" && env.ALLOW_PAID_XAI_API?.toLowerCase() !== "true") {
+          return { provider: group.provider, key_name: name, status: "disabled_paid_provider", http_status: null };
+        }
         try {
           const response = await fetch(group.endpoint, {
             method: "GET",
