@@ -3,10 +3,9 @@ import { checkDatabase } from "@mantu/db";
 
 type Env = {
   DATABASE_URL?: string;
-  GEMINI_API_KEY?: string; GEMINI_API_KEY1?: string; GEMINI_API_KEY2?: string;
-  GROK_API_KEY?: string; Grok_API_KEY1?: string; GROK_API_KEY2?: string;
-  GROQ_API_KEY?: string; GROQ_API_KEY1?: string; GROQ_API_KEY2?: string;
-  OPENROUTER_API_KEY?: string;
+  GEMINI_API_KEY1?: string; GEMINI_API_KEY2?: string; GEMINI_API_KEY3?: string; GEMINI_API_KEY4?: string;
+  Grok_API_KEY1?: string; GROK_API_KEY2?: string; GROK_API_KEY3?: string; GROK_API_KEY4?: string; GROK_API_KEY5?: string;
+  OPEN_ROUTER_KEY1?: string;
   MANTU_DIAGNOSTIC_TOKEN?: string;
 };
 
@@ -29,12 +28,7 @@ export default {
         service: "mantu-api",
         status: "ok",
         database: env.DATABASE_URL ? "configured" : "not_configured",
-        providers_configured: {
-          gemini: configured.gemini > 0,
-          xai_grok: configured.xai > 0,
-          groq: configured.groq > 0,
-          openrouter: configured.openrouter > 0,
-        },
+        provider_key_counts: configured,
       });
     }
 
