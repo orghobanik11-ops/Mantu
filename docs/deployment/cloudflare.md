@@ -23,12 +23,23 @@ Then add the token to the GitHub repository:
 
 Never commit the token, place it in source code, or paste it into chat.
 
+## Learning Master database secret
+
+The Learning Master uses its own Neon branch and database connection, separate from the Platform's `DATABASE_URL`.
+
+1. In Neon, open the `learning-master-dev` branch and obtain a connection string for the restricted server-side `mantu_app` role.
+2. In GitHub **Settings → Secrets and variables → Actions**, add another repository secret named exactly `LEARNING_DATABASE_URL`.
+3. Store the connection string there. Do not commit it or send it in chat.
+4. The deploy workflow writes this value to the Cloudflare Worker as the `LEARNING_DATABASE_URL` secret before deploying.
+
+The deploy workflow stops safely if either required GitHub secret is missing. The Learning Master schema has already been applied to the development branch only; production is not migrated.
+
 ## Deploy
 
 - **Deploy Mantu Worker** is manual until the repository deploy token is configured; run it after backend changes and once the secret is present.
 - **Deploy Mantu Web** is a manual workflow. Run it after the API Worker is healthy.
 
-The API deployment performs a readiness check against Neon and verifies that the Queue producer, task consumer, dead-letter consumer, provider-health KV binding, and all 11 provider key names are present.
+The API deployment performs a readiness check against Neon and verifies that the Platform and Learning Master Queue producers, consumers, dead-letter consumers, Learning Master database, provider-health KV binding, and all 11 provider key names are present.
 
 The web deployment builds and deploys the vinext Worker, then checks the public homepage.
 
