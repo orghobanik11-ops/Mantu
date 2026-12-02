@@ -51,7 +51,7 @@ Apply `packages/learning-core/schema.sql` to a dedicated development branch afte
 - `POST /learning/practical-assessments/:id/review` — request independent Gemini and OpenRouter static reviews. Reviewer evidence must quote text present in the submitted artifact; distinct providers, evidence, and no unresolved concerns/limitations are required for approval readiness.
 - `POST /learning/practical-assessments/:id/approve` — the authenticated owner must explicitly acknowledge static-review-only approval. The skill is marked `approved` with an audit record and explicit `sandbox_execution=not_available` metadata.
 
-This is not a code sandbox: submitted code is never executed, and URL artifacts are not fetched. Static-review approval is not runtime-tested skill mastery. Artifacts are currently stored in bounded JSONB fields in the Learning database, not object storage. The API proxy is wired, but a learner-facing practical-assessment UI and isolated execution sandbox remain future work.
+This is not a code sandbox: submitted code is never executed, and URL artifacts are not fetched. Static-review approval is not runtime-tested skill mastery. Artifacts are currently stored in bounded JSONB fields in the Learning database, not object storage. The Learning Master dashboard now exposes challenge creation, artifact submission/revision, independent review, and explicit static-review approval. An isolated execution sandbox remains future work.
 
 ## Deployment note
 
