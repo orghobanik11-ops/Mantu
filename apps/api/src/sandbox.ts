@@ -52,8 +52,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
           }
           const output = Object.create(null);
           let count = 0;
-          for (const key in value) {
-            if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+          for (const key of Object.keys(value)) {
             if (count >= 30 || budget.remaining <= 0) { output.__truncated = true; break; }
             output[key.slice(0, 100)] = bounded(value[key], depth + 1, seen, budget);
             count += 1;
