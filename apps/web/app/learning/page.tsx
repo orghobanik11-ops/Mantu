@@ -436,6 +436,61 @@ export default function LearningMasterPage() {
         </div>}
       </section>
 
+
+      <section style={{ border: "1px solid rgba(150,160,190,.18)", borderRadius: 18, padding: 20, marginTop: 18, background: "rgba(255,255,255,.025)" }}>
+        <h2 style={{ fontSize: 17, margin: "0 0 8px" }}>Practical skill assessments</h2>
+        <p style={{ fontSize: 12, opacity: .65, marginTop: 0 }}>Submit real work for two independent static AI reviews. Code is not executed and URLs are not fetched. A human approval here means static-review approval only.</p>
+        <form onSubmit={createPracticalAssessment} style={{ display: "grid", gap: 9, padding: 14, border: "1px solid rgba(150,160,190,.14)", borderRadius: 12, marginBottom: 16 }}>
+          <strong style={{ fontSize: 13 }}>Create a practical challenge</strong>
+          <input value={practicalSkillName} onChange={event => setPracticalSkillName(event.target.value)} required maxLength={120} placeholder="Skill name" style={{ padding: 9, borderRadius: 8, background: "#111827", color: "inherit", border: "1px solid rgba(150,160,190,.25)" }} />
+          <input value={practicalSkillDescription} onChange={event => setPracticalSkillDescription(event.target.value)} required maxLength={1200} placeholder="What should this skill demonstrate?" style={{ padding: 9, borderRadius: 8, background: "#111827", color: "inherit", border: "1px solid rgba(150,160,190,.25)" }} />
+          <label style={{ fontSize: 12, opacity: .7 }}>Challenge JSON (tasks, acceptance criteria and a rubric totaling 100 points)</label>
+          <textarea value={practicalChallengeDraft} onChange={event => setPracticalChallengeDraft(event.target.value)} required rows={12} spellCheck={false} style={{ width: "100%", boxSizing: "border-box", padding: 10, borderRadius: 8, background: "#0b1220", color: "inherit", border: "1px solid rgba(150,160,190,.25)", fontFamily: "monospace", fontSize: 11 }} />
+          <button type="submit" disabled={busy} style={{ justifySelf: "start", padding: "9px 13px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Create practical challenge</button>
+        </form>
+        {practicalAssessments.length === 0 ? <p style={{ opacity: .6, fontSize: 13 }}>No practical challenges yet.</p> : <div style={{ display: "grid", gap: 12 }}>
+          {practicalAssessments.map(assessment => <article key={assessment.id} style={{ padding: 14, borderRadius: 12, border: "1px solid rgba(150,160,190,.16)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+              <strong style={{ fontSize: 14 }}>{assessment.skill_name || assessment.title}</strong>
+              <span style={{ fontSize: 11, opacity: .7 }}>{assessment.skill_status} · {assessment.practical_status.replaceAll("_", " ")}</span>
+            </div>
+            <p style={{ fontSize: 12, opacity: .68 }}>{assessment.instructions}</p>
+            <div style={{ display: "grid", gap: 8 }}>
+              {assessment.tasks.map((task, index) => <div key={task.id} style={{ padding: 10, borderRadius: 8, background: "rgba(255,255,255,.025)" }}>
+                <strong style={{ fontSize: 12 }}>{index + 1}. {task.prompt}</strong>
+                <div style={{ fontSize: 11, opacity: .65, marginTop: 4 }}>Expected: {task.expectedArtifact}</div>
+                <ul style={{ fontSize: 11, opacity: .65, margin: "5px 0 0", paddingLeft: 18 }}>{task.acceptanceCriteria.map((criterion, i) => <li key={i}>{criterion}</li>)}</ul>
+              </div>)}
+            </div>
+            <div style={{ fontSize: 11, opacity: .65, marginTop: 9 }}>Rubric: {assessment.rubric.map(item => item.description + " (" + item.weight + "%)").join(" · ")}</div>
+            {(assessment.practical_status === "awaiting_submission" || assessment.practical_status === "review_needs_revision") && <>
+              <label style={{ display: "block", fontSize: 12, marginTop: 12 }}>Submit one JSON artifact per task. Use artifactType: text, code, or url.</label>
+              <textarea value={practicalArtifactDrafts[assessment.id] ?? JSON.stringify(assessment.tasks.map(task => ({ taskId: task.id, artifactType: "code", artifact: "" })), null, 2)} onChange={event => setPracticalArtifactDrafts(previous => ({ ...previous, [assessment.id]: event.target.value }))} rows={7} spellCheck={false} style={{ width: "100%", boxSizing: "border-box", marginTop: 6, padding: 10, borderRadius: 8, background: "#0b1220", color: "inherit", border: "1px solid rgba(150,160,190,.25)", fontFamily: "monospace", fontSize: 11 }} />
+              <button type="button" disabled={busy} onClick={() => void submitPracticalArtifacts(assessment)} style={{ marginTop: 8, padding: "8px 12px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Submit / revise artifacts</button>
+            </>}
+            {assessment.practical_status === "submitted" && <button type="button" disabled={busy} onClick={() => void reviewPracticalAssessment(assessment.id)} style={{ marginTop: 10, padding: "8px 12px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Request two independent AI reviews</button>}
+            {assessment.review_summary && <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: "rgba(255,255,255,.025)", fontSize: 12 }}>
+              <strong>Review average: {assessment.review_summary.averageScore ?? "—"} · independent providers: {assessment.review_summary.independentProviderCount}</strong>
+              {assessment.review_summary.reasons?.length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 18, opacity: .7 }}>{assessment.review_summary.reasons.map(reason => <li key={reason}>{reason.replaceAll("_", " ")}</li>)}</ul>}
+            </div>}
+            {assessment.reviews?.map((review, index) => <div key={review.provider + review.modelId + index} style={{ fontSize: 11, opacity: .7, marginTop: 8, paddingTop: 8, borderTop: "1px solid rgba(150,160,190,.12)" }}>
+              <strong>{review.provider} · {review.modelId} · {review.score}/100</strong>
+              {review.evidence.map((item, i) => <div key={i}>Evidence: “{item}”</div>)}
+              {review.majorConcerns.map((item, i) => <div key={i}>Concern: {item}</div>)}
+              {review.limitations.map((item, i) => <div key={i}>Limitation: {item}</div>)}
+            </div>)}
+            {assessment.practical_status === "review_ready_for_human_approval" && <div style={{ marginTop: 12, padding: 10, borderRadius: 8, background: "rgba(255,255,255,.025)" }}>
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12 }}>
+                <input type="checkbox" checked={!!staticApprovalAcknowledged[assessment.id]} onChange={event => setStaticApprovalAcknowledged(previous => ({ ...previous, [assessment.id]: event.target.checked }))} />
+                I understand this is static artifact review only. No code was executed and no runtime skill test occurred.
+              </label>
+              <button type="button" disabled={busy || !staticApprovalAcknowledged[assessment.id]} onClick={() => void approvePracticalAssessment(assessment.id)} style={{ marginTop: 9, padding: "8px 12px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Approve static review only</button>
+            </div>}
+            {assessment.practical_status === "human_approved_static_review_only" && <p style={{ fontSize: 12, opacity: .7, marginBottom: 0 }}>Human-approved on static evidence only. Sandbox execution: not available.</p>}
+          </article>)}
+        </div>}
+      </section>
+
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 18, marginTop: 18 }}>
         <div style={{ border: "1px solid rgba(150,160,190,.18)", borderRadius: 18, padding: 20, background: "rgba(255,255,255,.025)" }}>
           <h2 style={{ fontSize: 17, margin: "0 0 14px" }}>Recent learning jobs</h2>
