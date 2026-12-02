@@ -38,7 +38,16 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
     try {
       if (mode === "signup") {
         const result: any = await authClient.signUp.email({ name: name.trim(), email: email.trim(), password });
-        if (result?.error) throw new Error(result.error.message || "Account creation failed");
+        if (result?.error) {
+          const code = String(result.error.code ?? "").toLowerCase();
+          const message = String(result.error.message ?? "");
+          if (code.includes("email_not_verified") || message.toLowerCase().includes("verify your email")) {
+            setVerificationPending(true);
+            setNotice("Your account was created. Enter the six-digit verification code sent to your email.");
+            return;
+          }
+          throw new Error(message || "Account creation failed");
+        }
         setVerificationPending(true);
         setNotice("A six-digit verification code has been sent to your email. Enter it below to activate your account.");
         return;
