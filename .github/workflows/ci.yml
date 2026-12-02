@@ -24,7 +24,16 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Typecheck Worker API
         run: npm run typecheck --workspace @mantu/api
+      - name: Build API Worker bundle
+        run: npm run build --workspace @mantu/api
       - name: Build web application
         run: npm run build --workspace @mantu/web
+      - name: Upload API Worker bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: mantu-api-worker-bundle
+          path: apps/api/dist/
+          if-no-files-found: error
+          retention-days: 3
       - name: Run unit tests
         run: npm test
