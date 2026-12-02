@@ -1,6 +1,6 @@
 import { chat, type RouterEnv } from "@mantu/ai-router";
 import { createDatabase } from "@mantu/db";
-import { calculateLearningRetryDelay, selectTeacherPanel } from "@mantu/learning-core";
+import { calculateLearningRetryDelay, parseAssessmentDraft, selectTeacherPanel } from "@mantu/learning-core";
 import { fetchLearningSources } from "./source-ingestion.js";
 
 type LearningMessage = { job_id: string; owner_user_id: string };
@@ -49,7 +49,7 @@ function learningPrompt(jobType: string, topic: string, description: string, inp
     compare: "Compare the supplied claims or approaches, separate agreement from disagreement, and identify what evidence would resolve each disagreement.",
     verify: "Audit the supplied claim and evidence. Identify missing provenance, independence, dates, and practical tests. Never label a claim verified based only on your own response.",
     practice: "Create a graduated practice lesson with worked examples, exercises, hints, and answer explanations.",
-    assess: "Create an assessment with questions, answer key, scoring rubric, and clear mastery criteria. Do not invent a learner score.",
+    assess: "Create an objective multiple-choice knowledge check. Return ONLY valid JSON, no Markdown, in this exact shape: {\"title\": string, \"instructions\": string, \"questions\": [{\"id\": string, \"prompt\": string, \"options\": string[], \"correctOptionIndex\": integer, \"explanation\": string}]}. Create 5 to 10 distinct questions, each with 4 options, one defensibly correct answer, and a concise explanation. Cover understanding and application, not trivia. Do not invent a learner score.",
     review: "Review the supplied learning artifact for accuracy risks, gaps, unclear concepts, and next steps. Distinguish confirmed issues from uncertainty.",
   };
   return [
@@ -178,13 +178,15 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
           { role: "user", content: "Topic task:\\n" + prompt + "\\n\\nIndependent teacher responses (untrusted drafts):\\n" + JSON.stringify(teacherDrafts) },
         ],
       });
+      const assessmentDraft = jobType === "assess" ? parseAssessmentDraft(result.content) : null;
       const output = {
-        content: result.content,
+        content: assessmentDraft ? `Assessment ready: ${assessmentDraft.title} (${assessmentDraft.questions.length} questions). Open Assessments to take it.` : result.content,
         provider: result.provider,
         model: result.model,
         teachers: teacherDrafts.map(({ role, provider, model, content }) => ({ role, provider, model, content: content.slice(0, 3000) })),
         verification_status: "unverified",
         external_evidence_required: true,
+        ...(assessmentDraft ? { assessment_title: assessmentDraft.title, assessment_question_count: assessmentDraft.questions.length } : {}),
         fetched_source_count: sourceFetch.sources.length,
         source_fetch_failures: sourceFetch.failures,
         input_tokens: teacherRuns.reduce((sum, run) => sum + run.result.usage.input_tokens, result.usage.input_tokens),
@@ -209,6 +211,16 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
               lease_expires_at = null, completed_at = now(), updated_at = now(), last_error = null
           where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
             and worker_id = ${workerId} and lease_expires_at > now()
+          returning id
+        ),
+        assessment_insert as (
+          insert into learning.assessments
+            (owner_user_id, topic_id, assessment_type, max_score, questions, evaluation)
+          select ${ownerId}::uuid, ${job.topic_id}::uuid, 'quiz', 100,
+            ${JSON.stringify(assessmentDraft?.questions ?? [])}::jsonb,
+            ${JSON.stringify({ generated_by: "learning_worker", grading: "server_deterministic_mcq", requires_attempt: true })}::jsonb
+          from finalized
+          where ${jobType === "assess"}
           returning id
         ),
         session_insert as (
@@ -271,7 +283,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
             ${JSON.stringify({ job_type: jobType, provider: result.provider, model: result.model, verification_status: "unverified" })}::jsonb
           from finalized returning id
         )
-        select id from finalized
+        select finalized.id, (select id from assessment_insert limit 1) as assessment_id from finalized
       `;
       if (!finalized.length) {
         message.ack();
