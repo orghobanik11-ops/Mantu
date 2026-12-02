@@ -18,6 +18,7 @@ describe("isolated JavaScript practical runner", () => {
     expect(options?.modules["guest.js"]).toContain("return 42;");
     expect(options?.modules["code.js"]).toContain("import runGuest from \"./guest.js\";");
     expect(options?.modules["code.js"]).toContain("async_apis_not_supported");
+    expect(options?.modules["code.js"]).toContain("const bounded =");
     expect(options?.modules["guest.js"]).toContain("setInterval");
     expect(options?.modules["code.js"]).not.toContain("return 42;");
     expect(result).toMatchObject({
