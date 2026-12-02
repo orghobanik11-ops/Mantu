@@ -184,7 +184,9 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
     }
   }
   const summary = failures.map(f => `${f.provider}/${f.key_name}:${f.reason}${f.status ? `(${f.status})` : ""}`).join(", ");
-  throw new Error(`All available model keys failed: ${summary}`);
+  const recoveryWindows = failures.map(failure => failure.retry_after_ms ?? 0).filter(value => value > 0);
+  const retryAfter = recoveryWindows.length ? Math.min(...recoveryWindows) : 0;
+  throw new Error(`All available model keys failed${retryAfter ? `; retry_after_ms=${retryAfter}` : ""}: ${summary}`);
 }
 export function providerStatus(env: RouterEnv) {
   const status = {
