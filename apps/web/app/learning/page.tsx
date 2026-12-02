@@ -8,7 +8,7 @@ import { authClient } from "@/lib/auth-client";
 type Overview = { curricula: number; jobs: number; active_jobs: number; verified_knowledge: number; assessments: number };
 type Curriculum = { id: string; title: string; description: string | null; status: string; topic_count: number; mastered_topics: number; created_at: string; topics: { id: string; title: string; level: number; status: string }[] };
 type Job = { id: string; job_type: string; status: string; attempts: number; last_error: string | null; created_at: string; output?: { content?: string; verification_status?: string; external_evidence_required?: boolean } | null };
-type Knowledge = { id: string; topic: string | null; claim: string; explanation?: string; verification_status: string; confidence: number; evidence_count: number; updated_at: string };
+type Knowledge = { id: string; topic: string | null; claim: string; explanation?: string; verification_status: string; confidence: number; evidence_count: number; evidence?: { title: string; publisher: string; uri: string; excerpt?: string; license?: string | null; created_at: string }[]; updated_at: string };
 type TeacherSession = { id: string; topic: string | null; provider: string; model_id: string; session_kind: string; result_summary: string | null; created_at: string };
 
 export default function LearningMasterPage() {
@@ -241,6 +241,11 @@ export default function LearningMasterPage() {
             <div style={{ fontSize: 13, fontWeight: 600 }}>{item.claim}</div>
             {item.explanation && <p style={{ fontSize: 12, lineHeight: 1.55, opacity: .72, whiteSpace: "pre-wrap" }}>{item.explanation.slice(0, 700)}{item.explanation.length > 700 ? "…" : ""}</p>}
             <div style={{ fontSize: 11, opacity: .65, margin: "6px 0 10px" }}>{item.topic ?? "General"} · {item.verification_status} · {item.evidence_count ?? 0} evidence sources</div>
+            {item.evidence?.map((source, index) => <div key={source.uri + index} style={{ padding: 9, marginBottom: 7, borderRadius: 8, background: "rgba(255,255,255,.025)", fontSize: 11 }}>
+              <a href={source.uri} target="_blank" rel="noreferrer" style={{ color: "inherit", textDecoration: "underline" }}>{source.title}</a>
+              <div style={{ opacity: .65, marginTop: 3 }}>{source.publisher}{source.license ? " · " + source.license : ""}</div>
+              {source.excerpt && <p style={{ whiteSpace: "pre-wrap", opacity: .75, lineHeight: 1.45, marginBottom: 0 }}>{source.excerpt.slice(0, 500)}{source.excerpt.length > 500 ? "…" : ""}</p>}
+            </div>)}
             {item.verification_status === "unverified" && <form onSubmit={(event) => addEvidence(event, item.id)} style={{ display: "grid", gap: 7, padding: 10, borderRadius: 10, background: "rgba(255,255,255,.025)" }}>
               <strong style={{ fontSize: 12 }}>Add an independent source you have reviewed</strong>
               <select name="source_kind" defaultValue="documentation" style={{ width: "100%", padding: 8, borderRadius: 7, background: "#111827", color: "inherit", border: "1px solid rgba(150,160,190,.25)" }}>
