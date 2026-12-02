@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { chat, providerStatus, type ProviderName, type ChatMessage } from "@mantu/ai-router";
 import { checkDatabase, createDatabase } from "@mantu/db";
+import { assessTask, masterBrainSystemPrompt } from "@mantu/orchestrator";
 
 type Env = {
   [key: string]: string | undefined;
@@ -134,6 +135,8 @@ export default {
           values (${conversationId}::uuid, 'user', ${body.message.trim()}, 'completed')
         `;
         messages.push({ role: "user", content: body.message.trim() });
+        const taskProfile = assessTask(body.message.trim());
+        messages.unshift({ role: "system", content: masterBrainSystemPrompt(taskProfile) });
 
         const result = await chat(env, {
           messages,
@@ -159,6 +162,7 @@ export default {
           provider: result.provider,
           model: result.model,
           fallback_count: result.fallback_count,
+          task_profile: taskProfile,
         });
       } catch (error) {
         return json({ error: "chat_failed", detail: safeError(error) }, 502);
