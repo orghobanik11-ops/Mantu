@@ -218,7 +218,7 @@ export async function verifyProviderKeys(env: RouterEnv) {
         const policy = classifyHttp(response);
         return {
           provider: group.provider, key_name: name,
-          status: response.ok ? "valid" : response.status === 401 || response.status === 403 ? "invalid" : response.status === 429 ? "rate_limited" : "unavailable",
+          status: response.ok ? "valid" : response.status === 401 || response.status === 403 ? "invalid" : response.status === 402 ? "billing_or_quota" : response.status === 429 ? "rate_limited" : "unavailable",
           http_status: response.status,
           ...(response.status === 429 ? { retry_after_ms: retryAfterMs(response, policy.cooldown) } : {}),
         };
