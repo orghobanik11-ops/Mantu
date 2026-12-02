@@ -127,9 +127,9 @@ export function providerStatus(env: RouterEnv) {
 
 export async function verifyProviderKeys(env: RouterEnv) {
   const groups = [
-    { provider: "gemini", pattern: /^GEMINI_API_KEY\\d*$/i, endpoint: "https://generativelanguage.googleapis.com/v1beta/models", headers: (key: string) => ({ "x-goog-api-key": key }) },
-    { provider: "xai", pattern: /^GROK_API_KEY\\d*$/i, endpoint: "https://api.x.ai/v1/models", headers: (key: string) => ({ Authorization: `Bearer ${key}` }) },
-    { provider: "openrouter", pattern: /^OPEN_?ROUTER_?KEY\\d*$/i, endpoint: "https://openrouter.ai/api/v1/models", headers: (key: string) => ({ Authorization: `Bearer ${key}` }) },
+    { provider: "gemini", pattern: /^GEMINI_API_KEY\d*$/i, endpoint: "https://generativelanguage.googleapis.com/v1beta/models", headers: (key: string) => ({ "x-goog-api-key": key }) },
+    { provider: "xai", pattern: /^GROK_API_KEY\d*$/i, endpoint: "https://api.x.ai/v1/models", headers: (key: string) => ({ Authorization: `Bearer ${key}` }) },
+    { provider: "openrouter", pattern: /^OPEN_?ROUTER_?KEY\d*$/i, endpoint: "https://openrouter.ai/api/v1/models", headers: (key: string) => ({ Authorization: `Bearer ${key}` }) },
   ] as const;
   const results = await Promise.all(groups.flatMap(group =>
     Object.entries(env)
