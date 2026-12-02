@@ -1,6 +1,6 @@
 import { createDatabase } from "@mantu/db";
 import { chat, type RouterEnv } from "@mantu/ai-router";
-import { buildFoundationalCurriculum } from "@mantu/learning-core";
+import { buildFoundationalCurriculum, gradeAssessment, type AssessmentQuestion, type AssessmentAnswer } from "@mantu/learning-core";
 import { validateLearningSourceUrl } from "./source-ingestion.js";
 
 type LearningEnv = {
@@ -401,6 +401,70 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         limit 100
       `;
       return json({ teacher_sessions: sessions });
+    }
+
+    if (url.pathname === "/learning/assessments" && request.method === "GET") {
+      const assessments = await sql`
+        select a.id, a.topic_id, t.title as topic, a.assessment_type, a.score, a.max_score, a.passed,
+          a.assessed_at, a.evaluation->>'title' as title, a.evaluation->>'instructions' as instructions,
+          coalesce((select json_agg(json_build_object(
+            'id', question->>'id', 'prompt', question->>'prompt', 'options', question->'options'
+          ) order by question->>'id') from jsonb_array_elements(a.questions) question), '[]'::json) as questions
+        from learning.assessments a
+        left join learning.curriculum_topics t on t.id = a.topic_id
+        where a.owner_user_id = ${ownerId}::uuid
+        order by a.assessed_at desc limit 100
+      `;
+      return json({ assessments });
+    }
+
+    const assessmentSubmitMatch = url.pathname.match(/^\\/learning\\/assessments\\/([0-9a-f-]{36})\\/submit$/i);
+    if (assessmentSubmitMatch && request.method === "POST") {
+      const assessmentId = assessmentSubmitMatch[1];
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (!uuid.test(assessmentId)) return json({ error: "invalid_assessment_id" }, 400);
+      let body: { answers?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (!Array.isArray(body.answers) || body.answers.length > 20) return json({ error: "assessment_answers_invalid" }, 400);
+      const owned = await sql`
+        select a.id, a.topic_id, a.assessment_type, a.questions, a.score, t.mastery_threshold
+        from learning.assessments a
+        left join learning.curriculum_topics t on t.id = a.topic_id
+        where a.id = ${assessmentId}::uuid and a.owner_user_id = ${ownerId}::uuid limit 1
+      `;
+      if (!owned.length) return json({ error: "assessment_not_found" }, 404);
+      if (owned[0].score !== null) return json({ error: "assessment_already_submitted" }, 409);
+      const questions = owned[0].questions as AssessmentQuestion[];
+      let grade;
+      try {
+        grade = gradeAssessment(questions, body.answers as AssessmentAnswer[], Number(owned[0].mastery_threshold ?? 0.85) * 100);
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : "assessment_grading_failed" }, 400);
+      }
+      const updated = await sql`
+        update learning.assessments
+        set answers = ${JSON.stringify(body.answers)}::jsonb, score = ${grade.score},
+          passed = ${grade.passed}, assessed_at = now(),
+          evaluation = evaluation || ${JSON.stringify({ score: grade.score, passed: grade.passed, correct_count: grade.correctCount, total_questions: grade.totalQuestions, review: grade.review, grading: "server_deterministic_mcq" })}::jsonb
+        where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid and score is null
+        returning id
+      `;
+      if (!updated.length) return json({ error: "assessment_already_submitted" }, 409);
+      if (grade.passed && owned[0].topic_id) {
+        await sql`
+          update learning.curriculum_topics set status = case when status in ('not_started', 'learning') then 'practicing' else status end, updated_at = now()
+          where id = ${owned[0].topic_id}::uuid and exists (
+            select 1 from learning.curricula c where c.id = learning.curriculum_topics.curriculum_id and c.owner_user_id = ${ownerId}::uuid
+          )
+        `;
+      }
+      await sql`
+        insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+        values (${ownerId}::uuid, 'user', 'assessment.submitted', 'assessment', ${assessmentId},
+          ${JSON.stringify({ score: grade.score, passed: grade.passed, question_count: grade.totalQuestions })}::jsonb)
+      `;
+      return json({ assessment_id: assessmentId, ...grade, verification_status: "unverified", note: "A knowledge-check pass is not practical skill verification or automatic mastery." });
     }
 
     if (url.pathname === "/learning/knowledge" && request.method === "GET") {
