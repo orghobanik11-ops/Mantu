@@ -620,6 +620,44 @@ export default {
       return;
     }
     const { sql } = createDatabase(env.DATABASE_URL);
+    const enqueueMasterIfReady = async (workflowId: string) => {
+      const masters = await sql`
+        select id from public.agent_tasks
+        where workflow_run_id = ${workflowId}::uuid
+          and task_name = 'Master Brain synthesis'
+          and status = 'queued'
+        limit 1
+      `;
+      if (!masters.length) return;
+      const pending = await sql`
+        select count(*)::int as count
+        from public.task_dependencies d
+        inner join public.agent_tasks dependency on dependency.id = d.depends_on_task_id
+        where d.task_id = ${masters[0].id}::uuid and dependency.status <> 'completed'
+      `;
+      if (Number(pending[0]?.count ?? 0) > 0) return;
+      const reviewers = await sql`
+        select id from public.agent_tasks
+        where workflow_run_id = ${workflowId}::uuid and input->>'role' = 'reviewer'
+        limit 1
+      `;
+      try {
+        await env.TASK_QUEUE?.send({
+          workflow_run_id: workflowId,
+          task_id: masters[0].id as string,
+          ...(reviewers[0]?.id ? { reviewer_task_id: reviewers[0].id as string } : {}),
+        }, { contentType: "json" });
+      } catch {
+        await sql`
+          update public.agent_tasks set status = 'failed', error_report = 'Could not enqueue Master Brain after specialist completion', completed_at = now()
+          where id = ${masters[0].id}::uuid
+        `;
+        await sql`
+          update public.workflow_runs set status = 'failed', completed_at = now()
+          where id = ${workflowId}::uuid
+        `;
+      }
+    };
     for (const message of batch.messages) {
       const { workflow_run_id, task_id, reviewer_task_id } = message.body;
       try {
