@@ -78,19 +78,16 @@ describe("Mantu eleven-key provider routing", () => {
     expect(result.content).toBe("backup");
     expect(put).toHaveBeenCalledWith(expect.stringContaining("provider-cooldown:"), expect.any(String), expect.objectContaining({ expirationTtl: 60 }));
   });
-  it("treats exhausted xAI credits as a temporary provider failure and falls back", async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("payment required", { status: 402 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "OpenRouter fallback" } }] }), { status: 200 }));
+  it("cools down exhausted xAI API credits and does not hammer the same key", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response("payment required", { status: 402 }));
     vi.stubGlobal("fetch", fetchMock);
-    const result = await chat({ Grok_API_KEY1: "billing-xai", OPEN_ROUTER_KEY1: "billing-openrouter" }, {
-      messages: [{ role: "user", content: "hi" }],
-    });
-    expect(result.provider).toBe("openrouter");
-    expect(result.content).toBe("Gemini fallback");
-    expect(result.failed_keys[0]).toMatchObject({ provider: "xai", reason: "billing_or_quota_exhausted", status: 402 });
+    const env = { Grok_API_KEY1: "billing-xai" };
+    await expect(chat(env, { messages: [{ role: "user", content: "hi" }] }))
+      .rejects.toThrow(/billing_or_quota_exhausted/);
+    await expect(chat(env, { messages: [{ role: "user", content: "hi" }] }))
+      .rejects.toThrow(/temporarily cooling down/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-
   it("does not leak key values from provider diagnostics", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
