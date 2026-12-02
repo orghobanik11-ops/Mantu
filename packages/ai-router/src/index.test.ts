@@ -91,7 +91,7 @@ describe("Mantu eleven-key provider routing", () => {
     vi.stubGlobal("fetch", fetchMock);
     const env = { Grok_API_KEY1: "billing-xai" };
     await expect(chat(env, { messages: [{ role: "user", content: "hi" }] }))
-      .rejects.toThrow(/billing_or_quota_exhausted/);
+      .rejects.toThrow(/retry_after_ms=3600000.*billing_or_quota_exhausted/);
     await expect(chat(env, { messages: [{ role: "user", content: "hi" }] }))
       .rejects.toThrow(/temporarily cooling down/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
