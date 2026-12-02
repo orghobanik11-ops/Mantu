@@ -6,7 +6,7 @@ Mantu is configured for the API keys currently present in the user's Cloudflare 
 - xAI Grok: five keys, `Grok_API_KEY1` and `GROK_API_KEY2` through `GROK_API_KEY5`.
 - OpenRouter: one key, `OPEN_ROUTER_KEY1`.
 
-That is ten provider-key secrets visible in Cloudflare at the time of verification, plus `DATABASE_URL` and the protected diagnostic token. The user referred to eleven API keys; the currently listed Worker secrets expose ten provider-key slots. Do not invent or assume an eleventh key. Use every verified key above; reconcile the missing slot only if it appears in the Worker secret list later.
+The current Cloudflare secret inventory showed ten provider-key secrets at last verification (four Gemini, five Grok, one OpenRouter), plus `DATABASE_URL` and the protected diagnostic token. The router now discovers numbered keys dynamically, so an eleventh key is automatically included as soon as it exists in Worker secrets. Do not invent or assume a key that is not present.
 
 ## API formats
 - Gemini uses the native `generateContent` endpoint and `x-goog-api-key` header.
