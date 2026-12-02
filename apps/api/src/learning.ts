@@ -497,7 +497,7 @@ function parsePracticalReviewResult(raw: string, provider: string, modelId: stri
       `;
       if (!owned.length) return json({ error: "practical_assessment_not_found" }, 404);
       const evaluation = owned[0].evaluation as Record<string, unknown>;
-      if (owned[0].score !== null || evaluation.practical_status !== "awaiting_submission") return json({ error: "practical_submission_not_open" }, 409);
+      if (!["awaiting_submission", "review_needs_revision"].includes(String(evaluation.practical_status))) return json({ error: "practical_submission_not_open" }, 409);
       let challenge: ReturnType<typeof parsePracticalChallengeDraft>;
       try { challenge = parsePracticalChallengeDraft(JSON.stringify({
         title: evaluation.title, instructions: evaluation.instructions, tasks: owned[0].questions, rubric: evaluation.rubric,
@@ -507,12 +507,13 @@ function parsePracticalReviewResult(raw: string, provider: string, modelId: stri
       const saved = await sql`
         with updated as (
           update learning.assessments
-          set answers = ${JSON.stringify(body.artifacts)}::jsonb,
-            evaluation = evaluation || '{"practical_status":"submitted","sandbox_execution":"not_available"}'::jsonb,
+          set answers = ${JSON.stringify(body.artifacts)}::jsonb, score = null, passed = null,
+            evaluation = (evaluation - 'reviews' - 'review_summary' - 'review_failures' - 'approval')
+              || '{"practical_status":"submitted","sandbox_execution":"not_available"}'::jsonb,
             assessed_at = now()
           where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
-            and assessment_type = 'practical' and score is null
-            and evaluation->>'practical_status' = 'awaiting_submission'
+            and assessment_type = 'practical'
+            and evaluation->>'practical_status' in ('awaiting_submission','review_needs_revision')
           returning id, evaluation
         ),
         skill_update as (
@@ -565,7 +566,12 @@ function parsePracticalReviewResult(raw: string, provider: string, modelId: stri
             { role: "user", content: reviewPayload },
           ],
         });
-        return parsePracticalReviewResult(result.content, result.provider, result.model);
+        const review = parsePracticalReviewResult(result.content, result.provider, result.model);
+        const submittedText = (owned[0].answers as Array<{ artifact: string }>).map(item => item.artifact).join("\\n");
+        if (review.evidence.some(excerpt => !submittedText.includes(excerpt))) {
+          review.majorConcerns.push("review_evidence_not_grounded_in_submitted_artifact");
+        }
+        return review;
       }));
       const reviews: PracticalReview[] = outcomes.flatMap(item => item.status === "fulfilled" ? [item.value] : []);
       const summary = summarizePracticalReviews(reviews);
