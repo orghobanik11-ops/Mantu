@@ -183,7 +183,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         content: assessmentDraft ? `Assessment ready: ${assessmentDraft.title} (${assessmentDraft.questions.length} questions). Open Assessments to take it.` : result.content,
         provider: result.provider,
         model: result.model,
-        teachers: teacherDrafts.map(({ role, provider, model, content }) => ({ role, provider, model, content: content.slice(0, 3000) })),
+        teachers: jobType === "assess" ? teacherDrafts.map(({ role, provider, model }) => ({ role, provider, model })) : teacherDrafts.map(({ role, provider, model, content }) => ({ role, provider, model, content: content.slice(0, 3000) })),
         verification_status: "unverified",
         external_evidence_required: true,
         ...(assessmentDraft ? { assessment_title: assessmentDraft.title, assessment_question_count: assessmentDraft.questions.length } : {}),
@@ -193,15 +193,15 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         output_tokens: teacherRuns.reduce((sum, run) => sum + run.result.usage.output_tokens, result.usage.output_tokens),
         fallback_count: teacherRuns.reduce((sum, run) => sum + run.result.fallback_count, result.fallback_count),
       };
-      const summary = result.content.slice(0, 2000);
+      const summary = assessmentDraft ? `Objective knowledge check created: ${assessmentDraft.title}. Answer key is stored separately and hidden until submission.` : result.content.slice(0, 2000);
       const sessions = [
         ...teacherRuns.map(run => ({
           provider: run.result.provider,
           model_id: run.result.model,
           session_kind: sessionKind(jobType),
-          result_summary: run.result.content.slice(0, 1200),
+          result_summary: jobType === "assess" ? "Assessment draft generated. Answer key remains in the protected assessment record." : run.result.content.slice(0, 1200),
         })),
-        { provider: result.provider, model_id: result.model, session_kind: "review", result_summary: result.content.slice(0, 1200) },
+        { provider: result.provider, model_id: result.model, session_kind: "review", result_summary: jobType === "assess" ? "Assessment schema validated and stored. Answer key is not shown in teacher session history." : result.content.slice(0, 1200) },
       ];
       const finalized = await sql`
         with finalized as (
