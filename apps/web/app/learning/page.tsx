@@ -502,11 +502,11 @@ export default function LearningMasterPage() {
             {assessment.practical_status === "review_ready_for_human_approval" && <div style={{ marginTop: 12, padding: 10, borderRadius: 8, background: "rgba(255,255,255,.025)" }}>
               <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12 }}>
                 <input type="checkbox" checked={!!staticApprovalAcknowledged[assessment.id]} onChange={event => setStaticApprovalAcknowledged(previous => ({ ...previous, [assessment.id]: event.target.checked }))} />
-                I understand this is static artifact review only. No code was executed and no runtime skill test occurred.
+                I understand this approval is based on static artifact review only. A sandbox run is not proof of correctness or mastery.
               </label>
               <button type="button" disabled={busy || !staticApprovalAcknowledged[assessment.id]} onClick={() => void approvePracticalAssessment(assessment.id)} style={{ marginTop: 9, padding: "8px 12px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Approve static review only</button>
             </div>}
-            {assessment.practical_status === "human_approved_static_review_only" && <p style={{ fontSize: 12, opacity: .7, marginBottom: 0 }}>Human-approved on static evidence only. Sandbox execution: not available.</p>}
+            {assessment.practical_status === "human_approved_static_review_only" && <p style={{ fontSize: 12, opacity: .7, marginBottom: 0 }}>Human-approved on static evidence only. Runtime output, if present, was not used as proof of mastery.</p>}
           </article>)}
         </div>}
       </section>
