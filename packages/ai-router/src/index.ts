@@ -80,7 +80,7 @@ async function callCandidate(route: Candidate, input: RouteRequest): Promise<Res
 }
 
 export async function chat(env: RouterEnv, input: RouteRequest) {
-  const routes = candidates(env, input.provider, input.model);
+  const routes = candidates(env, input.provider, input.provider ? input.model : undefined);
   if (!routes.length) throw new Error(input.provider ? `No configured API key for ${input.provider}` : "No AI provider API keys are configured");
   const failures: Array<{ provider: ProviderName; status?: number; reason: string }> = [];
   for (const route of routes) {
