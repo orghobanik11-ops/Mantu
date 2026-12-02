@@ -2,7 +2,7 @@
 
 ## Initial execution tier
 
-The first runtime tier executes **synchronous JavaScript snippets only** in a fresh Cloudflare Dynamic Worker isolate. It is intentionally not a general-purpose shell, package installer, browser, or Linux container.
+The first runtime tier executes **synchronous JavaScript snippets only** in a fresh Cloudflare Dynamic Worker isolate. Submitted code is a function-body snippet: imports, exports, TypeScript syntax, package dependencies, and asynchronous work are not supported. It is intentionally not a general-purpose shell, package installer, browser, or Linux container.
 
 - A fresh isolate is created for each artifact execution; no warm/shared user context is reused.
 - The guest receives no application environment bindings, database handles, provider credentials, queue bindings, or storage bindings.
