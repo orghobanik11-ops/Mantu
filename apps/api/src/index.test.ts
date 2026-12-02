@@ -160,9 +160,14 @@ describe("Mantu Worker readiness", () => {
     expect(body.file_storage).toBe("unavailable");
   });
 
-  it("protects Learning Master data routes before touching the database", async () => {
-    const response = await worker.fetch(new Request("https://mantu.test/learning/curricula"), {
+  it("protects direct Learning Master chat before touching the database", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/learning/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "Teach me the basics." }),
+    }), {
       DATABASE_URL: "postgres://private-value",
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
     } as any);
     const body = await response.json() as any;
 
