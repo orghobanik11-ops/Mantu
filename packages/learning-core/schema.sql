@@ -175,4 +175,4 @@ alter default privileges in schema learning
 
 -- This schema intentionally does not enable client access or create permissive
 -- policies. All access is through authenticated server routes that scope every
--- query by the verified app_users.id. Apply least-privilege grants separately.
+-- query by the verified app_users.id. Only the server-side mantu_app role is granted access.
