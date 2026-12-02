@@ -6,13 +6,13 @@ The Cloudflare Worker has eleven AI provider secrets:
 - xAI Grok: 5 keys — `Grok_API_KEY1` and `GROK_API_KEY2` through `GROK_API_KEY5`.
 - OpenRouter: 2 keys — `OPEN_ROUTER_KEY1` and `OPEN_ROUTER_KEY2`.
 
-All eleven keys are included in automatic routing. Groq is not configured. Secret values never appear in diagnostics, logs, source code, or responses.
+All eleven keys are discovered and included in per-key diagnostics. Gemini (4) and OpenRouter (2) are eligible for automatic routing by default. The five Grok keys remain configured but require the explicit paid-usage opt-in described below. Groq is not configured. Secret values never appear in diagnostics, logs, source code, or responses.
 
 ## Default models and endpoints
 - Gemini: `gemini-2.5-flash`, native `generateContent`.
-- xAI Grok: `grok-4.3`, OpenAI-compatible `/v1/chat/completions`.
+- xAI Grok: `grok-4.7`, OpenAI-compatible `/v1/chat/completions`.
 - OpenRouter: `openrouter/free`, OpenAI-compatible `/api/v1/chat/completions`.
-- xAI API is usage-based; free access to the consumer Grok app does not itself mean API requests are free. The router will use configured Grok API keys as requested, but an account without API credits may return a billing/quota error. Check the account's actual billing/credits before relying on free usage. Official pricing: https://docs.x.ai/developers/pricing and API quickstart: https://grok.com/product/api
+- xAI API is usage-based; free access to the consumer Grok app does not itself mean API requests are free. The router will use configured Grok API keys as requested, but an account without API credits may return a billing/quota error. Check the account's actual billing/credits before relying on free usage. Official model list and pricing: https://docs.x.ai/developers/models and API quickstart: https://docs.x.ai/developers/quickstart
 
 ## Adaptive key rotation and recovery
 1. Automatic routing tries Gemini, then OpenRouter. The five configured xAI Grok keys are detected and verified, but Grok API calls are disabled by default because xAI API usage is credit-funded and billed separately from the consumer Grok app. Set `XAI_API_ENABLED=true` only after explicitly deciding to use xAI API credits; once enabled, Grok is the final automatic fallback and can also be selected manually. Manual provider selection stays within that provider's keys.
@@ -27,4 +27,4 @@ All eleven keys are included in automatic routing. Groq is not configured. Secre
 10. Provider diagnostics can verify each key without returning its value.
 
 ## Important billing distinction
-An xAI/Grok app subscription or free app quota is separate from xAI developer API billing. xAI's API is usage-based and may require prepaid credits. Mantu does not assume that a key is free simply because it exists. The user's configured keys are used, and account billing/quota responses are handled without crashing the workflow.
+An xAI/Grok app subscription or free app quota is separate from xAI developer API billing. xAI's API is usage-based and may require prepaid credits. Mantu does not assume that a key is free simply because it exists. The user's five configured Grok keys are preserved and verified, but generation requests stay disabled until `XAI_API_ENABLED=true` is deliberately configured. Account billing/quota responses are handled without crashing the workflow.
