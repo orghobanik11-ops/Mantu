@@ -81,7 +81,7 @@ export default {
         catch { database = "unavailable"; }
       }
       const providers = url.searchParams.get("verify_providers") === "1" ? await verifyProviderKeys(providerEnv(env)) : undefined;
-      return json({ service: "mantu-api", database, provider_key_counts: providerStatus(env), ...(providers ? { provider_checks: providers } : {}) });
+      return json({ service: "mantu-api", database, provider_key_counts: providerStatus(providerEnv(env)), ...(providers ? { provider_checks: providers } : {}) });
     }
 
     if (url.pathname === "/tasks" && request.method === "POST") {
@@ -504,7 +504,7 @@ export default {
           { role: "system", content: masterBrainSystemPrompt(profile) + memoryContext + "\n\nYou are completing a queued task. Return the useful finished result, not private reasoning." },
           ...history.reverse().map((row: any) => ({ role: row.role as ChatMessage["role"], content: String(row.content) })),
         ];
-        const result = await chat(env, { messages });
+        const result = await chat(providerEnv(env), { messages });
         await sql.transaction([
           sql`
             insert into public.messages (conversation_id, role, content, model_provider, model_id, token_input, token_output, status)
