@@ -1087,7 +1087,6 @@ export default {
       if (!inserted.length) continue;
       const jobId = String(inserted[0].id);
       try {
-        await env.LEARNING_QUEUE.send({ job_id: jobId, owner_user_id: ownerId }, { contentType: "json" });
         await sql`
           insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
           values (${ownerId}::uuid, 'scheduler', 'learning_job.scheduled', 'learning_job', ${jobId},
@@ -1095,9 +1094,23 @@ export default {
         `;
       } catch {
         await sql`
+          update learning.jobs set status = 'failed', last_error = 'Scheduled queue audit write failed',
+            completed_at = now(), updated_at = now()
+          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+        `;
+        continue;
+      }
+      try {
+        await env.LEARNING_QUEUE.send({ job_id: jobId, owner_user_id: ownerId }, { contentType: "json" });
+      } catch {
+        await sql`
           update learning.jobs set status = 'failed', last_error = 'Scheduled Queue dispatch failed',
             completed_at = now(), updated_at = now()
           where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+        `;
+        await sql`
+          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+          values (${ownerId}::uuid, 'scheduler', 'learning_job.dispatch_failed', 'learning_job', ${jobId}, '{}'::jsonb)
         `;
       }
     }
