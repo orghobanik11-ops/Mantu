@@ -194,6 +194,14 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           from task_insert
           where cardinality(task_insert.depends_on) = 0
           returning id
+        ),
+        audit_insert as (
+          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+          select run_insert.owner_user_id, 'user', 'engineering_run.created', 'engineering_run', run_insert.id::text,
+            jsonb_build_object('task_count', (select count(*) from task_insert),
+              'ready_task_count', (select count(*) from outbox_insert),
+              'repository', ${body.repository}, 'work_branch', ${body.work_branch})
+          from run_insert returning id
         )
         select run_insert.id as run_id,
           (select count(*)::int from task_insert) as task_count,
@@ -201,11 +209,6 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         from run_insert
       `;
       const run = rows[0];
-      await sql`
-        insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-        values (${ownerId}::uuid, 'user', 'engineering_run.created', 'engineering_run', ${String(run.run_id)},
-          ${JSON.stringify({ task_count: Number(run.task_count), ready_task_count: Number(run.ready_task_count), repository: body.repository, work_branch: body.work_branch })}::jsonb)
-      `;
       return json({ run_id: run.run_id, task_count: Number(run.task_count),
         ready_task_count: Number(run.ready_task_count), status: "queued",
         dispatch_status: "outbox_pending" }, 201);
