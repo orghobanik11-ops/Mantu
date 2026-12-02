@@ -10,6 +10,7 @@ Cloudflare Worker API source for the Mantu Personal AI OS.
 - `GET /__mantu_diag?verify_providers=1` — protected per-key verification for Gemini, xAI Grok, and OpenRouter. Returns key slot names and validity status only, never credentials.
 - `POST /chat` — Neon Auth JWT-protected AI chat, Master Brain task assessment, provider fallback, and message persistence.
 - `GET /conversations` — authenticated conversation list.
+- `GET /agents` — authenticated system and user agent registry.
 - `GET /conversations/:id/messages` — authenticated conversation history.
 - `GET /memories` and `POST /memories` — authenticated user memory retrieval and storage.
 
