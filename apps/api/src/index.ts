@@ -314,9 +314,22 @@ export default {
           select w.id, w.conversation_id, w.title, w.status, w.priority, w.plan, w.created_at, w.started_at, w.completed_at,
                  count(t.id)::int as task_count,
                  count(t.id) filter (where t.status = 'completed')::int as completed_tasks,
-                 count(t.id) filter (where t.status = 'failed')::int as failed_tasks
+                 count(t.id) filter (where t.status = 'failed')::int as failed_tasks,
+                 coalesce(
+                   json_agg(json_build_object(
+                     'id', t.id,
+                     'task_name', t.task_name,
+                     'agent_type', a.agent_type,
+                     'status', t.status,
+                     'retry_count', t.retry_count,
+                     'error_report', t.error_report,
+                     'depends_on', coalesce((select json_agg(d.depends_on_task_id::text) from public.task_dependencies d where d.task_id = t.id), '[]'::json)
+                   ) order by t.created_at) filter (where t.id is not null),
+                   '[]'::json
+                 ) as tasks
           from public.workflow_runs w
           left join public.agent_tasks t on t.workflow_run_id = w.id
+          left join public.agents a on a.id = t.agent_id
           where w.user_id = ${users[0].id}::uuid
           group by w.id
           order by w.created_at desc limit 30
