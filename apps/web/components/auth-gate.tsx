@@ -121,7 +121,7 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
       <p className="auth-subtitle">{verificationPending ? `Enter the six-digit code sent to ${email}.` : "Sign in to continue to your personal AI operating system."}</p>
       {verificationPending ? (
         <form onSubmit={verifyEmail} className="auth-form">
-          <label>Verification code<input value={otp} onChange={e=>setOtp(e.target.value.replace(/\\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required placeholder="123456"/></label>
+          <label>Verification code<input value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} required placeholder="123456"/></label>
           {notice && <div className="auth-notice" role="status">{notice}</div>}
           {error && <div className="auth-error" role="alert">{error}</div>}
           <button className="auth-submit" disabled={submitting||otp.length!==6}>{submitting ? "Verifying…" : "Verify email"}</button>
