@@ -47,6 +47,7 @@ Then open http://localhost:3000.
 
 - Worker `GET /health`: service and configured provider-key counts.
 - Worker `GET /__mantu_diag`: protected database connectivity check.
+- Worker `POST /providers/verify`: authenticated checks for all configured API keys (key values are never returned).
 - Worker `POST /chat`: authenticated AI chat and persistence.
 - Worker `GET /conversations`: authenticated conversation list.
 - Worker `GET /conversations/:id/messages`: authenticated conversation history.
