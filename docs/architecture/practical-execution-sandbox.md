@@ -10,7 +10,8 @@ The first runtime tier executes **synchronous JavaScript snippets only** in a fr
 - Dynamic Worker CPU is capped at 50 ms per invocation and the host waits at most 2 seconds.
 - Submitted source is capped at 8 KB per artifact.
 - Logs are capped at 20 entries, 1 KB each; serialized results are capped at 12 KB.
-- At most three JavaScript artifacts are executed per practical assessment request.
+- At most three JavaScript artifacts are executed per practical assessment request; an owner is rate-limited to five audited execution attempts per minute.
+- Guest source is loaded as a separate module and receives only a bounded console object, so it cannot directly reference the runner module’s local variables.
 - Execution is authenticated and scoped to the owner of the assessment.
 - The API claims the assessment before execution to prevent duplicate concurrent runs; stale claims may be retried after ten minutes.
 - Only artifacts explicitly typed as `code` are executed. Text and URL artifacts are never fetched or interpreted.
