@@ -199,8 +199,10 @@ export function providerStatus(env: RouterEnv) {
     xai_enabled: env.XAI_API_ENABLED?.toLowerCase() === "true",
     openrouter: numberedKeys(env, KEY_PATTERNS.openrouter).length,
     total: 0,
+    active_total: 0,
   };
   status.total = status.gemini + status.xai + status.openrouter;
+  status.active_total = status.gemini + status.openrouter + (status.xai_enabled ? status.xai : 0);
   return status;
 }
 export async function verifyProviderKeys(env: RouterEnv) {
