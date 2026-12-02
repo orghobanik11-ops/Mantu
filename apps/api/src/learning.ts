@@ -18,7 +18,7 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
 
 function learningRouterEnv(env: LearningEnv): RouterEnv {
   const values: RouterEnv = {};
-  const providerKey = /^(GEMINI_API_KEY\\d*|GROK_API_KEY\\d*|OPEN_?ROUTER_?KEY\\d*)$/i;
+  const providerKey = /^(GEMINI_API_KEY\d*|GROK_API_KEY\d*|OPEN_?ROUTER_?KEY\d*)$/i;
   for (const [key, value] of Object.entries(env)) {
     if (providerKey.test(key) && typeof value === "string") values[key] = value;
   }
