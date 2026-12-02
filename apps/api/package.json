@@ -1,0 +1,21 @@
+{
+  "name": "@mantu/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mantu/ai-router": "workspace:*",
+    "@mantu/db": "workspace:*",
+    "@mantu/orchestrator": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20261202.0",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.50.0"
+  }
+}
