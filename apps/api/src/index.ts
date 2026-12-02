@@ -75,8 +75,8 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    const learningIdentity = await authenticatedUser(request);
     if (url.pathname.startsWith("/learning/")) {
+      const learningIdentity = await authenticatedUser(request);
       if (!learningIdentity) return json({ error: "unauthorized" }, 401);
       return (await handleLearningRequest(request, env, learningIdentity)) ?? json({ error: "not_found" }, 404);
     }
