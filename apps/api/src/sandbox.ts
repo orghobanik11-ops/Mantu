@@ -1,3 +1,5 @@
+import { PRACTICAL_SANDBOX_POLICY } from "@mantu/learning-core";
+
 /**
  * One-shot JavaScript execution in a Dynamic Worker.
  * The guest receives no application bindings and has no outbound network.
@@ -15,8 +17,8 @@ export type SandboxExecutionResult = {
   success: boolean; result: unknown; logs: string[]; error?: string;
   runtime: "cloudflare_dynamic_worker"; language: "javascript"; network: "disabled";
 };
-const MAX_CODE_BYTES = 8_000;
-const WALL_TIMEOUT_MS = 2_000;
+const MAX_CODE_BYTES = PRACTICAL_SANDBOX_POLICY.maxCodeBytes;
+const WALL_TIMEOUT_MS = PRACTICAL_SANDBOX_POLICY.wallTimeoutMs;
 function boundedText(value: unknown, max: number): string {
   let text: string;
   try { text = typeof value === "string" ? value : JSON.stringify(value); }
@@ -35,7 +37,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
         const logs = [];
         const safe = (value) => { try { return typeof value === "string" ? value : JSON.stringify(value); } catch { return "[unserializable]"; } };
         const guestConsole = {
-          log: (...values) => { if (logs.length < 20) logs.push(values.map(safe).join(" ").slice(0, 1000)); },
+          log: (...values) => { if (logs.length < ${PRACTICAL_SANDBOX_POLICY.maxLogEntries}) logs.push(values.map(safe).join(" ").slice(0, ${PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes})); },
           error: (...values) => { if (logs.length < 20) logs.push(values.map(safe).join(" ").slice(0, 1000)); }
         };
         try {
@@ -43,7 +45,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
           if (result && typeof result.then === "function") return { success: false, result: null, logs, error: "async_code_not_supported" };
           let serialized;
           try { serialized = JSON.stringify(result); } catch { serialized = JSON.stringify("[unserializable result]"); }
-          if (serialized && serialized.length > 12000) return { success: true, result: { truncated: true, preview: serialized.slice(0, 12000) }, logs };
+          if (serialized && serialized.length > ${PRACTICAL_SANDBOX_POLICY.maxOutputBytes}) return { success: true, result: { truncated: true, preview: serialized.slice(0, ${PRACTICAL_SANDBOX_POLICY.maxOutputBytes}) }, logs };
           return { success: true, result: serialized ? JSON.parse(serialized) : null, logs };
         } catch (error) {
           return { success: false, result: null, logs,
@@ -57,7 +59,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
   }`;
   const worker = loader.load({
     compatibilityDate: "2026-12-02", mainModule: "code.js", modules: { "code.js": runnerModule, "guest.js": guestModule },
-    globalOutbound: null, limits: { cpuMs: 50 },
+    globalOutbound: null, limits: { cpuMs: PRACTICAL_SANDBOX_POLICY.cpuMs },
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -66,7 +68,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("sandbox_wall_timeout")), WALL_TIMEOUT_MS); }),
     ]);
     const value = outcome && typeof outcome === "object" ? outcome as Record<string, unknown> : {};
-    const logs = Array.isArray(value.logs) ? value.logs.slice(0, 20).map(item => boundedText(item, 1000)) : [];
+    const logs = Array.isArray(value.logs) ? value.logs.slice(0, PRACTICAL_SANDBOX_POLICY.maxLogEntries).map(item => boundedText(item, PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes)) : [];
     return {
       success: value.success === true, result: value.result ?? null, logs,
       ...(typeof value.error === "string" ? { error: value.error.slice(0, 1000) } : {}),
