@@ -16,7 +16,9 @@ type LearningEnv = {
 };
 type Identity = { subject: string; name: string | null; email: string | null };
 
-const uuidLike = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);\n\nconst json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
+const uuidLike = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
   headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
 });
