@@ -113,6 +113,44 @@ describe("Learning Master assessment API", () => {
     expect(calls.some(call => call.query.includes("with run_insert as"))).toBe(false);
   });
 
+  it("pauses an owned engineering run and records an audit transition", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("engineering_run.paused")) return [{ id: "00000000-0000-4000-8000-000000000010" }];
+      return [];
+    });
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/engineering-runs/00000000-0000-4000-8000-000000000010/pause",
+      { method: "POST" },
+    ), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(200);
+    expect(await response!.json()).toMatchObject({ status: "paused" });
+    const update = calls.find(call => call.query.includes("engineering_run.paused"));
+    expect(update!.query).toContain("owner_user_id = ?");
+    expect(update!.query).toContain("status in ('queued','running')");
+  });
+
+  it("cancels an engineering run, clears leases, and cancels pending outbox entries", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("engineering_run.cancelled")) return [{ id: "00000000-0000-4000-8000-000000000010", tasks_cancelled: 2 }];
+      return [];
+    });
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/engineering-runs/00000000-0000-4000-8000-000000000010/cancel",
+      { method: "POST" },
+    ), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(200);
+    expect(await response!.json()).toMatchObject({ status: "cancelled", tasks_cancelled: 2 });
+    const update = calls.find(call => call.query.includes("engineering_run.cancelled"));
+    expect(update!.query).toContain("lease_token = null");
+    expect(update!.query).toContain("learning.engineering_task_outbox");
+  });
+
   it("does not expose assessment answer keys before submission", async () => {
     const response = await handleLearningRequest(new Request("https://mantu.test/learning/assessments"),
       { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
