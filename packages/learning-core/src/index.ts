@@ -60,3 +60,26 @@ export function selectTeacherPanel(teachers: TeacherDescriptor[], roles: Teacher
   }
   return selected;
 }
+
+export type LearningRetryPolicy = { maxAttempts: number; baseDelaySeconds: number; maxDelaySeconds: number };
+export type WorkerLease = { workerId: string; expiresAt: string };
+/** Stable key prevents duplicate learning tasks when schedulers retry enqueue operations. */
+export function createLearningIdempotencyKey(ownerId: string, topicId: string, jobType: string, curriculumVersion: number): string {
+  if (![ownerId, topicId, jobType].every(value => value.trim()) || !Number.isInteger(curriculumVersion) || curriculumVersion < 1) {
+    throw new Error("invalid_learning_idempotency_parts");
+  }
+  return [ownerId, topicId, jobType, curriculumVersion].join(":");
+}
+export function calculateLearningRetryDelay(attempt: number, policy: LearningRetryPolicy): number {
+  if (!Number.isInteger(attempt) || attempt < 1 || !Number.isInteger(policy.maxAttempts) || policy.maxAttempts < 1 ||
+      !Number.isFinite(policy.baseDelaySeconds) || policy.baseDelaySeconds < 1 ||
+      !Number.isFinite(policy.maxDelaySeconds) || policy.maxDelaySeconds < policy.baseDelaySeconds) {
+    throw new Error("invalid_learning_retry_policy");
+  }
+  if (attempt > policy.maxAttempts) return 0;
+  return Math.min(policy.maxDelaySeconds, policy.baseDelaySeconds * (2 ** (attempt - 1)));
+}
+export function isLearningLeaseExpired(lease: WorkerLease, now = Date.now()): boolean {
+  const expiry = Date.parse(lease.expiresAt);
+  return !Number.isFinite(expiry) || expiry <= now;
+}
