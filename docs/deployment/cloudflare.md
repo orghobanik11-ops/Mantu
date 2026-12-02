@@ -25,7 +25,7 @@ Never commit the token, place it in source code, or paste it into chat.
 
 ## Deploy
 
-- **Deploy Mantu Worker** is triggered by API/router/orchestrator changes and can also be run manually.
+- **Deploy Mantu Worker** is manual until the repository deploy token is configured; run it after backend changes and once the secret is present.
 - **Deploy Mantu Web** is a manual workflow. Run it after the API Worker is healthy.
 
 The API deployment performs a readiness check against Neon and verifies that the Queue producer, task consumer, dead-letter consumer, provider-health KV binding, and all 11 provider key names are present.
