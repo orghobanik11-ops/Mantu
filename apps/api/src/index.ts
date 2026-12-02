@@ -175,7 +175,7 @@ export default {
       try {
         const { sql } = createDatabase(env.DATABASE_URL);
         const rows = await sql`
-          select w.id as workflow_run_id, w.title, w.status as workflow_status, w.priority, w.plan, w.result,
+          select w.id as workflow_run_id, w.conversation_id, w.title, w.status as workflow_status, w.priority, w.plan, w.result,
                  w.created_at, w.started_at, w.completed_at,
                  t.id as task_id, t.task_name, t.status as task_status, t.retry_count, t.error_report, t.output
           from public.workflow_runs w
@@ -186,6 +186,29 @@ export default {
         `;
         return rows.length ? json({ task: rows[0] }) : json({ error: "task_not_found" }, 404);
       } catch (error) { return json({ error: "task_status_failed", detail: safeError(error) }, 502); }
+    }
+
+    if (url.pathname === "/workflows" && request.method === "GET") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`select id from public.app_users where auth_subject = ${identity.subject} limit 1`;
+        if (!users.length) return json({ workflows: [] });
+        const workflows = await sql`
+          select w.id, w.conversation_id, w.title, w.status, w.priority, w.plan, w.created_at, w.started_at, w.completed_at,
+                 count(t.id)::int as task_count,
+                 count(t.id) filter (where t.status = 'completed')::int as completed_tasks,
+                 count(t.id) filter (where t.status = 'failed')::int as failed_tasks
+          from public.workflow_runs w
+          left join public.agent_tasks t on t.workflow_run_id = w.id
+          where w.user_id = ${users[0].id}::uuid
+          group by w.id
+          order by w.created_at desc limit 30
+        `;
+        return json({ workflows });
+      } catch (error) { return json({ error: "workflow_list_failed", detail: safeError(error) }, 502); }
     }
 
     if (url.pathname === "/agents" && request.method === "GET") {
