@@ -25,15 +25,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Setup Node
-        if: steps.credentials.outputs.configured == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Install monorepo dependencies
-        if: steps.credentials.outputs.configured == 'true'
         run: npm install --no-audit --no-fund
       - name: Deploy Worker
-        if: steps.credentials.outputs.configured == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
