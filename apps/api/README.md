@@ -56,3 +56,13 @@ This is not a code sandbox: submitted code is never executed, and URL artifacts 
 ## Deployment note
 
 This source is not live until the monorepo is bundled and deployed to the Cloudflare Worker. The current GitHub deploy workflow requires the repository secret `CLOUDFLARE_API_TOKEN`. A skipped deployment is not a successful runtime deployment.
+
+
+## Practical code execution
+
+- `POST /learning/practical-assessments/:id/execute` runs only submitted `code` artifacts as synchronous JavaScript in fresh Dynamic Worker isolates.
+- The guest module is separate from the runner module. It receives only a bounded console object; no Worker env bindings or application secrets are passed to it.
+- Outbound networking is disabled with `globalOutbound: null`; CPU is capped at 50 ms and the host wait at 2 seconds. Code is capped at 8 KB and at most three code artifacts are executed per assessment request.
+- Execution is owner-scoped, atomically claimed, persisted as runtime evidence, and audited. Runtime output never changes skill status or verified-knowledge status.
+- The `LOADER` Worker Loader binding is configured in Wrangler. Until the Worker is deployed and runtime smoke-tested in a non-production environment, the endpoint must be treated as unavailable.
+- This tier is synchronous JavaScript only. It is not a shell, Python/TypeScript runner, package installer, browser, or build environment.
