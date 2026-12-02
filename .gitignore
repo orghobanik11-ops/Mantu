@@ -10,6 +10,12 @@ dist/
 **/dist/
 .cloudflare/
 **/.cloudflare/
+.vinext/
+**/.vinext/
+.wrangler/
+**/.wrangler/
+.output/
+**/.output/
 .vite/
 **/.vite/
 
