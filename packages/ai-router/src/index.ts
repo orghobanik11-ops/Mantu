@@ -12,8 +12,8 @@ export type RouteRequest = {
 type Candidate = { provider: ProviderName; keyName: string; keyId: string; key: string; model: string };
 type Failure = { provider: ProviderName; key_name: string; status?: number; reason: string; retry_after_ms?: number };
 
-// Worker isolates may be reused between requests. Cooldowns are an optimization only;
-// every key is eligible again after its cooldown and a new isolate starts with a clean slate.
+// Provider cooldowns are stored in KV so all Worker isolates share temporary failure state;
+// the local map is only a fast cache.
 const keyCooldowns = new Map<string, number>();
 const DEFAULT_MODELS: Record<ProviderName, string> = {
   gemini: "gemini-2.5-flash",
@@ -192,16 +192,13 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
   throw new Error(`All available model keys failed: ${summary}`);
 }
 export function providerStatus(env: RouterEnv) {
-  const now = Date.now();
   const status = {
     gemini: numberedKeys(env, KEY_PATTERNS.gemini).length,
     xai: numberedKeys(env, KEY_PATTERNS.xai).length,
     openrouter: numberedKeys(env, KEY_PATTERNS.openrouter).length,
     total: 0,
-    cooling_down: 0,
   };
   status.total = status.gemini + status.xai + status.openrouter;
-  status.cooling_down = [...keyCooldowns.values()].filter(until => until > now).length;
   return status;
 }
 export async function verifyProviderKeys(env: RouterEnv) {
