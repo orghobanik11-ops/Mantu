@@ -1,14 +1,16 @@
-import { providerStatus } from "@mantu/ai-router";
-import { checkDatabase } from "@mantu/db";
+import { createRemoteJWKSet, jwtVerify } from "jose";
+import { chat, providerStatus, type ProviderName, type ChatMessage } from "@mantu/ai-router";
+import { checkDatabase, createDatabase } from "@mantu/db";
 
 type Env = {
   [key: string]: string | undefined;
   DATABASE_URL?: string;
-  GEMINI_API_KEY1?: string; GEMINI_API_KEY2?: string; GEMINI_API_KEY3?: string; GEMINI_API_KEY4?: string;
-  Grok_API_KEY1?: string; GROK_API_KEY2?: string; GROK_API_KEY3?: string; GROK_API_KEY4?: string; GROK_API_KEY5?: string;
-  OPEN_ROUTER_KEY1?: string;
   MANTU_DIAGNOSTIC_TOKEN?: string;
 };
+const AUTH_JWKS = new URL("https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/.well-known/jwks.json");
+const JWKS = createRemoteJWKSet(AUTH_JWKS);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const PROVIDERS = new Set<ProviderName>(["gemini", "xai", "openrouter"]);
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
@@ -19,17 +21,37 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
   },
 });
 
+async function authenticatedUser(request: Request) {
+  const header = request.headers.get("authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, JWKS);
+    if (typeof payload.sub !== "string" || !payload.sub) return null;
+    return {
+      subject: payload.sub,
+      name: typeof payload.name === "string" ? payload.name : null,
+      email: typeof payload.email === "string" ? payload.email : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function safeError(error: unknown) {
+  return error instanceof Error ? error.message.slice(0, 240) : "unknown_error";
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname === "/health" && request.method === "GET") {
-      const configured = providerStatus(env);
       return json({
         service: "mantu-api",
         status: "ok",
         database: env.DATABASE_URL ? "configured" : "not_configured",
-        provider_key_counts: configured,
+        provider_key_counts: providerStatus(env),
       });
     }
 
@@ -38,28 +60,132 @@ export default {
       if (!token || request.headers.get("authorization") !== `Bearer ${token}`) {
         return new Response("Not found", { status: 404 });
       }
-
       let database: "connected" | "not_configured" | "unavailable" = "not_configured";
       if (env.DATABASE_URL) {
-        try {
-          await checkDatabase(env.DATABASE_URL);
-          database = "connected";
-        } catch {
-          database = "unavailable";
-        }
+        try { await checkDatabase(env.DATABASE_URL); database = "connected"; }
+        catch { database = "unavailable"; }
+      }
+      return json({ service: "mantu-api", database, provider_key_counts: providerStatus(env) });
+    }
+
+    if (url.pathname === "/chat" && request.method === "POST") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+
+      let body: { message?: unknown; conversation_id?: unknown; provider?: unknown; model?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (typeof body.message !== "string" || !body.message.trim() || body.message.length > 20000) {
+        return json({ error: "message_must_be_1_to_20000_characters" }, 400);
+      }
+      if (body.provider !== undefined && (typeof body.provider !== "string" || !PROVIDERS.has(body.provider as ProviderName))) {
+        return json({ error: "unsupported_provider" }, 400);
+      }
+      if (body.conversation_id !== undefined && (typeof body.conversation_id !== "string" || !UUID_RE.test(body.conversation_id))) {
+        return json({ error: "invalid_conversation_id" }, 400);
+      }
+      if (body.model !== undefined && (typeof body.model !== "string" || body.model.length > 120)) {
+        return json({ error: "invalid_model" }, 400);
       }
 
-      return json({
-        service: "mantu-api",
-        database,
-        provider_key_counts: providerStatus(env),
-      });
+      const started = Date.now();
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set
+            display_name = coalesce(excluded.display_name, public.app_users.display_name),
+            updated_at = now()
+          returning id
+        `;
+        const userId = users[0]?.id as string;
+        if (!userId) throw new Error("user_record_unavailable");
+
+        let conversationId: string;
+        if (typeof body.conversation_id === "string") {
+          const owned = await sql`
+            select id from public.conversations
+            where id = ${body.conversation_id}::uuid and user_id = ${userId}::uuid and archived_at is null
+            limit 1
+          `;
+          if (!owned.length) return json({ error: "conversation_not_found" }, 404);
+          conversationId = body.conversation_id;
+        } else {
+          const created = await sql`
+            insert into public.conversations (user_id, title)
+            values (${userId}::uuid, ${body.message.trim().slice(0, 80)})
+            returning id
+          `;
+          conversationId = created[0].id as string;
+        }
+
+        const history = await sql`
+          select role, content from public.messages
+          where conversation_id = ${conversationId}::uuid
+          order by created_at desc limit 24
+        `;
+        const messages: ChatMessage[] = history.reverse().map((row: any) => ({
+          role: row.role as ChatMessage["role"], content: String(row.content),
+        }));
+        await sql`
+          insert into public.messages (conversation_id, role, content, status)
+          values (${conversationId}::uuid, 'user', ${body.message.trim()}, 'completed')
+        `;
+        messages.push({ role: "user", content: body.message.trim() });
+
+        const result = await chat(env, {
+          messages,
+          ...(body.provider ? { provider: body.provider as ProviderName } : {}),
+          ...(body.model ? { model: body.model as string } : {}),
+        });
+        await sql`
+          insert into public.messages (conversation_id, role, content, model_provider, model_id, status)
+          values (${conversationId}::uuid, 'assistant', ${result.content}, ${result.provider}, ${result.model}, 'completed')
+        `;
+        await sql`
+          update public.conversations
+          set model_provider = ${result.provider}, model_id = ${result.model}, updated_at = now()
+          where id = ${conversationId}::uuid and user_id = ${userId}::uuid
+        `;
+        await sql`
+          insert into public.model_usage (user_id, provider, model_id, latency_ms, success)
+          values (${userId}::uuid, ${result.provider}, ${result.model}, ${Date.now() - started}, true)
+        `;
+        return json({
+          conversation_id: conversationId,
+          message: { role: "assistant", content: result.content },
+          provider: result.provider,
+          model: result.model,
+          fallback_count: result.fallback_count,
+        });
+      } catch (error) {
+        return json({ error: "chat_failed", detail: safeError(error) }, 502);
+      }
+    }
+
+    if (url.pathname === "/conversations" && request.method === "GET") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`select id from public.app_users where auth_subject = ${identity.subject} limit 1`;
+        if (!users.length) return json({ conversations: [] });
+        const conversations = await sql`
+          select id, title, model_provider, model_id, created_at, updated_at
+          from public.conversations
+          where user_id = ${users[0].id}::uuid and archived_at is null
+          order by updated_at desc limit 100
+        `;
+        return json({ conversations });
+      } catch (error) { return json({ error: "conversation_list_failed", detail: safeError(error) }, 502); }
     }
 
     if (url.pathname === "/" && request.method === "GET") {
       return json({ name: "Mantu", message: "Mantu API is running", health: "/health" });
     }
-
     return json({ error: "not_found" }, 404);
   },
 };
