@@ -10,9 +10,14 @@ jobs:
       - name: Require deployment credentials
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          LEARNING_DATABASE_URL: ${{ secrets.LEARNING_DATABASE_URL }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::error::Missing repository secret CLOUDFLARE_API_TOKEN. Add a scoped Cloudflare API token before deploying."
+            exit 1
+          fi
+          if [ -z "$LEARNING_DATABASE_URL" ]; then
+            echo "::error::Missing repository secret LEARNING_DATABASE_URL. Add the dedicated Neon learning-master-dev connection string as a repository secret."
             exit 1
           fi
       - name: Checkout
@@ -23,6 +28,14 @@ jobs:
           node-version: 22
       - name: Install monorepo dependencies
         run: npm install --no-audit --no-fund
+      - name: Configure Learning Master database secret
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          LEARNING_DATABASE_URL: ${{ secrets.LEARNING_DATABASE_URL }}
+        working-directory: apps/api
+        run: |
+          set -euo pipefail
+          printf '%s' "$LEARNING_DATABASE_URL" | npx wrangler secret put LEARNING_DATABASE_URL --name mantu
       - name: Deploy Worker
         uses: cloudflare/wrangler-action@v3
         with:
@@ -45,11 +58,15 @@ jobs:
             const queues = new Map((data.result || []).map(queue => [queue.queue_name, queue]));
             const tasks = queues.get("mantu-tasks");
             const dlq = queues.get("mantu-tasks-dlq");
+            const learning = queues.get("mantu-learning");
+            const learningDlq = queues.get("mantu-learning-dlq");
             if (!tasks || !dlq) throw new Error("Task or dead-letter queue is missing");
-            if (!(tasks.producers || []).some(p => p.type === "worker" && p.script === "mantu")) throw new Error("Mantu task queue producer is not bound");
-            if (!(tasks.consumers || []).some(c => c.type === "worker" && c.script_name === "mantu")) throw new Error("Mantu task queue consumer is not bound");
-            if (!(dlq.consumers || []).some(c => c.type === "worker" && c.script_name === "mantu")) throw new Error("Mantu dead-letter queue consumer is not bound");
-            console.log("Cloudflare Queue producer, task consumer, and dead-letter consumer are connected.");
+            if (!learning || !learningDlq) throw new Error("Learning Master queue or dead-letter queue is missing");
+            const hasProducer = queue => (queue.producers || []).some(p => p.type === "worker" && p.script === "mantu");
+            const hasConsumer = queue => (queue.consumers || []).some(c => c.type === "worker" && c.script_name === "mantu");
+            if (!hasProducer(tasks) || !hasConsumer(tasks) || !hasConsumer(dlq)) throw new Error("Mantu task queue producer/consumer is not bound");
+            if (!hasProducer(learning) || !hasConsumer(learning) || !hasConsumer(learningDlq)) throw new Error("Mantu Learning Master queue producer/consumer is not bound");
+            console.log("Platform and Learning Master queue producers, consumers, and dead-letter queues are connected.");
           '
       - name: Smoke test deployed Worker
         run: |
@@ -68,12 +85,15 @@ jobs:
             const fs = require("node:fs");
             const health = JSON.parse(fs.readFileSync("ready.json", "utf8"));
             if (health.status !== "ready") throw new Error("Worker readiness check failed");
-            if (health.database !== "connected") throw new Error("Neon database connection failed");
+            if (health.database !== "connected") throw new Error("Platform Neon database connection failed");
+            if (health.learning_database !== "connected") throw new Error("Learning Master Neon database connection failed");
             if (health.provider_key_counts?.total !== 11) throw new Error("Expected 11 configured provider keys");
             if (health.provider_key_counts?.gemini !== 4 || health.provider_key_counts?.xai !== 5 || health.provider_key_counts?.openrouter !== 2) throw new Error("Provider key distribution must be Gemini 4, Grok 5, OpenRouter 2");
             if (health.provider_key_counts?.active_total !== 6) throw new Error("Expected six free-first active keys while xAI billing guard is off");
             if (health.provider_key_counts?.xai_enabled !== false) throw new Error("xAI billing guard must remain off by default");
             if (health.bindings?.task_queue !== "configured") throw new Error("Task Queue binding is missing");
+            if (health.bindings?.learning_queue !== "configured") throw new Error("Learning Master Queue binding is missing");
+            if (health.bindings?.learning_database !== "configured") throw new Error("Learning Master database secret is missing");
             if (health.bindings?.provider_health_kv !== "configured") throw new Error("Provider health KV binding is missing");
 if (health.bindings?.file_storage_function !== "configured") throw new Error("Neon file storage function binding is missing");
             console.log("Worker ready; Neon database and Object Storage verified; 11 keys detected; six free-first keys active; queue and KV bound.");
