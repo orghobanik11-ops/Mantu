@@ -5,7 +5,7 @@ describe("Learning Master source ingestion safety", () => {
   it("requires HTTPS and an exact configured hostname", () => {
     expect(() => validateLearningSourceUrl("http://docs.example.org/a", ["docs.example.org"])).toThrow("source_host_not_allowed");
     expect(() => validateLearningSourceUrl("https://sub.docs.example.org/a", ["docs.example.org"])).toThrow("source_host_not_allowed");
-    expect(() => validateLearningSourceUrl("https://docs.example.org/a#section", ["docs.example.org"]).hash).toBe("");
+    expect(validateLearningSourceUrl("https://docs.example.org/a#section", ["docs.example.org"]).hash).toBe("");
   });
 
   it.each([
