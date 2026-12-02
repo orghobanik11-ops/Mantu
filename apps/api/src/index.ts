@@ -1,10 +1,10 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatMessage } from "@mantu/ai-router";
+import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatMessage, type RouterEnv } from "@mantu/ai-router";
 import { checkDatabase, createDatabase } from "@mantu/db";
 import { assessTask, masterBrainSystemPrompt } from "@mantu/orchestrator";
 
 type Env = {
-  [key: string]: string | undefined;
+  [key: string]: unknown;
   DATABASE_URL?: string;
   MANTU_DIAGNOSTIC_TOKEN?: string;
   TASK_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
@@ -15,6 +15,15 @@ type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
 
 const AUTH_JWKS = new URL("https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/.well-known/jwks.json");
 const JWKS = createRemoteJWKSet(AUTH_JWKS);
+
+function providerEnv(env: Env): RouterEnv {
+  const values: RouterEnv = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value === "string") values[key] = value;
+  }
+  return values;
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROVIDERS = new Set<ProviderName>(["gemini", "xai", "openrouter"]);
 
@@ -57,7 +66,7 @@ export default {
         service: "mantu-api",
         status: "ok",
         database: env.DATABASE_URL ? "configured" : "not_configured",
-        provider_key_counts: providerStatus(env),
+        provider_key_counts: providerStatus(providerEnv(env)),
       });
     }
 
@@ -71,7 +80,7 @@ export default {
         try { await checkDatabase(env.DATABASE_URL); database = "connected"; }
         catch { database = "unavailable"; }
       }
-      const providers = url.searchParams.get("verify_providers") === "1" ? await verifyProviderKeys(env) : undefined;
+      const providers = url.searchParams.get("verify_providers") === "1" ? await verifyProviderKeys(providerEnv(env)) : undefined;
       return json({ service: "mantu-api", database, provider_key_counts: providerStatus(env), ...(providers ? { provider_checks: providers } : {}) });
     }
 
@@ -354,7 +363,7 @@ export default {
           : "";
         messages.unshift({ role: "system", content: masterBrainSystemPrompt(taskProfile) + memoryContext });
 
-        const result = await chat(env, {
+        const result = await chat(providerEnv(env), {
           messages,
           ...(body.provider ? { provider: body.provider as ProviderName } : {}),
           ...(body.model ? { model: body.model as string } : {}),
