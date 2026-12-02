@@ -3,6 +3,7 @@ import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatM
 import { checkDatabase, createDatabase } from "@mantu/db";
 import { assessTask, masterBrainSystemPrompt, specialistAgentTypes } from "@mantu/orchestrator";
 import { handleLearningRequest } from "./learning.js";
+import { processLearningQueue } from "./learning-worker.js";
 
 type Env = {
   [key: string]: unknown;
@@ -10,9 +11,12 @@ type Env = {
   NEON_FILES_FUNCTION_URL?: string;
   MANTU_DIAGNOSTIC_TOKEN?: string;
   TASK_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
+  LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
+  LEARNING_AUTORUN_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
 };
 type TaskQueueMessage = { workflow_run_id: string; task_id: string; reviewer_task_id?: string };
+type LearningQueueMessage = { job_id: string; owner_user_id: string };
 type QueueMessage<T> = { body: T; ack(): void; retry(options?: { delaySeconds?: number }): void };
 type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
 
@@ -663,7 +667,11 @@ export default {
     }
     return json({ error: "not_found" }, 404);
   },
-  async queue(batch: QueueBatch<TaskQueueMessage>, env: Env): Promise<void> {
+  async queue(batch: QueueBatch<TaskQueueMessage | LearningQueueMessage>, env: Env): Promise<void> {
+    if (batch.queue === "mantu-learning" || batch.queue === "mantu-learning-dlq") {
+      await processLearningQueue(batch as QueueBatch<LearningQueueMessage>, env);
+      return;
+    }
     if (!env.DATABASE_URL) {
       for (const message of batch.messages) message.retry({ delaySeconds: 60 });
       return;
@@ -1002,5 +1010,51 @@ export default {
     }
   },
 
-};
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    if (env.LEARNING_AUTORUN_ENABLED !== "true" || !env.DATABASE_URL || !env.LEARNING_QUEUE) return;
+    const { sql } = createDatabase(env.DATABASE_URL);
+    const dayKey = new Date().toISOString().slice(0, 10);
+    const topics = await sql`
+      select t.id as topic_id, c.owner_user_id, t.title
+      from learning.curriculum_topics t
+      inner join learning.curricula c on c.id = t.curriculum_id
+      where c.status = 'active' and t.status <> 'mastered'
+        and not exists (
+          select 1 from learning.jobs j
+          where j.owner_user_id = c.owner_user_id and j.topic_id = t.id
+            and j.idempotency_key = 'auto:' || t.id::text || ':' || ${dayKey}
+        )
+      order by c.updated_at asc, t.sequence asc
+      limit 25
+    `;
+    for (const topic of topics) {
+      const ownerId = String(topic.owner_user_id);
+      const topicId = String(topic.topic_id);
+      const idempotencyKey = "auto:" + topicId + ":" + dayKey;
+      const inserted = await sql`
+        insert into learning.jobs (owner_user_id, topic_id, job_type, status, idempotency_key, input)
+        values (${ownerId}::uuid, ${topicId}::uuid, 'discover', 'queued',
+          ${idempotencyKey}, ${JSON.stringify({ scheduled: true, topic_title: topic.title })}::jsonb)
+        on conflict (owner_user_id, idempotency_key) do nothing
+        returning id
+      `;
+      if (!inserted.length) continue;
+      const jobId = String(inserted[0].id);
+      try {
+        await env.LEARNING_QUEUE.send({ job_id: jobId, owner_user_id: ownerId }, { contentType: "json" });
+        await sql`
+          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+          values (${ownerId}::uuid, 'scheduler', 'learning_job.scheduled', 'learning_job', ${jobId},
+            ${JSON.stringify({ topic_id: topicId, schedule_day: dayKey })}::jsonb)
+        `;
+      } catch {
+        await sql`
+          update learning.jobs set status = 'failed', last_error = 'Scheduled Queue dispatch failed',
+            completed_at = now(), updated_at = now()
+          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+        `;
+      }
+    }
+  },
 
+};
