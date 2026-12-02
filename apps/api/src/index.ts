@@ -551,10 +551,10 @@ export default {
           : "";
         const searchTerms = body.message.trim().split(/\s+/).filter((term: string) => term.length >= 4).slice(0, 10).join(" ");
         let verifiedLearning: Array<{ claim: string; explanation: string; confidence: number }> = [];
-        const learningDatabaseUrl = env.LEARNING_DATABASE_URL ?? env.DATABASE_URL;
+        const learningDatabaseUrl = env.LEARNING_DATABASE_URL;
         if (searchTerms && learningDatabaseUrl) {
           try {
-            const learningSql = env.LEARNING_DATABASE_URL ? createDatabase(env.LEARNING_DATABASE_URL).sql : sql;
+            const learningSql = createDatabase(env.LEARNING_DATABASE_URL!).sql;
             const learningUsers = await learningSql`
               insert into public.app_users (auth_subject, display_name)
               values (${identity.subject}, ${identity.name ?? identity.email})
@@ -1046,7 +1046,7 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    const learningDatabaseUrl = env.LEARNING_DATABASE_URL ?? env.DATABASE_URL;
+    const learningDatabaseUrl = env.LEARNING_DATABASE_URL;
     if (env.LEARNING_AUTORUN_ENABLED !== "true" || !learningDatabaseUrl || !env.LEARNING_QUEUE) return;
     const { sql } = createDatabase(learningDatabaseUrl);
     const dayKey = new Date().toISOString().slice(0, 10);
