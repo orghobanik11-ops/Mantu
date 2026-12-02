@@ -13,7 +13,8 @@
     "@mantu/ai-router": "*",
     "@mantu/db": "*",
     "@mantu/orchestrator": "*",
-    "jose": "^6.1.0"
+    "jose": "^6.1.0",
+    "@mantu/learning-core": "*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "*",
