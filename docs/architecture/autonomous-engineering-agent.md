@@ -110,3 +110,19 @@ Expose run status, current task, completed/failed counts, next retry time, last 
 - A task cannot complete without required test and reviewer evidence.
 - No merge, production deployment, production migration, or secret access can occur without explicit approval.
 - A run can resume after worker restarts and continue from its last durable checkpoint.
+
+
+## Implementation status — 2026-12-03
+
+Implemented in the current feature branch:
+- Pure lifecycle primitives and tests for allowed task transitions, transient-only retries, bounded retry delay, idempotency keys, lease ownership, and task/time/cost dispatch budgets.
+- Additive migration `002_autonomous_engineering.sql` for owner-scoped runs, dependency-aware tasks, and transactional outbox. Applied and catalog/privilege-verified on Neon branch `learning-master-dev` only.
+- Authenticated owner-scoped APIs to create/list/get runs and pause/resume/cancel them. Plan validation rejects unknown dependencies and cycles; run creation writes tasks and initial ready-task outbox records in one SQL statement.
+- Next.js Engineering Agent page for saving plans and managing run lifecycle.
+
+Not implemented yet:
+- Outbox dispatcher and dedicated queue consumer.
+- Lease-aware engineering worker, GitHub App credentials, repository patch executor, isolated build/test runner, and independent patch reviewer.
+- Live run notifications and automatic reconciliation.
+
+Until those components are deployed and verified, the dashboard is a durable planning/control surface only. A saved run is not an executing engineering agent.
