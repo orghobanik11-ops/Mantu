@@ -3,7 +3,7 @@ type RouteContext = { params: Promise<{ path: string[] }> };
 async function forward(request: Request, context: RouteContext) {
   const { path } = await context.params;
   const route = path.join("/");
-  const allowedRoute = ["overview", "curricula", "jobs", "knowledge", "teachers", "evidence", "conversations", "chat", "assessments", "practical-assessments"].includes(route)
+  const allowedRoute = ["overview", "curricula", "jobs", "knowledge", "teachers", "evidence", "conversations", "chat", "assessments", "practical-assessments", "engineering-runs"].includes(route)
     || /^knowledge\/[0-9a-f-]{36}\/review$/i.test(route)
     || /^assessments\/[0-9a-f-]{36}\/submit$/i.test(route)
     || /^practical-assessments\/[0-9a-f-]{36}\/(submit|review|approve|execute)$/i.test(route)
