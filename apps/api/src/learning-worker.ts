@@ -218,7 +218,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
             (owner_user_id, topic_id, assessment_type, max_score, questions, evaluation)
           select ${ownerId}::uuid, ${job.topic_id}::uuid, 'quiz', 100,
             ${JSON.stringify(assessmentDraft?.questions ?? [])}::jsonb,
-            ${JSON.stringify({ generated_by: "learning_worker", grading: "server_deterministic_mcq", requires_attempt: true })}::jsonb
+            ${JSON.stringify({ generated_by: "learning_worker", grading: "server_deterministic_mcq", requires_attempt: true, title: assessmentDraft?.title ?? null, instructions: assessmentDraft?.instructions ?? null })}::jsonb
           from finalized
           where ${jobType === "assess"}
           returning id
