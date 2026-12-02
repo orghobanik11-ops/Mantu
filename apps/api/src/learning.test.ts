@@ -246,9 +246,9 @@ describe("Learning Master practical assessment API", () => {
       const query = strings.join("?");
       calls.push({ query, values });
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
-      if (query.includes("select id, questions, answers, evaluation")) return [{
+      if (query.includes("returning id, questions, answers, evaluation")) return [{
         id: assessmentId, questions: practicalChallenge.tasks, answers: practicalArtifacts,
-        evaluation: { title: practicalChallenge.title, instructions: practicalChallenge.instructions, rubric: practicalChallenge.rubric, practical_status: "submitted", skill_id: "00000000-0000-4000-8000-000000000011" },
+        evaluation: { title: practicalChallenge.title, instructions: practicalChallenge.instructions, rubric: practicalChallenge.rubric, practical_status: "reviewing", skill_id: "00000000-0000-4000-8000-000000000011" },
       }];
       if (query.includes("with saved as")) return [{ id: assessmentId }];
       return [];
@@ -266,15 +266,33 @@ describe("Learning Master practical assessment API", () => {
     expect(vi.mocked(chat)).toHaveBeenCalledTimes(2);
   });
 
+  it("prevents concurrent duplicate review requests from calling teachers twice", async () => {
+    const assessmentId = "00000000-0000-4000-8000-000000000018";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("update learning.assessments") && query.includes("returning id, questions, answers, evaluation")) return [];
+      if (query.includes("select id from learning.assessments")) return [{ id: assessmentId }];
+      return [];
+    });
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/practical-assessments/" + assessmentId + "/review", {
+      method: "POST",
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(409);
+    expect((await response!.json() as any).error).toBe("practical_review_already_running_or_not_submitted");
+    expect(vi.mocked(chat)).not.toHaveBeenCalled();
+  });
+
   it("makes a grounded two-provider review eligible only for a separate human approval", async () => {
     const assessmentId = "00000000-0000-4000-8000-000000000016";
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = strings.join("?");
       calls.push({ query, values });
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
-      if (query.includes("select id, questions, answers, evaluation")) return [{
+      if (query.includes("returning id, questions, answers, evaluation")) return [{
         id: assessmentId, questions: practicalChallenge.tasks, answers: practicalArtifacts,
-        evaluation: { title: practicalChallenge.title, instructions: practicalChallenge.instructions, rubric: practicalChallenge.rubric, practical_status: "submitted", skill_id: "00000000-0000-4000-8000-000000000011" },
+        evaluation: { title: practicalChallenge.title, instructions: practicalChallenge.instructions, rubric: practicalChallenge.rubric, practical_status: "reviewing", skill_id: "00000000-0000-4000-8000-000000000011" },
       }];
       if (query.includes("with saved as")) return [{ id: assessmentId }];
       return [];
