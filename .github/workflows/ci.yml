@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
       - name: Typecheck Worker API
         run: npm run typecheck --workspace @mantu/api
       - name: Build web application
