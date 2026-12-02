@@ -88,7 +88,21 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
         failures.push({ provider: route.provider, status: response.status, reason: `provider_http_${response.status}` });
         continue;
       }
-      return { provider: route.provider, model: route.model, response: await response.json(), fallback_count: failures.length };
+      const payload = await response.json() as Record<string, any>;
+      const content = route.provider === "gemini"
+        ? (payload.candidates?.[0]?.content?.parts ?? []).map((part: { text?: string }) => part.text ?? "").join("")
+        : payload.choices?.[0]?.message?.content ?? "";
+      if (!content) {
+        failures.push({ provider: route.provider, reason: "empty_model_response" });
+        continue;
+      }
+      return {
+        provider: route.provider,
+        model: route.model,
+        content: typeof content === "string" ? content : JSON.stringify(content),
+        usage: payload.usage ?? null,
+        fallback_count: failures.length,
+      };
     } catch {
       failures.push({ provider: route.provider, reason: "network_or_response_error" });
     }
