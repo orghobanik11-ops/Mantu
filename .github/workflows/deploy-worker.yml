@@ -37,3 +37,24 @@ jobs:
           accountId: 8bce093018af0f96b547eccf476d7214
           workingDirectory: apps/api
           command: deploy
+      - name: Smoke test deployed Worker
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            if curl --fail --silent --show-error https://mantu.orghobanik11.workers.dev/health -o health.json; then
+              break
+            fi
+            if [ "$attempt" -eq 6 ]; then
+              echo "::error::Worker health endpoint did not become available."
+              exit 1
+            fi
+            sleep 5
+          done
+          node -e '
+            const fs = require("node:fs");
+            const health = JSON.parse(fs.readFileSync("health.json", "utf8"));
+            if (health.status !== "ok") throw new Error("Worker is not healthy");
+            if (health.database !== "configured") throw new Error("DATABASE_URL is not configured");
+            if (health.provider_key_counts?.total !== 11) throw new Error("Expected 11 configured provider keys");
+            console.log("Worker health OK; database configured; 11 provider keys detected.");
+          '
