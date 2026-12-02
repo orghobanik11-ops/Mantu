@@ -150,3 +150,128 @@ export function gradeAssessment(questions: AssessmentQuestion[], answers: Assess
   const score = Math.round((correctCount / questions.length) * 10000) / 100;
   return { score, maxScore: 100, passed: score >= threshold, correctCount, totalQuestions: questions.length, review };
 }
+
+
+/**
+ * Practical assessments collect real learner artifacts. These helpers validate
+ * structure and reviewer independence only; they never certify skill mastery.
+ */
+export type PracticalTask = {
+  id: string;
+  prompt: string;
+  expectedArtifact: string;
+  acceptanceCriteria: string[];
+};
+export type PracticalRubricDimension = { id: string; description: string; weight: number };
+export type PracticalChallenge = {
+  title: string;
+  instructions: string;
+  tasks: PracticalTask[];
+  rubric: PracticalRubricDimension[];
+};
+export type PracticalArtifact = { taskId: string; artifact: string; artifactType: "text" | "code" | "url" };
+export type PracticalReview = {
+  reviewerId: string;
+  provider: string;
+  modelId: string;
+  score: number;
+  evidence: string[];
+  majorConcerns: string[];
+  limitations: string[];
+};
+export type PracticalReviewSummary = {
+  reviewCount: number;
+  independentProviderCount: number;
+  averageScore: number | null;
+  eligibleForHumanApproval: boolean;
+  reasons: string[];
+};
+
+/** Strictly parses a practical task and weighted rubric without accepting model claims as results. */
+export function parsePracticalChallengeDraft(raw: string): PracticalChallenge {
+  if (raw.length > 30_000) throw new Error("practical_challenge_too_large");
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { throw new Error("practical_challenge_must_be_json"); }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("practical_challenge_invalid");
+  const draft = parsed as Record<string, unknown>;
+  if (typeof draft.title !== "string" || !draft.title.trim() || draft.title.length > 180) throw new Error("practical_title_invalid");
+  if (typeof draft.instructions !== "string" || !draft.instructions.trim() || draft.instructions.length > 1500) throw new Error("practical_instructions_invalid");
+  if (!Array.isArray(draft.tasks) || draft.tasks.length < 1 || draft.tasks.length > 5) throw new Error("practical_task_count_invalid");
+  const taskIds = new Set<string>();
+  const tasks = draft.tasks.map((value): PracticalTask => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("practical_task_invalid");
+    const task = value as Record<string, unknown>;
+    if (typeof task.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(task.id) || taskIds.has(task.id)) throw new Error("practical_task_id_invalid");
+    taskIds.add(task.id);
+    if (typeof task.prompt !== "string" || !task.prompt.trim() || task.prompt.length > 2000) throw new Error("practical_task_prompt_invalid");
+    if (typeof task.expectedArtifact !== "string" || !task.expectedArtifact.trim() || task.expectedArtifact.length > 300) throw new Error("practical_expected_artifact_invalid");
+    if (!Array.isArray(task.acceptanceCriteria) || task.acceptanceCriteria.length < 2 || task.acceptanceCriteria.length > 8 ||
+        task.acceptanceCriteria.some(item => typeof item !== "string" || !item.trim() || item.length > 300)) throw new Error("practical_acceptance_criteria_invalid");
+    return { id: task.id, prompt: task.prompt.trim(), expectedArtifact: task.expectedArtifact.trim(), acceptanceCriteria: (task.acceptanceCriteria as string[]).map(item => item.trim()) };
+  });
+  if (!Array.isArray(draft.rubric) || draft.rubric.length < 2 || draft.rubric.length > 6) throw new Error("practical_rubric_invalid");
+  const rubricIds = new Set<string>();
+  const rubric = draft.rubric.map((value): PracticalRubricDimension => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("practical_rubric_dimension_invalid");
+    const dimension = value as Record<string, unknown>;
+    if (typeof dimension.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(dimension.id) || rubricIds.has(dimension.id)) throw new Error("practical_rubric_id_invalid");
+    rubricIds.add(dimension.id);
+    if (typeof dimension.description !== "string" || !dimension.description.trim() || dimension.description.length > 500) throw new Error("practical_rubric_description_invalid");
+    if (!Number.isInteger(dimension.weight) || Number(dimension.weight) < 1 || Number(dimension.weight) > 100) throw new Error("practical_rubric_weight_invalid");
+    return { id: dimension.id, description: dimension.description.trim(), weight: Number(dimension.weight) };
+  });
+  if (rubric.reduce((sum, item) => sum + item.weight, 0) !== 100) throw new Error("practical_rubric_weights_must_total_100");
+  return { title: draft.title.trim(), instructions: draft.instructions.trim(), tasks, rubric };
+}
+
+/** Validates that a learner supplied an artifact for every task; it does not grade quality. */
+export function validatePracticalSubmission(challenge: PracticalChallenge, artifacts: PracticalArtifact[]): { accepted: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  if (!Array.isArray(artifacts) || artifacts.length !== challenge.tasks.length) return { accepted: false, reasons: ["practical_artifacts_incomplete"] };
+  const expected = new Set(challenge.tasks.map(task => task.id));
+  const seen = new Set<string>();
+  for (const item of artifacts) {
+    if (!item || !expected.has(item.taskId) || seen.has(item.taskId)) { reasons.push("practical_artifact_task_invalid"); continue; }
+    seen.add(item.taskId);
+    if (!["text", "code", "url"].includes(item.artifactType)) reasons.push("practical_artifact_type_invalid");
+    if (typeof item.artifact !== "string" || item.artifact.trim().length < 40 || item.artifact.length > 20_000) reasons.push("practical_artifact_size_invalid");
+    if (item.artifactType === "url") {
+      try {
+        const url = new URL(item.artifact);
+        if (url.protocol !== "https:" || url.username || url.password) reasons.push("practical_artifact_url_invalid");
+      } catch { reasons.push("practical_artifact_url_invalid"); }
+    }
+  }
+  if (seen.size !== expected.size) reasons.push("practical_artifacts_incomplete");
+  return { accepted: reasons.length === 0, reasons: [...new Set(reasons)] };
+}
+
+/**
+ * Two different providers must independently review the submitted work.
+ * Even a positive result only permits a separate human approval step.
+ */
+export function summarizePracticalReviews(reviews: PracticalReview[], threshold = 85): PracticalReviewSummary {
+  const reasons: string[] = [];
+  if (!Number.isFinite(threshold) || threshold < 1 || threshold > 100) throw new Error("practical_review_threshold_invalid");
+  const valid = reviews.filter(review =>
+    review.reviewerId.trim() && review.provider.trim() && review.modelId.trim() &&
+    Number.isFinite(review.score) && review.score >= 0 && review.score <= 100 &&
+    review.evidence.length > 0
+  );
+  const reviewers = new Set(valid.map(review => review.reviewerId));
+  const providers = new Set(valid.map(review => review.provider));
+  const models = new Set(valid.map(review => `${review.provider}:${review.modelId}`));
+  if (valid.length < 2 || reviewers.size < 2) reasons.push("needs_two_independent_reviews");
+  if (providers.size < 2 || models.size < 2) reasons.push("needs_two_independent_providers");
+  if (valid.some(review => review.majorConcerns.length > 0)) reasons.push("reviewers_report_major_concerns");
+  if (valid.some(review => review.limitations.length > 0)) reasons.push("review_has_unresolved_limitations");
+  const averageScore = valid.length ? Math.round((valid.reduce((sum, review) => sum + review.score, 0) / valid.length) * 100) / 100 : null;
+  if (averageScore !== null && averageScore < threshold) reasons.push("practical_review_below_threshold");
+  return {
+    reviewCount: valid.length,
+    independentProviderCount: providers.size,
+    averageScore,
+    eligibleForHumanApproval: reasons.length === 0,
+    reasons,
+  };
+}
