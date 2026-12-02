@@ -8,6 +8,7 @@ type Env = {
   DATABASE_URL?: string;
   MANTU_DIAGNOSTIC_TOKEN?: string;
   TASK_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
+  KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
 };
 type TaskQueueMessage = { workflow_run_id: string; task_id: string; reviewer_task_id?: string };
 type QueueMessage<T> = { body: T; ack(): void; retry(options?: { delaySeconds?: number }): void };
@@ -21,6 +22,7 @@ function providerEnv(env: Env): RouterEnv {
   for (const [key, value] of Object.entries(env)) {
     if (typeof value === "string") values[key] = value;
   }
+  values.KEY_HEALTH = env.KEY_HEALTH;
   return values;
 }
 
