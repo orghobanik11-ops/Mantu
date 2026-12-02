@@ -75,8 +75,13 @@ export default {
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
       try {
         const { sql } = createDatabase(env.DATABASE_URL);
-        const users = await sql`select id from public.app_users where auth_subject = ${identity.subject} limit 1`;
-        if (!users.length) return request.method === "GET" ? json({ memories: [] }) : json({ error: "user_record_not_found" }, 404);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set updated_at = now()
+          returning id
+        `;
+        if (!users.length) throw new Error("user_record_unavailable");
         const userId = users[0].id as string;
         if (request.method === "GET") {
           const memories = await sql`
