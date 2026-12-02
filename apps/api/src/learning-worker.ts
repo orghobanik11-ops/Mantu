@@ -1,0 +1,213 @@
+import { chat, type RouterEnv } from "@mantu/ai-router";
+import { createDatabase } from "@mantu/db";
+import { calculateLearningRetryDelay } from "@mantu/learning-core";
+
+type LearningMessage = { job_id: string; owner_user_id: string };
+type QueueMessage<T> = { body: T; ack(): void; retry(options?: { delaySeconds?: number }): void };
+type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
+type WorkerEnv = {
+  [key: string]: unknown;
+  DATABASE_URL?: string;
+  KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function providerEnv(env: WorkerEnv): RouterEnv {
+  const values: RouterEnv = {};
+  for (const [key, value] of Object.entries(env)) if (typeof value === "string") values[key] = value;
+  values.KEY_HEALTH = env.KEY_HEALTH;
+  return values;
+}
+
+function parseJson(value: unknown): Record<string, unknown> {
+  if (typeof value === "string") {
+    try { return JSON.parse(value) as Record<string, unknown>; } catch { return {}; }
+  }
+  return value && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+function sessionKind(jobType: string): "lesson" | "question" | "debate" | "review" | "exam" {
+  if (jobType === "practice") return "question";
+  if (jobType === "assess") return "exam";
+  if (jobType === "review") return "review";
+  if (jobType === "verify" || jobType === "compare") return "debate";
+  return "lesson";
+}
+
+function learningPrompt(jobType: string, topic: string, description: string, input: Record<string, unknown>): string {
+  const instructions: Record<string, string> = {
+    discover: "Create a structured map of subtopics, prerequisite concepts, key questions, and a source-discovery plan. Do not claim that you visited sources.",
+    ingest: "Organize only the supplied material into concepts, definitions, examples, and open questions. If no source material was supplied, say so and request source material in the output.",
+    compare: "Compare the supplied claims or approaches, separate agreement from disagreement, and identify what evidence would resolve each disagreement.",
+    verify: "Audit the supplied claim and evidence. Identify missing provenance, independence, dates, and practical tests. Never label a claim verified based only on your own response.",
+    practice: "Create a graduated practice lesson with worked examples, exercises, hints, and answer explanations.",
+    assess: "Create an assessment with questions, answer key, scoring rubric, and clear mastery criteria. Do not invent a learner score.",
+    review: "Review the supplied learning artifact for accuracy risks, gaps, unclear concepts, and next steps. Distinguish confirmed issues from uncertainty.",
+  };
+  return [
+    `Topic: ${topic}`,
+    description ? `Curriculum objective: ${description}` : "",
+    `Task: ${instructions[jobType] ?? instructions.discover}`,
+    `Additional learner input: ${JSON.stringify(input)}`,
+    "Return a clear, structured learning artifact. You are an AI teacher model, not an independent web browser or execution environment. Never fabricate citations, source visits, test results, or verification. Mark all unsourced factual claims as requiring external evidence.",
+  ].filter(Boolean).join("\n\n");
+}
+
+/** Executes learning jobs independently of Platform task queues. AI-generated output stays unverified. */
+export async function processLearningQueue(batch: QueueBatch<LearningMessage>, env: WorkerEnv): Promise<void> {
+  if (!env.DATABASE_URL) {
+    for (const message of batch.messages) message.retry({ delaySeconds: 60 });
+    return;
+  }
+  const { sql } = createDatabase(env.DATABASE_URL);
+  for (const message of batch.messages) {
+    const { job_id: jobId, owner_user_id: ownerId } = message.body;
+    if (!UUID_RE.test(jobId) || !UUID_RE.test(ownerId)) {
+      message.ack();
+      continue;
+    }
+    try {
+      if (batch.queue === "mantu-learning-dlq") {
+        await sql`
+          update learning.jobs
+          set status = 'failed', last_error = coalesce(last_error, 'Moved to learning dead-letter queue'),
+              lease_expires_at = null, completed_at = now(), updated_at = now()
+          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+            and status not in ('published','rejected','failed')
+        `;
+        await sql`
+          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+          values (${ownerId}::uuid, 'worker', 'learning_job.dead_lettered', 'learning_job', ${jobId}, '{}'::jsonb)
+        `;
+        message.ack();
+        continue;
+      }
+
+      const workerId = crypto.randomUUID();
+      const claimed = await sql`
+        update learning.jobs
+        set status = 'claimed', worker_id = ${workerId}, attempts = attempts + 1,
+            lease_expires_at = now() + interval '5 minutes', updated_at = now()
+        where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+          and attempts < max_attempts
+          and next_run_at <= now()
+          and (
+            status = 'queued'
+            or (status in ('claimed','collecting','verifying','assessing') and lease_expires_at < now())
+          )
+        returning id, topic_id, job_type, attempts, max_attempts, input
+      `;
+      if (!claimed.length) {
+        const current = await sql`
+          select status, next_run_at, lease_expires_at from learning.jobs
+          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid limit 1
+        `;
+        const row = current[0];
+        if (!row || ["published","rejected","failed","paused"].includes(String(row.status))) {
+          message.ack();
+        } else if (row.lease_expires_at && new Date(String(row.lease_expires_at)).getTime() > Date.now()) {
+          message.ack();
+        } else {
+          const delay = Math.max(5, Math.min(300, Math.ceil((new Date(String(row.next_run_at)).getTime() - Date.now()) / 1000)));
+          message.retry({ delaySeconds: delay });
+        }
+        continue;
+      }
+
+      const job = claimed[0];
+      const topicRows = await sql`
+        select t.title, t.description, t.level, c.title as curriculum_title
+        from learning.curriculum_topics t
+        inner join learning.curricula c on c.id = t.curriculum_id
+        where t.id = ${job.topic_id}::uuid and c.owner_user_id = ${ownerId}::uuid
+        limit 1
+      `;
+      if (!topicRows.length) throw new Error("learning_topic_not_found");
+      const topic = topicRows[0];
+      const input = parseJson(job.input);
+      const jobType = String(job.job_type);
+      const status = ["discover","ingest","compare","verify"].includes(jobType) ? "collecting" : "assessing";
+      await sql`
+        update learning.jobs set status = ${status}, checkpoint = jsonb_build_object('phase', ${status}, 'worker_id', ${workerId}),
+          lease_expires_at = now() + interval '5 minutes', updated_at = now()
+        where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid and worker_id = ${workerId}
+      `;
+
+      const result = await chat(providerEnv(env), {
+        messages: [
+          {
+            role: "system",
+            content: "You are a teacher model inside Mantu Learning Master. Your response is a draft learning artifact, not verified knowledge. Do not reveal private reasoning. Never claim internet browsing, code execution, source validation, or practical testing unless evidence is explicitly provided in the input.",
+          },
+          {
+            role: "user",
+            content: learningPrompt(jobType, String(topic.title), String(topic.description ?? ""), input),
+          },
+        ],
+      });
+
+      const output = {
+        content: result.content,
+        provider: result.provider,
+        model: result.model,
+        verification_status: "unverified",
+        external_evidence_required: true,
+        input_tokens: result.usage.input_tokens,
+        output_tokens: result.usage.output_tokens,
+        fallback_count: result.fallback_count,
+      };
+      const summary = result.content.slice(0, 2000);
+      await sql.transaction([
+        sql`
+          insert into learning.teacher_sessions
+            (owner_user_id, topic_id, provider, model_id, session_kind, result_summary)
+          values (${ownerId}::uuid, ${job.topic_id}::uuid, ${result.provider}, ${result.model},
+            ${sessionKind(jobType)}, ${summary})
+        `,
+        sql`
+          update learning.jobs
+          set status = 'published', output = ${JSON.stringify(output)}::jsonb,
+              checkpoint = jsonb_build_object('phase', 'completed', 'worker_id', ${workerId}),
+              lease_expires_at = null, completed_at = now(), updated_at = now(), last_error = null
+          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid and worker_id = ${workerId}
+        `,
+        sql`
+          update learning.curriculum_topics set status = 'learning', updated_at = now()
+          where id = ${job.topic_id}::uuid and status = 'not_started'
+        `,
+        sql`
+          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+          values (${ownerId}::uuid, 'learning_worker', 'learning_job.completed', 'learning_job', ${jobId},
+            ${JSON.stringify({ job_type: jobType, provider: result.provider, model: result.model, verification_status: "unverified" })}::jsonb)
+        `,
+      ]);
+      message.ack();
+    } catch (error) {
+      const current = await sql`
+        select attempts, max_attempts from learning.jobs
+        where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid limit 1
+      `;
+      const attempt = Number(current[0]?.attempts ?? 1);
+      const maxAttempts = Number(current[0]?.max_attempts ?? 5);
+      const delaySeconds = calculateLearningRetryDelay(attempt, { maxAttempts, baseDelaySeconds: 30, maxDelaySeconds: 1800 });
+      const safeMessage = error instanceof Error ? error.message.slice(0, 180) : "learning_job_failed";
+      if (delaySeconds === 0) {
+        await sql`
+          update learning.jobs set status = 'failed', last_error = ${safeMessage},
+            lease_expires_at = null, completed_at = now(), updated_at = now()
+          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+        `;
+        message.ack();
+      } else {
+        await sql`
+          update learning.jobs set status = 'queued', last_error = ${safeMessage},
+            next_run_at = now() + (${delaySeconds}::text || ' seconds')::interval,
+            lease_expires_at = null, updated_at = now()
+          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+        `;
+        message.retry({ delaySeconds });
+      }
+    }
+  }
+}
