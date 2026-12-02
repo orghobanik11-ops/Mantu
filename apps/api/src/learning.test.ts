@@ -43,6 +43,7 @@ describe("Learning Master assessment API", () => {
     expect(query!.query).toContain("case when a.score is not null then a.evaluation->'review' else null end");
     expect(query!.query).toContain("'options', question->'options'");
     expect(query!.query).not.toContain("correctOptionIndex");
+    expect(query!.query).toContain("assessment_type = 'quiz'");
   });
 
   it("grades submitted answers on the server and never accepts a client score", async () => {
@@ -82,6 +83,25 @@ describe("Learning Master assessment API", () => {
     const body = await response!.json() as any;
     expect(response!.status).toBe(400);
     expect(body.error).toBe("assessment_answers_incomplete");
+    expect(calls.some(call => call.query.includes("update learning.assessments"))).toBe(false);
+  });
+
+  it("does not allow practical assessments to be graded by the MCQ endpoint", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select a.id, a.topic_id, a.assessment_type")) return [{
+        id: assessmentId, topic_id: null, assessment_type: "practical", questions: [], score: null, mastery_threshold: "0.850",
+      }];
+      return [];
+    });
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/assessments/" + assessmentId + "/submit",
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: [] }) },
+    ), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(409);
+    expect((await response!.json() as any).error).toBe("assessment_type_not_supported");
     expect(calls.some(call => call.query.includes("update learning.assessments"))).toBe(false);
   });
 
