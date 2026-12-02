@@ -10,3 +10,8 @@ Concurrency is a policy input, not an unbounded agent count. Enforce account/pro
 ## Seeded specialist registry
 
 The Neon database contains six enabled system templates: Master Brain, Research Agent, Builder Agent, Reviewer Agent, Connector Agent, and Memory Curator. The authenticated `GET /agents` endpoint returns these shared templates plus the current user's custom agents. The current chat path uses Master Brain task assessment and policy context; background multi-agent execution through Cloudflare Queues remains a later stage and is not represented as already running.
+
+
+## Queue infrastructure
+
+Cloudflare Free queues `mantu-tasks` and `mantu-tasks-dlq` have been created. The Worker source includes a producer endpoint (`POST /tasks`), a queue consumer, retry handling, a dead-letter consumer, and workflow/task persistence in Neon. Wrangler bindings cap the task consumer at two concurrent invocations and process one task per batch. This source configuration is not live until the Worker bundle is deployed; the queue resources currently exist without the new consumer attached.
