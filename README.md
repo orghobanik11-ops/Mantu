@@ -11,6 +11,8 @@ Mantu is a personal, web-based AI operating system built around a Master Brain, 
 - Neon PostgreSQL persistence for users, conversations, messages, and model usage.
 - Conversation history list and restore.
 - User memory read/write API; saved memories are added to chat context as untrusted reference data.
+- Background task creation and progress API, with Cloudflare Queue + dead-letter queue infrastructure.
+- Live workflow activity list and background task submission in the chat UI.
 - Provider router for Gemini, xAI Grok, and OpenRouter. Numbered keys are discovered dynamically and rotated on failure.
 - Master Brain task classification (low/medium/high), multilingual Bengali/English intent hints, and task-aware system policy.
 - Unit tests for routing, fallback, orchestration, and Master Brain assessment.
