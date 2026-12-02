@@ -103,8 +103,11 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       const boundedText = (value: unknown, max: number): value is string =>
         typeof value === "string" && value.trim().length > 0 && value.trim().length <= max;
       if (!boundedText(body.goal, 8000) || !boundedText(body.repository, 240)
-        || !boundedText(body.base_ref, 160) || !boundedText(body.work_branch, 200)) {
-        return json({ error: "invalid_engineering_run_metadata" }, 400);
+        || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(body.repository ?? ""))
+        || !boundedText(body.base_ref, 160) || !boundedText(body.work_branch, 200)
+        || body.base_ref.trim() === body.work_branch.trim()
+        || /^(main|master|production|prod)$/i.test(body.work_branch.trim())) {
+        return json({ error: "invalid_engineering_run_metadata_or_protected_branch" }, 400);
       }
       if (!Array.isArray(body.tasks) || body.tasks.length < 1 || body.tasks.length > 40) {
         return json({ error: "engineering_tasks_must_be_1_to_40" }, 400);
@@ -118,6 +121,11 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         dependsOn: Array.isArray(task.depends_on) ? task.depends_on.filter((item): item is string => typeof item === "string") : [],
         priority: "normal" as const,
       }));
+      if (rawTasks.some(task => task.depends_on !== undefined
+        && (!Array.isArray(task.depends_on) || task.depends_on.some(item => typeof item !== "string)))
+        || planTasks.some(task => !/^[a-zA-Z0-9_-]{1,64}$/.test(task.id))) {
+        return json({ error: "engineering_task_ids_or_dependencies_invalid" }, 400);
+      }
       const plan: WorkflowPlan = { title: body.goal.trim().slice(0, 120), complexity: "high", tasks: planTasks };
       try { validatePlan(plan); }
       catch (error) { return json({ error: error instanceof Error ? error.message : "engineering_plan_invalid" }, 400); }
