@@ -1,7 +1,5 @@
 name = "mantu"
 
-[[worker_loaders]]
-binding = "LOADER"
 main = "src/index.ts"
 compatibility_date = "2026-12-02"
 
@@ -61,4 +59,7 @@ max_concurrency = 1
 retry_delay = 60
 
 [triggers]
-crons = ["0 * * * *"]\n\n[[worker_loaders]]\nbinding = "LOADER"
+crons = ["0 * * * *"]
+
+[[worker_loaders]]
+binding = "LOADER"\n\n[[worker_loaders]]\nbinding = "LOADER"
