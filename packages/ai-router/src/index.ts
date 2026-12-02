@@ -8,7 +8,7 @@ export type RouteRequest = {
   max_tokens?: number;
   provider?: ProviderName;
 };
-type Candidate = { provider: ProviderName; keyName: string; key: string; model: string };
+type Candidate = { provider: ProviderName; keyName: string; keyId: string; key: string; model: string };
 type Failure = { provider: ProviderName; key_name: string; status?: number; reason: string; retry_after_ms?: number };
 
 // Worker isolates may be reused between requests. Cooldowns are an optimization only;
@@ -34,7 +34,7 @@ function numberedKeys(env: RouterEnv, pattern: RegExp): Array<{ name: string; va
 function candidates(env: RouterEnv, requested?: ProviderName, model?: string): Candidate[] {
   const providers: ProviderName[] = requested ? [requested] : ["gemini", "xai", "openrouter"];
   return providers.flatMap(provider => numberedKeys(env, KEY_PATTERNS[provider]).map(item => ({
-    provider, keyName: item.name, key: item.value, model: model || DEFAULT_MODELS[provider],
+    provider, keyName: item.name, keyId: `${item.name}:${item.value.length}:${item.value.slice(-4)}`, key: item.value, model: model || DEFAULT_MODELS[provider],
   })));
 }
 function geminiContents(messages: ChatMessage[]) {
@@ -93,15 +93,16 @@ function classifyHttp(response: Response): { reason: string; cooldown: number; r
   if (status === 408 || status === 425) return { reason: "provider_timeout_or_busy", cooldown: 15_000, retryable: true };
   if (status === 429) return { reason: "rate_limited", cooldown: 60_000, retryable: true };
   if (status >= 500) return { reason: "provider_unavailable", cooldown: 20_000, retryable: true };
-  if (status === 400 || status === 404 || status === 422) return { reason: "request_or_model_not_supported", cooldown: 0, retryable: false };
+  if (status === 400 || status === 422) return { reason: "request_or_model_not_supported", cooldown: 0, retryable: false };
+  if (status === 404) return { reason: "model_or_endpoint_not_found", cooldown: 60_000, retryable: true };
   return { reason: "provider_http_error", cooldown: 10_000, retryable: true };
 }
 function setCooldown(route: Candidate, duration: number) {
-  if (duration > 0) keyCooldowns.set(route.keyName, Date.now() + duration);
+  if (duration > 0) keyCooldowns.set(route.keyId, Date.now() + duration);
 }
 function keyIsCooling(route: Candidate) {
-  const until = keyCooldowns.get(route.keyName) ?? 0;
-  if (until <= Date.now()) { keyCooldowns.delete(route.keyName); return false; }
+  const until = keyCooldowns.get(route.keyId) ?? 0;
+  if (until <= Date.now()) { keyCooldowns.delete(route.keyId); return false; }
   return true;
 }
 function parseContent(provider: ProviderName, payload: Record<string, any>): string {
@@ -133,7 +134,7 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
         failures.push({ provider: route.provider, key_name: route.keyName, reason: "empty_model_response", retry_after_ms: 10_000 });
         continue;
       }
-      keyCooldowns.delete(route.keyName);
+      keyCooldowns.delete(route.keyId);
       const rawUsage = payload.usage ?? payload.usageMetadata ?? {};
       const actualModel = typeof payload.model === "string" ? payload.model
         : typeof payload.modelVersion === "string" ? payload.modelVersion : route.model;
