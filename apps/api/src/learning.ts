@@ -135,7 +135,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         ) recent order by created_at asc
       `;
       const history = historyRows.map(row => ({ role: String(row.role) as "user" | "assistant", content: String(row.content) }));
-      const searchTerms = messageText.split(/\\s+/).filter(term => term.length >= 4).slice(0, 10).join(" ");
+      const searchTerms = messageText.split(/\s+/).filter(term => term.length >= 4).slice(0, 10).join(" ");
       const verifiedKnowledge = searchTerms ? await sql`
         select claim, explanation, confidence from learning.knowledge_items
         where owner_user_id = ${ownerId}::uuid
