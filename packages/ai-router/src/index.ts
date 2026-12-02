@@ -12,7 +12,7 @@ type Candidate = { provider: ProviderName; key: string; model: string };
 
 const DEFAULT_MODELS: Record<ProviderName, string> = {
   gemini: "gemini-2.5-flash",
-  xai: "grok-3-mini",
+  xai: "grok-4.3",
   openrouter: "openrouter/free",
 };
 
