@@ -13,6 +13,7 @@ type Env = {
   TASK_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   LEARNING_AUTORUN_ENABLED?: string;
+  XAI_API_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
 };
 type TaskQueueMessage = { workflow_run_id: string; task_id: string; reviewer_task_id?: string };
