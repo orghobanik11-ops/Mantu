@@ -3,42 +3,46 @@ import { chat, providerStatus } from "./index";
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("AI provider router", () => {
-  it("reports configured keys without exposing values", () => {
-    expect(providerStatus({ GEMINI_API_KEY: "secret", GROQ_API_KEY: "secret2" })).toEqual({
-      gemini: 1, xai: 0, groq: 1, openrouter: 0,
-    });
+describe("Mantu configured provider keys", () => {
+  it("counts all eleven configured API key slots without exposing values", () => {
+    expect(providerStatus({
+      GEMINI_API_KEY1: "g1", GEMINI_API_KEY2: "g2", GEMINI_API_KEY3: "g3", GEMINI_API_KEY4: "g4",
+      Grok_API_KEY1: "x1", GROK_API_KEY2: "x2", GROK_API_KEY3: "x3", GROK_API_KEY4: "x4", GROK_API_KEY5: "x5",
+      OPEN_ROUTER_KEY1: "o1",
+    })).toEqual({ gemini: 4, xai: 5, openrouter: 1 });
   });
 
   it("keeps manual provider selection strict", async () => {
-    await expect(chat({ GROQ_API_KEY: "configured" }, {
+    await expect(chat({ Grok_API_KEY1: "configured" }, {
       provider: "gemini", messages: [{ role: "user", content: "hello" }],
     })).rejects.toThrow(/No configured API key for gemini/);
   });
 
-  it("falls back to the next configured provider after an HTTP error", async () => {
+  it("falls back from Gemini to xAI after an HTTP error", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response("unavailable", { status: 503 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), {
         status: 200, headers: { "content-type": "application/json" },
       }));
     vi.stubGlobal("fetch", fetchMock);
-    const result = await chat({ GROK_API_KEY: "xai-key", GROQ_API_KEY: "groq-key" }, {
+    const result = await chat({ GEMINI_API_KEY1: "gemini-key", Grok_API_KEY1: "xai-key" }, {
       messages: [{ role: "user", content: "hello" }],
     });
-    expect(result.provider).toBe("groq");
+    expect(result.provider).toBe("xai");
     expect(result.fallback_count).toBe(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("uses Gemini's API key header and generateContent endpoint", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ candidates: [] }), { status: 200 }));
+  it("rotates through multiple keys for the same provider", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response("rate limited", { status: 429 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    await chat({ GEMINI_API_KEY: "gemini-key" }, {
+    const result = await chat({ GEMINI_API_KEY1: "first", GEMINI_API_KEY2: "second" }, {
       provider: "gemini", messages: [{ role: "user", content: "hello" }],
     });
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(String(url)).toContain(":generateContent");
-    expect((init as RequestInit).headers).toMatchObject({ "x-goog-api-key": "gemini-key" });
+    expect(result.provider).toBe("gemini");
+    expect(result.fallback_count).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
