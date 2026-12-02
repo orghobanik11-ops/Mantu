@@ -56,6 +56,7 @@ jobs:
             if (health.status !== "ok") throw new Error("Worker is not healthy");
             if (health.database !== "configured") throw new Error("DATABASE_URL is not configured");
             if (health.provider_key_counts?.total !== 11) throw new Error("Expected 11 configured provider keys");
+            if (health.provider_key_counts?.gemini !== 4 || health.provider_key_counts?.xai !== 5 || health.provider_key_counts?.openrouter !== 2) throw new Error("Provider key distribution must be Gemini 4, Grok 5, OpenRouter 2");
             if (health.provider_key_counts?.active_total !== 6) throw new Error("Expected six free-first active keys while xAI billing guard is off");
             if (health.provider_key_counts?.xai_enabled !== false) throw new Error("xAI billing guard must remain off by default");
             if (health.bindings?.task_queue !== "configured") throw new Error("Task Queue binding is missing");
