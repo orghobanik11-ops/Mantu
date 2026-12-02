@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chat, providerStatus, verifyProviderKeys } from "./index";
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+import { chat, providerStatus, verifyProviderKeys, resetProviderCooldownCache } from "./index";
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); resetProviderCooldownCache(); });
 
 describe("Mantu eleven-key provider routing", () => {
   const elevenKeys = {
