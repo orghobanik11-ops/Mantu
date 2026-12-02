@@ -62,4 +62,4 @@ retry_delay = 60
 crons = ["0 * * * *"]
 
 [[worker_loaders]]
-binding = "LOADER"\n\n[[worker_loaders]]\nbinding = "LOADER"
+binding = "LOADER"
