@@ -156,6 +156,19 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       return json({ job_id: jobId, status: inserted.length ? "queued" : "already_exists", deduplicated: !inserted.length }, inserted.length ? 202 : 200);
     }
 
+    if (url.pathname === "/learning/teachers" && request.method === "GET") {
+      const sessions = await sql`
+        select s.id, s.topic_id, t.title as topic, s.provider, s.model_id,
+          s.session_kind, s.result_summary, s.created_at
+        from learning.teacher_sessions s
+        left join learning.curriculum_topics t on t.id = s.topic_id
+        where s.owner_user_id = ${ownerId}::uuid
+        order by s.created_at desc
+        limit 100
+      `;
+      return json({ teacher_sessions: sessions });
+    }
+
     if (url.pathname === "/learning/knowledge" && request.method === "GET") {
       const items = await sql`
         select k.id, k.topic_id, t.title as topic, k.claim, k.explanation,
