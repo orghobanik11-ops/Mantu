@@ -40,3 +40,8 @@ The review endpoint asks Gemini and OpenRouter independently for evidence-backed
 ## Deferred
 
 Vector embeddings, external vector DB, GPU model training, model-weight storage and autonomous production self-editing are not part of this first migration.
+
+
+## Practical runtime boundary
+
+The Learning Core exposes a fixed JavaScript sandbox policy and validates code artifacts before execution. The initial runner supports synchronous JavaScript only, at most three artifacts per assessment, 8 KB per artifact, 50 ms CPU, a 2 second host timeout, and no outbound network. Execution output is evidence only and does not promote a skill to tested/mastered or knowledge to verified. See `docs/architecture/practical-execution-sandbox.md` for the runtime boundary and rollout gates.
