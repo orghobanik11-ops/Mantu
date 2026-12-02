@@ -724,6 +724,7 @@ export default {
               update public.agent_tasks set status = 'completed', completed_at = coalesce(completed_at, now()), error_report = null
               where id = ${task_id}::uuid
             `;
+            await enqueueMasterIfReady(workflow_run_id);
             message.ack();
             continue;
           }
@@ -747,6 +748,7 @@ export default {
             insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
             values (${task.user_id}::uuid, 'agent', 'specialist.completed', 'agent_task', ${task_id}, ${JSON.stringify({ role, provider: specialistResult.provider, model: specialistResult.model })}::jsonb)
           `;
+          await enqueueMasterIfReady(workflow_run_id);
           message.ack();
           continue;
         }
