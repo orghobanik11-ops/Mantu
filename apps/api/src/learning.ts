@@ -190,33 +190,44 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       });
       const assistantContent = synthesis.content.slice(0, 18000);
       const assistantRows = await sql`
-        insert into learning.messages
-          (conversation_id, owner_user_id, role, content, provider, model_id, verification_status)
-        values (${conversationId}::uuid, ${ownerId}::uuid, 'assistant', ${assistantContent},
-          ${synthesis.provider}, ${synthesis.model}, 'unverified')
-        returning id, role, content, provider, model_id, verification_status, created_at
-      `;
-      await sql`
-        update learning.conversations set updated_at = now()
-        where id = ${conversationId}::uuid and owner_user_id = ${ownerId}::uuid
-      `;
-      await sql`
-        insert into learning.teacher_sessions
-          (owner_user_id, topic_id, provider, model_id, session_kind, result_summary)
-        select ${ownerId}::uuid, null, teacher.provider, teacher.model_id, 'question', teacher.result_summary
-        from jsonb_to_recordset(${JSON.stringify(drafts.map(item => ({
-          provider: item.provider, model_id: item.model, result_summary: item.content.slice(0, 1200),
-        })))}::jsonb) as teacher(provider text, model_id text, result_summary text)
-      `;
-      await sql`
-        insert into learning.teacher_sessions
-          (owner_user_id, topic_id, provider, model_id, session_kind, result_summary)
-        values (${ownerId}::uuid, null, ${synthesis.provider}, ${synthesis.model}, 'review', ${assistantContent.slice(0, 1200)})
-      `;
-      await sql`
-        insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-        values (${ownerId}::uuid, 'learning_master', 'learning_chat.completed', 'conversation', ${conversationId},
-          ${JSON.stringify({ teacher_count: successful.length, synthesis_provider: synthesis.provider, synthesis_model: synthesis.model, verification_status: "unverified" })}::jsonb)
+        with assistant_insert as (
+          insert into learning.messages
+            (conversation_id, owner_user_id, role, content, provider, model_id, verification_status)
+          values (${conversationId}::uuid, ${ownerId}::uuid, 'assistant', ${assistantContent},
+            ${synthesis.provider}, ${synthesis.model}, 'unverified')
+          returning id, role, content, provider, model_id, verification_status, created_at
+        ),
+        teacher_insert as (
+          insert into learning.teacher_sessions
+            (owner_user_id, topic_id, provider, model_id, session_kind, result_summary)
+          select ${ownerId}::uuid, null, teacher.provider, teacher.model_id, 'question', teacher.result_summary
+          from assistant_insert
+          cross join jsonb_to_recordset(${JSON.stringify(drafts.map(item => ({
+            provider: item.provider, model_id: item.model, result_summary: item.content.slice(0, 1200),
+          })))}::jsonb) as teacher(provider text, model_id text, result_summary text)
+          returning id
+        ),
+        review_insert as (
+          insert into learning.teacher_sessions
+            (owner_user_id, topic_id, provider, model_id, session_kind, result_summary)
+          select ${ownerId}::uuid, null, ${synthesis.provider}, ${synthesis.model}, 'review', ${assistantContent.slice(0, 1200)}
+          from assistant_insert
+          returning id
+        ),
+        conversation_update as (
+          update learning.conversations set updated_at = now()
+          where id = ${conversationId}::uuid and owner_user_id = ${ownerId}::uuid
+            and exists (select 1 from assistant_insert)
+          returning id
+        ),
+        audit_insert as (
+          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+          select ${ownerId}::uuid, 'learning_master', 'learning_chat.completed', 'conversation', ${conversationId},
+            ${JSON.stringify({ teacher_count: successful.length, synthesis_provider: synthesis.provider, synthesis_model: synthesis.model, verification_status: "unverified" })}::jsonb
+          from assistant_insert
+          returning id
+        )
+        select * from assistant_insert
       `;
       return json({
         conversation_id: conversationId,
