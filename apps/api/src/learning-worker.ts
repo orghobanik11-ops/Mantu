@@ -8,6 +8,7 @@ type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
 type WorkerEnv = {
   [key: string]: unknown;
   DATABASE_URL?: string;
+  LEARNING_DATABASE_URL?: string;
   XAI_API_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
 };
@@ -57,11 +58,12 @@ function learningPrompt(jobType: string, topic: string, description: string, inp
 
 /** Executes learning jobs independently of Platform task queues. AI-generated output stays unverified. */
 export async function processLearningQueue(batch: QueueBatch<LearningMessage>, env: WorkerEnv): Promise<void> {
-  if (!env.DATABASE_URL) {
+  const databaseUrl = env.LEARNING_DATABASE_URL ?? env.DATABASE_URL;
+  if (!databaseUrl) {
     for (const message of batch.messages) message.retry({ delaySeconds: 60 });
     return;
   }
-  const { sql } = createDatabase(env.DATABASE_URL);
+  const { sql } = createDatabase(databaseUrl);
   for (const message of batch.messages) {
     const { job_id: jobId, owner_user_id: ownerId } = message.body;
     if (!UUID_RE.test(jobId) || !UUID_RE.test(ownerId)) {
