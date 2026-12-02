@@ -58,6 +58,7 @@ async function callCandidate(route: Candidate, input: RouteRequest): Promise<Res
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": route.key },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
     });
   }
   const base = route.provider === "xai" ? "https://api.x.ai/v1" : "https://openrouter.ai/api/v1";
@@ -74,6 +75,7 @@ async function callCandidate(route: Candidate, input: RouteRequest): Promise<Res
       ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
       ...(input.max_tokens !== undefined ? { max_tokens: input.max_tokens } : {}),
     }),
+    signal: AbortSignal.timeout(30_000),
   });
 }
 
@@ -96,11 +98,15 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
         failures.push({ provider: route.provider, reason: "empty_model_response" });
         continue;
       }
+      const rawUsage = payload.usage ?? payload.usageMetadata ?? {};
       return {
         provider: route.provider,
         model: route.model,
         content: typeof content === "string" ? content : JSON.stringify(content),
-        usage: payload.usage ?? null,
+        usage: {
+          input_tokens: Number(rawUsage.prompt_tokens ?? rawUsage.promptTokenCount ?? 0),
+          output_tokens: Number(rawUsage.completion_tokens ?? rawUsage.candidatesTokenCount ?? 0),
+        },
         fallback_count: failures.length,
       };
     } catch {
