@@ -49,7 +49,7 @@ export default function LearningMasterPage() {
         fetch("/api/learning/teachers", { headers, cache: "no-store" }),
         fetch("/api/learning/assessments", { headers, cache: "no-store" }),
       ]);
-      const responses = [o, c, j, k, t];
+      const responses = [o, c, j, k, t, a];
       const payloads = await Promise.all(responses.map(response => response.json()));
       const failed = responses.findIndex(response => !response.ok);
       if (failed >= 0) throw new Error(payloads[failed]?.detail || payloads[failed]?.error || "Could not load Learning Master data");
