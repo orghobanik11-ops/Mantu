@@ -103,9 +103,12 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
         continue;
       }
       const rawUsage = payload.usage ?? payload.usageMetadata ?? {};
+      const actualModel = typeof payload.model === "string"
+        ? payload.model
+        : typeof payload.modelVersion === "string" ? payload.modelVersion : route.model;
       return {
         provider: route.provider,
-        model: route.model,
+        model: actualModel,
         content: typeof content === "string" ? content : JSON.stringify(content),
         usage: {
           input_tokens: Number(rawUsage.prompt_tokens ?? rawUsage.promptTokenCount ?? 0),
