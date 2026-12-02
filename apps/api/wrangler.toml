@@ -1,0 +1,6 @@
+name = "mantu"
+main = "src/index.ts"
+compatibility_date = "2026-12-02"
+
+[observability]
+enabled = true
