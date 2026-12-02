@@ -482,7 +482,7 @@ export default function LearningMasterPage() {
             </div>
             <div style={{ fontSize: 11, opacity: .65, marginTop: 9 }}>Rubric: {assessment.rubric.map(item => item.description + " (" + item.weight + "%)").join(" · ")}</div>
             {(assessment.practical_status === "awaiting_submission" || assessment.practical_status === "review_needs_revision") && <>
-              <label style={{ display: "block", fontSize: 12, marginTop: 12 }}>Submit one JSON artifact per task. Use artifactType: text, code, or url.</label>
+              <label style={{ display: "block", fontSize: 12, marginTop: 12 }}>Submit one JSON artifact per task. Use artifactType: text, code, or url. Code runs as a synchronous JavaScript snippet only (no imports, exports, TypeScript, or async work).</label>
               <textarea value={practicalArtifactDrafts[assessment.id] ?? JSON.stringify(assessment.artifacts?.length ? assessment.artifacts : assessment.tasks.map(task => ({ taskId: task.id, artifactType: "code", artifact: "" })), null, 2)} onChange={event => setPracticalArtifactDrafts(previous => ({ ...previous, [assessment.id]: event.target.value }))} rows={7} spellCheck={false} style={{ width: "100%", boxSizing: "border-box", marginTop: 6, padding: 10, borderRadius: 8, background: "#0b1220", color: "inherit", border: "1px solid rgba(150,160,190,.25)", fontFamily: "monospace", fontSize: 11 }} />
               <button type="button" disabled={busy} onClick={() => void submitPracticalArtifacts(assessment)} style={{ marginTop: 8, padding: "8px 12px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Submit / revise artifacts</button>
             </>}
