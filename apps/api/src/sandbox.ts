@@ -35,7 +35,31 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
       run() {
         const blockedAsync = () => { throw new Error("async_apis_not_supported"); };
         const logs = [];
-        const safe = (value) => { try { return typeof value === "string" ? value : JSON.stringify(value); } catch { return "[unserializable]"; } };
+        const bounded = (value, depth = 0, seen = new WeakSet()) => {
+          if (value === null || typeof value === "number" || typeof value === "boolean") return value;
+          if (typeof value === "string") return value.length > 4000 ? value.slice(0, 4000) + "[truncated]" : value;
+          if (typeof value === "bigint") return value.toString();
+          if (typeof value === "undefined") return null;
+          if (typeof value === "function" || typeof value === "symbol") return "[" + typeof value + "]";
+          if (depth >= 5) return "[depth limit]";
+          if (seen.has(value)) return "[circular]";
+          seen.add(value);
+          if (Array.isArray(value)) {
+            const items = value.slice(0, 50).map(item => bounded(item, depth + 1, seen));
+            if (value.length > 50) items.push("[truncated]");
+            return items;
+          }
+          const output = {};
+          let count = 0;
+          for (const key in value) {
+            if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+            if (count >= 50) { output.__truncated = true; break; }
+            output[key.slice(0, 100)] = bounded(value[key], depth + 1, seen);
+            count += 1;
+          }
+          return output;
+        };
+        const safe = (value) => { try { return typeof value === "string" ? value.slice(0, 1000) : JSON.stringify(bounded(value)).slice(0, 1000); } catch { return "[unserializable]"; } };
         const guestConsole = {
           log: (...values) => { if (logs.length < ${PRACTICAL_SANDBOX_POLICY.maxLogEntries}) logs.push(values.map(safe).join(" ").slice(0, ${PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes})); },
           error: (...values) => { if (logs.length < ${PRACTICAL_SANDBOX_POLICY.maxLogEntries}) logs.push(values.map(safe).join(" ").slice(0, ${PRACTICAL_SANDBOX_POLICY.maxLogEntryBytes})); }
@@ -44,7 +68,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
           const result = runGuest(guestConsole, blockedAsync, blockedAsync, blockedAsync);
           if (result && typeof result.then === "function") return { success: false, result: null, logs, error: "async_code_not_supported" };
           let serialized;
-          try { serialized = JSON.stringify(result); } catch { serialized = JSON.stringify("[unserializable result]"); }
+          try { serialized = JSON.stringify(bounded(result)); } catch { serialized = JSON.stringify("[unserializable result]"); }
           if (serialized && serialized.length > ${PRACTICAL_SANDBOX_POLICY.maxOutputBytes}) return { success: true, result: { truncated: true, preview: serialized.slice(0, ${PRACTICAL_SANDBOX_POLICY.maxOutputBytes}) }, logs };
           return { success: true, result: serialized ? JSON.parse(serialized) : null, logs };
         } catch (error) {
