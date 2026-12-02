@@ -32,7 +32,7 @@ describe("workflow planner", () => {
   });
 });
 
-import { assessTask, masterBrainSystemPrompt } from "./index";
+import { assessTask, masterBrainSystemPrompt, specialistAgentTypes } from "./index";
 
 describe("Master Brain task assessment", () => {
   it("keeps simple conversation lightweight", () => {
@@ -55,5 +55,17 @@ describe("Master Brain task assessment", () => {
     expect(prompt).toContain("Master Brain");
     expect(prompt).toContain("Do not expose secrets");
     expect(prompt).toContain("chain-of-thought");
+  });
+});
+
+describe("adaptive specialist selection", () => {
+  it("keeps simple conversations on a single Master Brain", () => {
+    expect(specialistAgentTypes(assessTask("Hi, how are you?"))).toEqual([]);
+  });
+  it("selects two specialists for medium engineering work", () => {
+    expect(specialistAgentTypes(assessTask("Build an API and integrate a database"))).toEqual(["researcher", "builder"]);
+  });
+  it("scales high-complexity engineering to three specialist agents", () => {
+    expect(specialistAgentTypes(assessTask("Build a full website and database, integrate APIs, deploy it, then test and fix the entire system from scratch"))).toEqual(["researcher", "builder", "connector"]);
   });
 });
