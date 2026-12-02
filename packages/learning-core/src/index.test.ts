@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFoundationalCurriculum, canTransitionJob, selectTeacherPanel, summarizeDebate, transitionLearningJob, validateKnowledgeCandidate, type LearningJob } from "./index";
+import { buildFoundationalCurriculum, canTransitionJob, selectTeacherPanel, summarizeDebate, transitionLearningJob, validateKnowledgeCandidate, parseAssessmentDraft, gradeAssessment, type LearningJob } from "./index";
 describe("learning job lifecycle", () => {
  const job: LearningJob = { id:"job-1", topic:"testing", status:"queued", attempts:0, idempotencyKey:"topic:testing:v1" };
  it("supports checkpointed progress",()=>{ expect(canTransitionJob("queued","claimed")).toBe(true); expect(transitionLearningJob(job,"claimed","lease").checkpoint).toBe("lease"); });
@@ -22,4 +22,52 @@ describe("curriculum and teacher panel",()=>{
  {provider:"xai",modelId:"b",enabled:true,role:"critic"},{provider:"openrouter",modelId:"c",enabled:false,role:"examiner"},
  {provider:"openrouter",modelId:"d",enabled:true,role:"examiner"}]);expect(selected.map(x=>x.modelId)).toEqual(["a","b","d"]);expect(JSON.stringify(selected)).not.toMatch(/api.?key|secret/i);});
  it("records evidence gaps in debates",()=>{const r=summarizeDebate([{participant:"Mantu",claim:"A",evidenceSourceIds:["s1"],uncertainty:["uncertain"]},{participant:"Teacher",claim:"B",evidenceSourceIds:[],uncertainty:[]}]);expect(r.unsupportedParticipants).toEqual(["Teacher"]);expect(r.requiresHumanReview).toBe(true);});
+});
+
+
+describe("assessment parsing and grading", () => {
+ const valid = JSON.stringify({
+  title: "Foundations check",
+  instructions: "Choose one answer for each question.",
+  questions: [
+   { id: "q1", prompt: "One plus one?", options: ["1", "2"], correctOptionIndex: 1, explanation: "1 + 1 = 2." },
+   { id: "q2", prompt: "Two plus two?", options: ["3", "4"], correctOptionIndex: 1, explanation: "2 + 2 = 4." },
+   { id: "q3", prompt: "Three plus three?", options: ["6", "7"], correctOptionIndex: 0, explanation: "3 + 3 = 6." }
+  ]
+ });
+ it("accepts a bounded, well-formed objective assessment", () => {
+  const draft = parseAssessmentDraft(valid);
+  expect(draft.questions).toHaveLength(3);
+  expect(draft.questions[0].correctOptionIndex).toBe(1);
+ });
+ it("rejects malformed JSON, duplicate IDs, and invalid answer keys", () => {
+  expect(() => parseAssessmentDraft("not json")).toThrow("assessment_output_must_be_json");
+  const duplicate = JSON.parse(valid); duplicate.questions[1].id = "q1";
+  expect(() => parseAssessmentDraft(JSON.stringify(duplicate))).toThrow("assessment_question_id_invalid");
+  const invalidKey = JSON.parse(valid); invalidKey.questions[0].correctOptionIndex = 5;
+  expect(() => parseAssessmentDraft(JSON.stringify(invalidKey))).toThrow("assessment_answer_key_invalid");
+ });
+ it("grades answers on the server and applies the mastery threshold", () => {
+  const questions = parseAssessmentDraft(valid).questions;
+  const grade = gradeAssessment(questions, [
+   { questionId: "q1", selectedOptionIndex: 1 },
+   { questionId: "q2", selectedOptionIndex: 1 },
+   { questionId: "q3", selectedOptionIndex: 0 }
+  ]);
+  expect(grade).toMatchObject({ score: 100, passed: true, correctCount: 3, totalQuestions: 3 });
+  expect(gradeAssessment(questions, [
+   { questionId: "q1", selectedOptionIndex: 0 },
+   { questionId: "q2", selectedOptionIndex: 1 },
+   { questionId: "q3", selectedOptionIndex: 1 }
+  ]).passed).toBe(false);
+ });
+ it("rejects missing, duplicate, or forged answer IDs", () => {
+  const questions = parseAssessmentDraft(valid).questions;
+  expect(() => gradeAssessment(questions, [])).toThrow("assessment_answers_incomplete");
+  expect(() => gradeAssessment(questions, [
+   { questionId: "q1", selectedOptionIndex: 1 },
+   { questionId: "q1", selectedOptionIndex: 1 },
+   { questionId: "q3", selectedOptionIndex: 0 }
+  ])).toThrow("assessment_answer_invalid");
+ });
 });
