@@ -714,7 +714,8 @@ export default {
         return false;
       }
     };
-    for (const message of batch.messages) {
+    const taskMessages = batch.messages as QueueMessage<TaskQueueMessage>[];
+    for (const message of taskMessages) {
       const { workflow_run_id, task_id, reviewer_task_id } = message.body;
       try {
         if (!UUID_RE.test(workflow_run_id) || !UUID_RE.test(task_id)) {
