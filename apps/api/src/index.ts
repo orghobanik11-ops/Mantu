@@ -6,6 +6,7 @@ import { assessTask, masterBrainSystemPrompt, specialistAgentTypes } from "@mant
 type Env = {
   [key: string]: unknown;
   DATABASE_URL?: string;
+  NEON_FILES_FUNCTION_URL?: string;
   MANTU_DIAGNOSTIC_TOKEN?: string;
   TASK_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
@@ -403,6 +404,31 @@ export default {
         return json({ memory: saved[0] }, 201);
       } catch (error) {
         return json({ error: "memory_operation_failed", detail: safeError(error) }, 502);
+      }
+    }
+
+    const isFileRoute = url.pathname === "/files" || /^\/files\/[0-9a-f-]+(?:\/download)?$/i.test(url.pathname);
+    if (isFileRoute && ["GET", "POST", "DELETE"].includes(request.method)) {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.NEON_FILES_FUNCTION_URL) return json({ error: "file_storage_not_configured" }, 503);
+      try {
+        const target = new URL(url.pathname + url.search, env.NEON_FILES_FUNCTION_URL);
+        const headers = new Headers();
+        const authorization = request.headers.get("authorization");
+        if (authorization) headers.set("authorization", authorization);
+        const contentType = request.headers.get("content-type");
+        if (contentType) headers.set("content-type", contentType);
+        const init: RequestInit = { method: request.method, headers };
+        if (request.method !== "GET" && request.method !== "HEAD") init.body = request.body;
+        const upstream = await fetch(new Request(target, init));
+        const responseHeaders = new Headers({
+          "cache-control": "no-store",
+          "content-type": upstream.headers.get("content-type") ?? "application/json",
+        });
+        return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+      } catch {
+        return json({ error: "file_storage_unavailable" }, 502);
       }
     }
 
