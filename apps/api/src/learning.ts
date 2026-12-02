@@ -419,7 +419,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       return json({ assessments });
     }
 
-    const assessmentSubmitMatch = url.pathname.match(/^\\/learning\\/assessments\\/([0-9a-f-]{36})\\/submit$/i);
+    const assessmentSubmitMatch = url.pathname.match(/^\/learning\/assessments\/([0-9a-f-]{36})\/submit$/i);
     if (assessmentSubmitMatch && request.method === "POST") {
       const assessmentId = assessmentSubmitMatch[1];
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
