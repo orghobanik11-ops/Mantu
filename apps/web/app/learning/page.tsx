@@ -11,7 +11,7 @@ type Job = { id: string; job_type: string; status: string; attempts: number; las
 type Knowledge = { id: string; topic: string | null; claim: string; explanation?: string; verification_status: string; confidence: number; evidence_count: number; evidence?: { title: string; publisher: string; uri: string; excerpt?: string; license?: string | null; created_at: string }[]; updated_at: string };
 type TeacherSession = { id: string; topic: string | null; provider: string; model_id: string; session_kind: string; result_summary: string | null; created_at: string };
 type Assessment = { id: string; topic_id: string; topic: string | null; title: string | null; instructions: string | null; assessment_type: string; score: number | null; max_score: number; passed: boolean | null; assessed_at: string; questions: { id: string; prompt: string; options: string[] }[]; review?: { questionId: string; correct: boolean; correctOptionIndex: number; explanation: string }[] | null };
-type PracticalAssessment = { id: string; title: string; instructions: string; tasks: { id: string; prompt: string; expectedArtifact: string; acceptanceCriteria: string[] }[]; artifacts: { taskId: string; artifactType: "text" | "code" | "url"; artifact: string }[] | null; rubric: { id: string; description: string; weight: number }[]; practical_status: string; review_summary?: { eligibleForHumanApproval: boolean; reasons: string[]; averageScore: number | null; independentProviderCount: number } | null; reviews?: { provider: string; modelId: string; score: number; evidence: string[]; majorConcerns: string[]; limitations: string[] }[]; skill_id: string; skill_name: string; skill_status: string; approval?: { basis: string; sandbox_execution: string } | null };
+type PracticalAssessment = { id: string; title: string; instructions: string; tasks: { id: string; prompt: string; expectedArtifact: string; acceptanceCriteria: string[] }[]; artifacts: { taskId: string; artifactType: "text" | "code" | "url"; artifact: string }[] | null; rubric: { id: string; description: string; weight: number }[]; practical_status: string; review_summary?: { eligibleForHumanApproval: boolean; reasons: string[]; averageScore: number | null; independentProviderCount: number } | null; reviews?: { provider: string; modelId: string; score: number; evidence: string[]; majorConcerns: string[]; limitations: string[] }[]; skill_id: string; skill_name: string; skill_status: string; runtime_execution?: { status: string; language?: string; network?: string; results?: { task_id: string; success: boolean; result: unknown; logs: string[]; error?: string }[]; error?: string; note?: string } | null; approval?: { basis: string; sandbox_execution: string } | null };
 
 export default function LearningMasterPage() {
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -233,6 +233,24 @@ export default function LearningMasterPage() {
     finally { setBusy(false); }
   }
 
+  async function executePracticalAssessment(assessmentId: string) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const bearer = await token();
+      if (!bearer) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/learning/practical-assessments/" + assessmentId + "/execute", {
+        method: "POST", headers: { authorization: "Bearer " + bearer },
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || data.error || "Could not execute practical code");
+      setNotice(data.runtime_execution?.status === "completed"
+        ? "JavaScript ran in an isolated, network-disabled worker. Output is evidence only; it does not verify mastery."
+        : "The sandbox run failed or reported an execution error. Review the runtime output and revise your code.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not execute practical code"); }
+    finally { setBusy(false); }
+  }
+
   async function approvePracticalAssessment(assessmentId: string) {
     if (!staticApprovalAcknowledged[assessmentId]) {
       setError("Acknowledge that this is static review only and no sandbox execution occurred.");
@@ -439,7 +457,7 @@ export default function LearningMasterPage() {
 
       <section style={{ border: "1px solid rgba(150,160,190,.18)", borderRadius: 18, padding: 20, marginTop: 18, background: "rgba(255,255,255,.025)" }}>
         <h2 style={{ fontSize: 17, margin: "0 0 8px" }}>Practical skill assessments</h2>
-        <p style={{ fontSize: 12, opacity: .65, marginTop: 0 }}>Submit real work for two independent static AI reviews. Code is not executed and URLs are not fetched. A human approval here means static-review approval only.</p>
+        <p style={{ fontSize: 12, opacity: .65, marginTop: 0 }}>Submit real work for two independent static AI reviews. JavaScript code artifacts can also run in a fresh, network-disabled isolate (50 ms CPU cap); text and URL artifacts are never executed or fetched. Execution output is evidence only, not proof of mastery.</p>
         <form onSubmit={createPracticalAssessment} style={{ display: "grid", gap: 9, padding: 14, border: "1px solid rgba(150,160,190,.14)", borderRadius: 12, marginBottom: 16 }}>
           <strong style={{ fontSize: 13 }}>Create a practical challenge</strong>
           <input value={practicalSkillName} onChange={event => setPracticalSkillName(event.target.value)} required maxLength={120} placeholder="Skill name" style={{ padding: 9, borderRadius: 8, background: "#111827", color: "inherit", border: "1px solid rgba(150,160,190,.25)" }} />
@@ -468,6 +486,8 @@ export default function LearningMasterPage() {
               <textarea value={practicalArtifactDrafts[assessment.id] ?? JSON.stringify(assessment.artifacts?.length ? assessment.artifacts : assessment.tasks.map(task => ({ taskId: task.id, artifactType: "code", artifact: "" })), null, 2)} onChange={event => setPracticalArtifactDrafts(previous => ({ ...previous, [assessment.id]: event.target.value }))} rows={7} spellCheck={false} style={{ width: "100%", boxSizing: "border-box", marginTop: 6, padding: 10, borderRadius: 8, background: "#0b1220", color: "inherit", border: "1px solid rgba(150,160,190,.25)", fontFamily: "monospace", fontSize: 11 }} />
               <button type="button" disabled={busy} onClick={() => void submitPracticalArtifacts(assessment)} style={{ marginTop: 8, padding: "8px 12px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Submit / revise artifacts</button>
             </>}
+            {assessment.practical_status === "submitted" && assessment.artifacts?.some(item => item.artifactType === "code") && <button type="button" disabled={busy} onClick={() => void executePracticalAssessment(assessment.id)} style={{ marginTop: 10, marginRight: 8, padding: "8px 12px", borderRadius: 8, border: "1px solid rgba(90,180,130,.45)", background: "transparent", color: "inherit", cursor: "pointer" }}>Run JavaScript in isolated sandbox</button>}
+            {assessment.runtime_execution && <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: "rgba(255,255,255,.025)", fontSize: 11 }}><strong>Runtime: {assessment.runtime_execution.status} · {assessment.runtime_execution.language ?? "JavaScript"} · network {assessment.runtime_execution.network ?? "disabled"}</strong>{assessment.runtime_execution.results?.map((result, index) => <div key={result.task_id + index} style={{ marginTop: 7, whiteSpace: "pre-wrap" }}><strong>{result.task_id}: {result.success ? "executed" : "error"}</strong>{result.error && <div>{result.error}</div>}{result.result !== null && <div>Result: {JSON.stringify(result.result).slice(0, 1200)}</div>}{result.logs.map((line, i) => <div key={i}>Log: {line}</div>)}</div>)}{assessment.runtime_execution.error && <div>{assessment.runtime_execution.error}</div>}<p style={{ marginBottom: 0, opacity: .65 }}>Execution output is untrusted evidence only; mastery is not verified.</p></div>}
             {assessment.practical_status === "submitted" && <button type="button" disabled={busy} onClick={() => void reviewPracticalAssessment(assessment.id)} style={{ marginTop: 10, padding: "8px 12px", borderRadius: 8, border: 0, background: "#355b9b", color: "white", cursor: "pointer" }}>Request two independent AI reviews</button>}
             {assessment.review_summary && <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: "rgba(255,255,255,.025)", fontSize: 12 }}>
               <strong>Review average: {assessment.review_summary.averageScore ?? "—"} · independent providers: {assessment.review_summary.independentProviderCount}</strong>
