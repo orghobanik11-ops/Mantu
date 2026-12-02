@@ -56,7 +56,7 @@ function parsePracticalReviewResult(raw: string, provider: string, modelId: stri
     majorConcerns: stringList(value.majorConcerns, "major_concerns"),
     limitations: stringList(value.limitations, "limitations") };
 }
-\nexport async function handleLearningRequest(request: Request, env: LearningEnv, identity: Identity): Promise<Response | null> {
+export async function handleLearningRequest(request: Request, env: LearningEnv, identity: Identity): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/learning/")) return null;
   const databaseUrl = env.LEARNING_DATABASE_URL;
