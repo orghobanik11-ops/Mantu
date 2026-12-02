@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "@mantu/db";
 import { handleLearningRequest } from "./learning.js";
+import { chat } from "@mantu/ai-router";
 
 vi.mock("@mantu/db", () => ({ createDatabase: vi.fn() }));
+vi.mock("@mantu/ai-router", () => ({ chat: vi.fn() }));
 
 const ownerId = "00000000-0000-4000-8000-000000000001";
 const assessmentId = "00000000-0000-4000-8000-000000000002";
@@ -100,5 +102,153 @@ describe("Learning Master assessment API", () => {
     expect(response!.status).toBe(409);
     expect((await response!.json() as any).error).toBe("assessment_already_submitted");
     expect(calls.some(call => call.query.includes("update learning.assessments"))).toBe(false);
+  });
+});
+
+
+const practicalChallenge = {
+  title: "Implement a safe parser",
+  instructions: "Implement the parser and explain the important safety decisions.",
+  tasks: [{
+    id: "implementation",
+    prompt: "Write the parser and a short explanation.",
+    expectedArtifact: "Source code and design explanation",
+    acceptanceCriteria: ["Reject malformed input", "Include tests for boundary cases"],
+  }],
+  rubric: [
+    { id: "correctness", description: "Correctness and edge-case handling", weight: 60 },
+    { id: "reasoning", description: "Quality of design explanation", weight: 40 },
+  ],
+};
+const practicalArtifacts = [{
+  taskId: "implementation",
+  artifactType: "code",
+  artifact: "export function parse(input: string) { if (!input) throw new Error('empty'); return input.trim(); }\n// Boundary tests cover empty strings and whitespace input.",
+}];
+
+describe("Learning Master practical assessment API", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(chat).mockReset();
+  });
+
+  it("rejects malformed challenge definitions before inserting a skill", async () => {
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/practical-assessments", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ skill_name: "Parser", description: "Build a parser", challenge: { ...practicalChallenge, rubric: [] } }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(400);
+    expect(calls.some(call => call.query.includes("insert into learning.skills"))).toBe(false);
+  });
+
+  it("creates an owner-scoped draft skill and practical assessment atomically", async () => {
+    const assessmentId = "00000000-0000-4000-8000-000000000010";
+    const skillId = "00000000-0000-4000-8000-000000000011";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("with skill as")) return [{ assessment_id: assessmentId, skill_id: skillId }];
+      return [];
+    });
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/practical-assessments", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ skill_name: "Parser", description: "Build a safe parser", challenge: practicalChallenge }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    const body = await response!.json() as any;
+    expect(response!.status).toBe(201);
+    expect(body).toMatchObject({ assessment_id: assessmentId, skill_id: skillId, status: "awaiting_submission" });
+    const insert = calls.find(call => call.query.includes("with skill as"));
+    expect(insert).toBeDefined();
+    expect(insert!.query).toContain("learning.skills");
+    expect(insert!.query).toContain("learning.assessments");
+    expect(insert!.query).toContain("learning.audit_events");
+  });
+
+  it("rejects incomplete practical artifacts and leaves the submission open", async () => {
+    const assessmentId = "00000000-0000-4000-8000-000000000012";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select id, questions, evaluation, score")) return [{
+        id: assessmentId, questions: practicalChallenge.tasks,
+        evaluation: { title: practicalChallenge.title, instructions: practicalChallenge.instructions, rubric: practicalChallenge.rubric, practical_status: "awaiting_submission" },
+        score: null,
+      }];
+      return [];
+    });
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/practical-assessments/" + assessmentId + "/submit", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ artifacts: [] }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(400);
+    expect((await response!.json() as any).reasons).toContain("practical_artifacts_incomplete");
+    expect(calls.some(call => call.query.includes("update learning.assessments"))).toBe(false);
+  });
+
+  it("stores valid artifacts but explicitly records that sandbox execution did not occur", async () => {
+    const assessmentId = "00000000-0000-4000-8000-000000000013";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select id, questions, evaluation, score")) return [{
+        id: assessmentId, questions: practicalChallenge.tasks,
+        evaluation: { title: practicalChallenge.title, instructions: practicalChallenge.instructions, rubric: practicalChallenge.rubric, practical_status: "awaiting_submission" },
+        score: null,
+      }];
+      if (query.includes("with updated as")) return [{ id: assessmentId }];
+      return [];
+    });
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/practical-assessments/" + assessmentId + "/submit", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ artifacts: practicalArtifacts }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(200);
+    expect(await response!.json()).toMatchObject({ practical_status: "submitted", sandbox_execution: "not_available", artifact_count: 1 });
+    const update = calls.find(call => call.query.includes("with updated as"));
+    expect(update).toBeDefined();
+    expect(update!.query).toContain("sandbox_execution");
+  });
+
+  it("requires two actual independent AI providers before a practical review is approval-ready", async () => {
+    const assessmentId = "00000000-0000-4000-8000-000000000014";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select id, questions, answers, evaluation")) return [{
+        id: assessmentId, questions: practicalChallenge.tasks, answers: practicalArtifacts,
+        evaluation: { title: practicalChallenge.title, instructions: practicalChallenge.instructions, rubric: practicalChallenge.rubric, practical_status: "submitted", skill_id: "00000000-0000-4000-8000-000000000011" },
+      }];
+      if (query.includes("with saved as")) return [{ id: assessmentId }];
+      return [];
+    });
+    vi.mocked(chat).mockImplementation(async (env: any, options: any) => ({
+      provider: options.provider, model: options.model,
+      content: JSON.stringify({ score: 92, evidence: ["The implementation rejects empty input."], majorConcerns: [], limitations: ["Code was not executed in a sandbox."] }),
+    } as any));
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/practical-assessments/" + assessmentId + "/review", {
+      method: "POST",
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(200);
+    const body = await response!.json() as any;
+    expect(body).toMatchObject({ reviewCount: 2, independentProviderCount: 2, eligibleForHumanApproval: false, practical_status: "review_needs_revision" });
+    expect(vi.mocked(chat)).toHaveBeenCalledTimes(2);
+  });
+
+  it("requires explicit acknowledgement before static-review-only human approval", async () => {
+    const assessmentId = "00000000-0000-4000-8000-000000000015";
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/practical-assessments/" + assessmentId + "/approve", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ acknowledge_static_review_only: false }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(400);
+    expect(calls.some(call => call.query.includes("update learning.skills"))).toBe(false);
   });
 });
