@@ -15,14 +15,14 @@ All eleven keys are included in automatic routing. Groq is not configured. Secre
 - xAI API is usage-based; free access to the consumer Grok app does not itself mean API requests are free. The router will use configured Grok API keys as requested, but an account without API credits may return a billing/quota error. Check the account's actual billing/credits before relying on free usage. Official pricing: https://docs.x.ai/developers/pricing and API quickstart: https://grok.com/product/api
 
 ## Adaptive key rotation and recovery
-1. Automatic routing tries available keys across Gemini, xAI Grok, then OpenRouter. Manual provider selection stays within that provider's keys.
+1. Automatic routing tries available keys across Gemini, OpenRouter, then xAI Grok. This keeps free-first providers ahead of the usage-billed xAI API; Grok remains active as the final automatic fallback and can be selected manually. Manual provider selection stays within that provider's keys.
 2. HTTP 401/403 marks a key as unauthorized and cools it for five minutes; the system tries the next key.
 3. HTTP 402 marks billing/credits exhausted and cools that key for one hour; other providers continue.
 4. HTTP 429 observes `Retry-After` when present, otherwise cools the key for one minute.
-5. HTTP 408/425, 5xx, timeout, and network failures trigger short cooldowns and fallback to another key/provider.
+5. HTTP 408/425, 5xx, timeout, and network failures trigger short cooldowns and fallback to another key/provider. Each attempt is capped at 8 seconds and one Worker request uses at most a 24-second model-routing budget; untried keys remain available on the next request.
 6. HTTP 404 model/endpoint mismatches are isolated to that route and do not disable other providers.
 7. HTTP 400/422 invalid request errors stop fallback because repeating the same malformed request on other keys will not fix it.
-8. Cooldowns are temporary. A key becomes eligible again after its cooldown and can recover automatically. If every key is cooling, only the earliest-expiring key is probed instead of hammering all keys.
+8. Cooldowns are temporary and stored in Cloudflare KV, so separate Worker isolates can share recovery state. A key becomes eligible again after its cooldown and can recover automatically. If every key is cooling, only the earliest-expiring key is probed instead of hammering all keys.
 9. The router reports safe key slot names and failure classes only; never logs or returns credential values.
 10. Provider diagnostics can verify each key without returning its value.
 
