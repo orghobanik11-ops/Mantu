@@ -1,0 +1,112 @@
+# Autonomous Engineering Agent — Architecture and Safety Contract
+
+## Purpose
+
+The Mantu Engineering Agent is a bounded, resumable engineering workflow that can continue through queued tasks without relying on a ChatGPT conversation remaining open. It is a Mantu Platform capability, not an unrestricted self-modifying process.
+
+The agent must make progress in short, independently verifiable units. Each unit ends with a durable checkpoint so a worker restart, provider outage, or deployment interruption does not erase progress.
+
+## Non-goals
+
+- It must not promise uninterrupted execution for a fixed number of hours. Runtime depends on queue availability, provider quotas, configured budgets, and infrastructure limits.
+- It must not merge pull requests, deploy production, modify production databases, change billing, or access/print secrets autonomously.
+- It must not treat model-generated code, test claims, or reviewer output as trusted evidence.
+- It must not modify its own safety policy or grant itself additional permissions.
+
+## Execution model
+
+1. An owner creates an engineering run with a goal, repository, allowed branch, task budget, time budget, and permitted operations.
+2. The planner converts the goal into small tasks with explicit acceptance criteria, dependencies, and a maximum attempt count.
+3. A queue message carries only an opaque task ID and owner ID. The worker reloads authoritative task state from the database.
+4. A worker atomically claims one eligible task using a lease and unique worker token. Duplicate deliveries must not cause duplicate commits or duplicate provider charges.
+5. The worker reads only the approved repository and branch. Model output is a proposed patch, never an instruction to bypass policy.
+6. The patch is applied in an isolated workspace. The worker runs the repository's declared checks with bounded CPU, memory, wall time, output, and no network by default.
+7. A separate reviewer checks the diff against the task acceptance criteria, security policy, and test evidence. Reviewer disagreement or unsupported claims cause a blocked/revision state, not automatic approval.
+8. A successful task stores its diff/commit reference, test results, reviewer result, usage, and audit event in one durable checkpoint. Eligible dependent tasks are then enqueued.
+9. Failed tasks use bounded exponential backoff with jitter. Exhausted or non-retryable tasks move to a dead-letter/blocked state and notify the owner.
+10. The run pauses when its budget is exhausted, approval is required, credentials are missing, or the owner cancels it.
+
+## Suggested durable records
+
+### engineering_runs
+
+- id, owner_user_id, goal, repository, base_ref, work_branch
+- status: draft | queued | running | paused | blocked | completed | failed | cancelled
+- max_tasks, max_attempts_per_task, max_runtime_seconds, max_provider_cost
+- tasks_completed, tasks_failed, budget_used, created_at, updated_at, completed_at
+
+### engineering_tasks
+
+- id, run_id, owner_user_id, sequence, title, instructions, acceptance_criteria
+- depends_on (bounded task ID list), status: queued | claimed | implementing | testing | reviewing | completed | retry_wait | blocked | failed | cancelled
+- attempts, max_attempts, next_run_at, lease_expires_at, worker_id
+- checkpoint (JSONB, bounded and schema-validated), result (bounded), last_error
+- commit_sha, created_at, updated_at, completed_at
+
+### engineering_audit_events
+
+Append-only owner-scoped events for run creation, task planning, claim, patch proposal, test execution, review, retry, approval request, cancellation, and completion. Never store API keys or raw secret values.
+
+## State and concurrency invariants
+
+- Every transition is validated against an explicit state machine.
+- A task may be claimed only when queued/retry-eligible or when its prior lease has expired.
+- Every worker write is conditional on the current worker_id/lease token; stale workers cannot overwrite a newer attempt.
+- Task creation and initial queue intent are atomic (transactional outbox or equivalent); a crash cannot leave a task permanently queued without a dispatch record.
+- Queue delivery is at-least-once; task processing is idempotent.
+- A run cannot exceed its task, time, or provider-cost budget. Budget checks happen before each model call and before dispatching more work.
+- A cancelled or paused run cannot dispatch new tasks. In-flight work must stop at the next safe checkpoint.
+- A dependency must be completed before its dependent task is claimable.
+
+## Permissions and approval gates
+
+Allowed by default:
+- Read the approved repository and selected branch.
+- Create or update a dedicated feature branch.
+- Write commits only to that feature branch after checks pass.
+- Run allowlisted local tests and static analysis in a no-network sandbox.
+- Open/update a draft pull request and attach evidence, if the owner has enabled that permission.
+
+Always require explicit owner approval:
+- Merge any pull request.
+- Deploy to production or change production infrastructure.
+- Apply production database migrations or destructive data changes.
+- Read, rotate, reveal, or modify provider credentials and other secrets.
+- Add network egress, install arbitrary dependencies, or run shell scripts outside the approved sandbox profile.
+- Increase budgets, expand repository scope, or grant new permissions.
+
+The initial release should not automatically open pull requests until GitHub App permissions and patch-sandbox isolation are verified.
+
+## Retry and recovery
+
+- Retry only transient failures (provider timeout/rate limit, temporary queue/database errors, runner interruption).
+- Use exponential backoff with jitter and a hard maximum delay.
+- Do not retry policy violations, invalid patches, missing approvals, invalid credentials, or deterministic test failures without a new patch.
+- Expired leases may be reclaimed, but all writes from the old worker token must fail.
+- Dead-letter handling must persist a final reason and audit event before acknowledging the message.
+- A scheduled reconciler should find queued tasks with no dispatch record, expired leases, and runs whose counters disagree with task state.
+
+## Observability
+
+Expose run status, current task, completed/failed counts, next retry time, last checkpoint, provider usage, estimated cost, and approval blockers. Logs must be structured, bounded, owner-scoped, and redacted. The UI must distinguish model proposal, test evidence, reviewer verdict, and human approval.
+
+## Rollout stages
+
+1. Foundation: schema, state machine, idempotency keys, leases, budget accounting, audit events, queue dispatch/outbox, and reconciler.
+2. Dry-run planner: create plans and checkpoints without repository writes; owner inspects the plan.
+3. Sandbox validation: apply a patch to a disposable workspace and run bounded tests; no commit permission.
+4. Feature-branch commits: enable branch-only writes after independent review and checks pass.
+5. Draft PR workflow: optionally create/update draft PRs and attach test evidence.
+6. Long-running operation: add scheduled reconciliation, pause/resume/cancel, cost/time limits, notifications, and operational dashboards.
+7. Production controls: remain manual-approval-only; no autonomous production deployment.
+
+## Acceptance criteria for the first usable release
+
+- Duplicate queue deliveries do not create duplicate task attempts or commits.
+- Expired leases can be recovered without allowing stale workers to write.
+- A worker crash after patching but before checkpointing is safely recoverable.
+- Every run is bounded by owner-configured task, time, and cost budgets.
+- Pause, resume, and cancel are owner-scoped and audited.
+- A task cannot complete without required test and reviewer evidence.
+- No merge, production deployment, production migration, or secret access can occur without explicit approval.
+- A run can resume after worker restarts and continue from its last durable checkpoint.
