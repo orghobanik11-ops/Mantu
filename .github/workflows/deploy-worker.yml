@@ -35,7 +35,7 @@ jobs:
           node-version: 22
       - name: Install monorepo dependencies
         if: steps.credentials.outputs.configured == 'true'
-        run: npm install
+        run: npm install --no-audit --no-fund
       - name: Deploy Worker
         if: steps.credentials.outputs.configured == 'true'
         uses: cloudflare/wrangler-action@v3
