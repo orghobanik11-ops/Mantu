@@ -64,9 +64,10 @@ describe("Mantu eleven-key provider routing", () => {
   });
 
   it("persists cooldowns in KV so another Worker isolate can respect them", async () => {
-    const put = vi.fn(async () => {});
-    const get = vi.fn(async () => null);
-    const del = vi.fn(async () => {});
+    const store = new Map<string, string>();
+    const put = vi.fn(async (key: string, value: string) => { store.set(key, value); });
+    const get = vi.fn(async (key: string) => store.get(key) ?? null);
+    const del = vi.fn(async (key: string) => { store.delete(key); });
     const kv = { put, get, delete: del };
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response("limited", { status: 429, headers: { "retry-after": "45" } }))
@@ -77,6 +78,13 @@ describe("Mantu eleven-key provider routing", () => {
     });
     expect(result.content).toBe("backup");
     expect(put).toHaveBeenCalledWith(expect.stringContaining("provider-cooldown:"), expect.any(String), expect.objectContaining({ expirationTtl: 60 }));
+    await vi.resetModules();
+    const freshRouter = await import("./index");
+    await expect(freshRouter.chat({ GEMINI_API_KEY1: "kv-first", KEY_HEALTH: kv }, {
+      provider: "gemini", messages: [{ role: "user", content: "second isolate" }],
+    })).rejects.toThrow(/temporarily cooling down/);
+    expect(get).toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
   it("cools down exhausted xAI API credits and does not hammer the same key", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response("payment required", { status: 402 }));
