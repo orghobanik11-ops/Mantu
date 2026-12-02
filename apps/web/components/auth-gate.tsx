@@ -1,0 +1,70 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { AudioLines, ShieldCheck } from "lucide-react";
+import { authClient } from "@/lib/auth-client";
+
+type AuthUser = { id: string; name?: string | null; email?: string | null };
+
+export function AuthGate({ children }: { children: (user: AuthUser) => React.ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    authClient.getSession().then((result: any) => {
+      if (alive) setUser(result?.data?.user ?? result?.data?.session?.user ?? null);
+    }).catch(() => {
+      if (alive) setError("Could not reach the sign-in service. Please retry.");
+    }).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, []);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError("");
+    try {
+      const result: any = mode === "signup"
+        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password })
+        : await authClient.signIn.email({ email: email.trim(), password });
+      if (result?.error) throw new Error(result.error.message || "Authentication failed");
+      const session: any = await authClient.getSession();
+      const signedInUser = session?.data?.user ?? session?.data?.session?.user ?? result?.data?.user;
+      if (!signedInUser) throw new Error("Account created. Please sign in to continue.");
+      setUser(signedInUser);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Authentication failed");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (user) return <>{children(user)}</>;
+  if (loading) return <main className="auth-shell"><div className="auth-card"><div className="auth-logo"><AudioLines size={20}/></div><p>Connecting to Mantu securely…</p></div></main>;
+
+  return <main className="auth-shell">
+    <div className="auth-glow"/>
+    <section className="auth-card">
+      <div className="auth-logo"><AudioLines size={21}/></div>
+      <div className="auth-eyebrow"><ShieldCheck size={12}/> PRIVATE PERSONAL WORKSPACE</div>
+      <h1>{mode === "signin" ? "Welcome back." : "Create your workspace."}</h1>
+      <p className="auth-subtitle">Sign in to continue to your personal AI operating system.</p>
+      <form onSubmit={submit} className="auth-form">
+        {mode === "signup" && <label>Your name<input value={name} onChange={e=>setName(e.target.value)} autoComplete="name" required placeholder="Your name"/></label>}
+        <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" required placeholder="you@example.com"/></label>
+        <label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={8} required placeholder="At least 8 characters"/></label>
+        {error && <div className="auth-error" role="alert">{error}</div>}
+        <button className="auth-submit" disabled={submitting}>{submitting ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}</button>
+      </form>
+      <div className="auth-switch">{mode === "signin" ? "New to Mantu?" : "Already have an account?"} <button onClick={()=>{setMode(mode==="signin"?"signup":"signin");setError("");}}>{mode==="signin"?"Create account":"Sign in"}</button></div>
+      <div className="auth-footnote">Your account and sessions are secured by Neon Auth.</div>
+    </section>
+  </main>;
+}
