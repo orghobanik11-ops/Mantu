@@ -17,11 +17,11 @@ const MAX_BYTES = 256 * 1024;
 const FETCH_TIMEOUT_MS = 8_000;
 
 function allowedHost(hostname: string, allowlist: string[]): boolean {
-  const host = hostname.toLowerCase().replace(/\\.$/, "");
+  const host = hostname.toLowerCase().replace(/\.$/, "");
   if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
       host.endsWith(".internal") || host.endsWith(".test") || host.endsWith(".invalid")) return false;
   // Exact host matching avoids silently trusting arbitrary subdomains.
-  return allowlist.some(item => item.trim().toLowerCase().replace(/\\.$/, "") === host);
+  return allowlist.some(item => item.trim().toLowerCase().replace(/\.$/, "") === host);
 }
 
 export function validateLearningSourceUrl(raw: string, allowlist: string[]): URL {
@@ -29,7 +29,7 @@ export function validateLearningSourceUrl(raw: string, allowlist: string[]): URL
   let url: URL;
   try { url = new URL(raw); } catch { throw new Error("source_url_invalid"); }
   if (url.protocol !== "https:" || url.username || url.password || url.port ||
-      url.hostname.startsWith("[") || /^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(url.hostname) ||
+      url.hostname.startsWith("[") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(url.hostname) ||
       url.hostname.includes(":") || !allowedHost(url.hostname, allowlist)) {
     throw new Error("source_host_not_allowed");
   }
@@ -64,21 +64,21 @@ async function readBounded(response: Response): Promise<string> {
 
 function extractText(raw: string, contentType: string): { title: string; content: string } {
   if (contentType.includes("text/plain")) {
-    const content = raw.replace(/\\r/g, "").trim();
+    const content = raw.replace(/\r/g, "").trim();
     return { title: "", content };
   }
-  const title = raw.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]
-    ?.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 300) ?? "";
+  const title = raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
+    ?.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) ?? "";
   const content = raw
-    .replace(/<!--[\\s\\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg)[^>]*>[\\s\\S]*?<\\/\\1>/gi, " ")
-    .replace(/<(br|\\/p|\\/div|\\/li|\\/h[1-6]|\\/article|\\/section)[^>]*>/gi, "\\n")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/article|\/section)[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
-    .replace(/&#(\\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
     .replace(/&quot;/gi, '"').replace(/&#39;/g, "'")
-    .replace(/[ \\t]+/g, " ").replace(/\\n\\s*\\n+/g, "\\n").trim();
+    .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
   return { title, content };
 }
 
