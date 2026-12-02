@@ -53,6 +53,10 @@ function safeFileName(value) {
     .slice(0, 180) || "upload.bin";
 }
 
+function headerFileName(value) {
+  return safeFileName(value).replace(/[^\x20-\x7e]/g, "_").replace(/["\\\\]/g, "_");
+}
+
 async function identityFrom(request) {
   const header = request.headers.get("authorization") || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
@@ -120,7 +124,7 @@ async function uploadFile(request, userId) {
     Body: bytes,
     ContentLength: bytes.byteLength,
     ContentType: mimeType,
-    ContentDisposition: `attachment; filename="${fileName.replace(/["\\\\]/g, "_")}"`,
+    ContentDisposition: `attachment; filename="${headerFileName(fileName)}"`,
     Metadata: { userId: String(userId), fileId: id, sha256: checksum },
   }));
 
@@ -154,7 +158,7 @@ async function downloadFile(userId, fileId) {
   const command = new GetObjectCommand({
     Bucket: BUCKET,
     Key: file.storage_key,
-    ResponseContentDisposition: `attachment; filename="${safeName.replace(/["\\\\]/g, "_")}"`,
+    ResponseContentDisposition: `attachment; filename="${headerFileName(safeName)}"`,
     ResponseContentType: file.mime_type || "application/octet-stream",
   });
   const url = await getSignedUrl(s3, command, { expiresIn: DOWNLOAD_URL_TTL });
