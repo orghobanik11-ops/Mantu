@@ -1,10 +1,12 @@
 import { createDatabase } from "@mantu/db";
 import { chat, type RouterEnv } from "@mantu/ai-router";
 import { buildFoundationalCurriculum } from "@mantu/learning-core";
+import { validateLearningSourceUrl } from "./source-ingestion.js";
 
 type LearningEnv = {
   [key: string]: unknown;
   LEARNING_DATABASE_URL?: string;
+  LEARNING_SOURCE_HOSTS?: string;
   XAI_API_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
   LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
@@ -331,12 +333,16 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       }
       const input = body.input && typeof body.input === "object" && !Array.isArray(body.input) ? body.input : {};
       if (body.job_type === "ingest") {
-        if (!Array.isArray((input as Record<string, unknown>).sources) ||
-            ((input as Record<string, unknown>).sources as unknown[]).length < 1 ||
-            ((input as Record<string, unknown>).sources as unknown[]).length > 5 ||
-            ((input as Record<string, unknown>).sources as unknown[]).some(source =>
-              typeof source !== "string" || source.length > 2048 || !source.startsWith("https://"))) {
+        const sources = (input as Record<string, unknown>).sources;
+        if (!Array.isArray(sources) || sources.length < 1 || sources.length > 5 ||
+            sources.some(source => typeof source !== "string" || source.length > 2048)) {
           return json({ error: "ingest_requires_1_to_5_https_source_urls" }, 400);
+        }
+        const allowedHosts = (env.LEARNING_SOURCE_HOSTS ?? "").split(",").map(host => host.trim()).filter(Boolean);
+        if (!allowedHosts.length) return json({ error: "source_allowlist_not_configured" }, 503);
+        for (const source of sources as string[]) {
+          try { validateLearningSourceUrl(source, allowedHosts); }
+          catch { return json({ error: "source_url_not_allowed" }, 400); }
         }
       }
       if (JSON.stringify(input).length > 10_000) return json({ error: "job_input_too_large" }, 413);
