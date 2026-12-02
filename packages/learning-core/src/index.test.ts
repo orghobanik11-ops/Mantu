@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFoundationalCurriculum, canTransitionJob, selectTeacherPanel, summarizeDebate, transitionLearningJob, validateKnowledgeCandidate, parseAssessmentDraft, gradeAssessment, type LearningJob } from "./index";
+import { buildFoundationalCurriculum, canTransitionJob, selectTeacherPanel, summarizeDebate, transitionLearningJob, validateKnowledgeCandidate, parseAssessmentDraft, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, type LearningJob } from "./index";
 describe("learning job lifecycle", () => {
  const job: LearningJob = { id:"job-1", topic:"testing", status:"queued", attempts:0, idempotencyKey:"topic:testing:v1" };
  it("supports checkpointed progress",()=>{ expect(canTransitionJob("queued","claimed")).toBe(true); expect(transitionLearningJob(job,"claimed","lease").checkpoint).toBe("lease"); });
