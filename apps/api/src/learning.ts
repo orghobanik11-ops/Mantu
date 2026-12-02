@@ -330,6 +330,15 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         return json({ error: "idempotency_key_must_be_8_to_120_characters" }, 400);
       }
       const input = body.input && typeof body.input === "object" && !Array.isArray(body.input) ? body.input : {};
+      if (body.job_type === "ingest") {
+        if (!Array.isArray((input as Record<string, unknown>).sources) ||
+            ((input as Record<string, unknown>).sources as unknown[]).length < 1 ||
+            ((input as Record<string, unknown>).sources as unknown[]).length > 5 ||
+            ((input as Record<string, unknown>).sources as unknown[]).some(source =>
+              typeof source !== "string" || source.length > 2048 || !source.startsWith("https://"))) {
+          return json({ error: "ingest_requires_1_to_5_https_source_urls" }, 400);
+        }
+      }
       if (JSON.stringify(input).length > 10_000) return json({ error: "job_input_too_large" }, 413);
       const ownedTopic = await sql`
         select t.id, t.title, t.description
