@@ -709,7 +709,7 @@ export default {
             where id = ${task_id}::uuid and workflow_run_id = ${workflow_run_id}::uuid
             limit 1
           `;
-          const existingInput = existing[0]?.input as Record<string, unknown> | undefined;
+          const existingInput = typeof existing[0]?.input === "string" ? JSON.parse(existing[0].input) as Record<string, unknown> : existing[0]?.input as Record<string, unknown> | undefined;
           if (existing[0]?.status === "completed" && existingInput?.role && existingInput.role !== "master_brain") {
             await enqueueMasterIfReady(workflow_run_id);
           }
