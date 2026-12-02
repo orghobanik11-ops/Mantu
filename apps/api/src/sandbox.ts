@@ -16,7 +16,6 @@ export type SandboxExecutionResult = {
   runtime: "cloudflare_dynamic_worker"; language: "javascript"; network: "disabled";
 };
 const MAX_CODE_BYTES = 8_000;
-const MAX_OUTPUT_BYTES = 12_000;
 const WALL_TIMEOUT_MS = 2_000;
 function boundedText(value: unknown, max: number): string {
   let text: string;
