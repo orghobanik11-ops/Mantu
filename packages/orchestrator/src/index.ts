@@ -98,3 +98,17 @@ export function masterBrainSystemPrompt(profile: TaskProfile): string {
     "Require explicit approval before destructive, irreversible, financial, public, or externally visible actions. Do not expose secrets, credentials, private reasoning, or internal chain-of-thought."
   ].join("\n");
 }
+
+export type SpecialistAgentType = "researcher" | "builder" | "connector" | "memory_curator";
+
+export function specialistAgentTypes(profile: TaskProfile): SpecialistAgentType[] {
+  const candidates: Record<TaskProfile["category"], SpecialistAgentType[]> = {
+    conversation: [],
+    research: ["researcher", "memory_curator", "builder"],
+    creation: ["builder", "researcher", "connector"],
+    engineering: ["researcher", "builder", "connector"],
+    planning: ["researcher", "connector", "memory_curator"],
+  };
+  if (profile.complexity === "low") return [];
+  return candidates[profile.category].slice(0, Math.max(1, profile.maxParallelAgents));
+}
