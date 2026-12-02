@@ -112,3 +112,96 @@ export function specialistAgentTypes(profile: TaskProfile): SpecialistAgentType[
   if (profile.complexity === "low") return [];
   return candidates[profile.category].slice(0, Math.max(1, profile.maxParallelAgents));
 }
+
+
+/** Durable lifecycle for bounded, resumable engineering tasks. */
+export type EngineeringTaskStatus =
+  | "queued" | "claimed" | "implementing" | "testing" | "reviewing"
+  | "retry_wait" | "blocked" | "completed" | "failed" | "cancelled";
+
+const ENGINEERING_TASK_TRANSITIONS: Record<EngineeringTaskStatus, readonly EngineeringTaskStatus[]> = {
+  queued: ["claimed", "blocked", "cancelled"],
+  claimed: ["implementing", "retry_wait", "blocked", "failed", "cancelled"],
+  implementing: ["testing", "retry_wait", "blocked", "failed", "cancelled"],
+  testing: ["reviewing", "retry_wait", "blocked", "failed", "cancelled"],
+  reviewing: ["implementing", "completed", "retry_wait", "blocked", "failed", "cancelled"],
+  retry_wait: ["queued", "blocked", "failed", "cancelled"],
+  blocked: ["queued", "cancelled"],
+  completed: [],
+  failed: [],
+  cancelled: [],
+};
+
+export function canTransitionEngineeringTask(
+  from: EngineeringTaskStatus,
+  to: EngineeringTaskStatus,
+): boolean {
+  return ENGINEERING_TASK_TRANSITIONS[from].includes(to);
+}
+
+export function transitionEngineeringTask(
+  current: EngineeringTaskStatus,
+  next: EngineeringTaskStatus,
+): EngineeringTaskStatus {
+  if (!canTransitionEngineeringTask(current, next)) {
+    throw new Error(`Invalid engineering task transition: ${current} -> ${next}`);
+  }
+  return next;
+}
+
+export function canRetryEngineeringTask(
+  attempt: number,
+  maxAttempts: number,
+  failure: "transient" | "deterministic" | "policy" | "approval_required",
+): boolean {
+  return failure === "transient"
+    && Number.isInteger(attempt) && Number.isInteger(maxAttempts)
+    && attempt >= 0 && maxAttempts > 0 && attempt < maxAttempts;
+}
+
+export function engineeringRetryDelayMs(attempt: number, baseMs = 1_000, capMs = 300_000): number {
+  if (!Number.isFinite(attempt) || !Number.isFinite(baseMs) || !Number.isFinite(capMs)
+    || attempt < 0 || baseMs < 0 || capMs < 0) {
+    throw new Error("Invalid engineering retry delay parameters");
+  }
+  const exponent = Math.min(Math.floor(attempt), 20);
+  return Math.min(capMs, baseMs * 2 ** exponent);
+}
+
+export type EngineeringRunBudget = {
+  tasksCompleted: number;
+  tasksInFlight: number;
+  maxTasks: number;
+  elapsedMs: number;
+  maxRuntimeMs: number;
+  spentCost: number;
+  maxCost: number;
+};
+
+export function canDispatchEngineeringTask(budget: EngineeringRunBudget): boolean {
+  const values = Object.values(budget);
+  if (values.some(value => !Number.isFinite(value) || value < 0)) return false;
+  return budget.tasksCompleted + budget.tasksInFlight < budget.maxTasks
+    && budget.elapsedMs < budget.maxRuntimeMs
+    && budget.spentCost < budget.maxCost;
+}
+
+/** Stable across queue redelivery; changes only when a new attempt is intentionally started. */
+export function engineeringTaskIdempotencyKey(runId: string, taskId: string, attempt: number): string {
+  if (!runId.trim() || !taskId.trim() || !Number.isInteger(attempt) || attempt < 1) {
+    throw new Error("Invalid engineering task idempotency input");
+  }
+  return `engineering:${runId}:${taskId}:attempt:${attempt}`;
+}
+
+/** A worker may continue only while it still owns the current, unexpired lease. */
+export function ownsEngineeringLease(
+  workerId: string,
+  currentWorkerId: string | null,
+  leaseExpiresAtMs: number | null,
+  nowMs = Date.now(),
+): boolean {
+  return Boolean(workerId && currentWorkerId === workerId
+    && leaseExpiresAtMs !== null && Number.isFinite(leaseExpiresAtMs)
+    && leaseExpiresAtMs > nowMs);
+}
