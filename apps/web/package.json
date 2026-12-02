@@ -12,7 +12,7 @@
     "next": "^15.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "@neon/auth": "^1.0.0"
+    "@neondatabase/auth": "^0.7.0-beta"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
