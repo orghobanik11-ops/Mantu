@@ -1,5 +1,5 @@
 export type ProviderName = "gemini" | "xai" | "openrouter";
-export type RouterEnv = { [key: string]: string | undefined };
+export type RouterEnv = { [key: string]: string | undefined; KEY_HEALTH?: { get(key: string): Promise<string | null>; put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>; delete(key: string): Promise<void> } };
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 export type RouteRequest = {
   messages: ChatMessage[];
@@ -34,7 +34,7 @@ function numberedKeys(env: RouterEnv, pattern: RegExp): Array<{ name: string; va
 function candidates(env: RouterEnv, requested?: ProviderName, model?: string): Candidate[] {
   const providers: ProviderName[] = requested ? [requested] : ["gemini", "xai", "openrouter"];
   return providers.flatMap(provider => numberedKeys(env, KEY_PATTERNS[provider]).map(item => ({
-    provider, keyName: item.name, keyId: `${item.name}:${item.value.length}:${item.value.slice(-4)}`, key: item.value, model: model || DEFAULT_MODELS[provider],
+    provider, keyName: item.name, keyId: `${item.name}:${hashKey(item.value)}`, key: item.value, model: model || DEFAULT_MODELS[provider],
   })));
 }
 function geminiContents(messages: ChatMessage[]) {
@@ -97,13 +97,33 @@ function classifyHttp(response: Response): { reason: string; cooldown: number; r
   if (status === 404) return { reason: "model_or_endpoint_not_found", cooldown: 60_000, retryable: true };
   return { reason: "provider_http_error", cooldown: 10_000, retryable: true };
 }
-function setCooldown(route: Candidate, duration: number) {
-  if (duration > 0) keyCooldowns.set(route.keyId, Date.now() + duration);
+function hashKey(value: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(16);
 }
-function keyIsCooling(route: Candidate) {
-  const until = keyCooldowns.get(route.keyId) ?? 0;
-  if (until <= Date.now()) { keyCooldowns.delete(route.keyId); return false; }
-  return true;
+async function setCooldown(env: RouterEnv, route: Candidate, duration: number) {
+  if (duration <= 0) return;
+  const until = Date.now() + duration;
+  keyCooldowns.set(route.keyId, until);
+  try {
+    await env.KEY_HEALTH?.put(`provider-cooldown:${route.keyId}`, String(until), { expirationTtl: Math.max(60, Math.ceil(duration / 1000)) });
+  } catch { /* isolate-local cooldown remains as a fallback */ }
+}
+async function getCooldownUntil(env: RouterEnv, route: Candidate): Promise<number> {
+  const local = keyCooldowns.get(route.keyId) ?? 0;
+  if (local > Date.now()) return local;
+  try {
+    const stored = await env.KEY_HEALTH?.get(`provider-cooldown:${route.keyId}`);
+    const until = stored ? Number(stored) : 0;
+    if (Number.isFinite(until) && until > Date.now()) {
+      keyCooldowns.set(route.keyId, until);
+      return until;
+    }
+    if (stored) await env.KEY_HEALTH?.delete(`provider-cooldown:${route.keyId}`);
+  } catch { /* fall back to isolate-local state */ }
+  keyCooldowns.delete(route.keyId);
+  return 0;
 }
 function parseContent(provider: ProviderName, payload: Record<string, any>): string {
   if (provider === "gemini") return (payload.candidates?.[0]?.content?.parts ?? []).map((part: { text?: string }) => part.text ?? "").join("");
@@ -114,15 +134,16 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
   const routes = candidates(env, input.provider, input.provider ? input.model : undefined);
   if (!routes.length) throw new Error(input.provider ? `No configured API key for ${input.provider}` : "No AI provider API keys are configured");
   const failures: Failure[] = [];
-  const eligible = routes.filter(route => !keyIsCooling(route));
-  const attemptList = eligible.length ? eligible : [routes.reduce((earliest, route) => (keyCooldowns.get(route.keyId) ?? 0) < (keyCooldowns.get(earliest.keyId) ?? 0) ? route : earliest)]; // probe only the earliest-expiring key when all are cooling.
+  const cooldowns = await Promise.all(routes.map(async route => ({ route, until: await getCooldownUntil(env, route) })));
+  const eligible = cooldowns.filter(item => item.until <= Date.now()).map(item => item.route);
+  const attemptList = eligible.length ? eligible : [cooldowns.reduce((earliest, item) => item.until < earliest.until ? item : earliest).route]; // probe only the earliest-expiring key when all are cooling.
   for (const route of attemptList) {
     try {
       const response = await callCandidate(route, input);
       if (!response.ok) {
         const policy = classifyHttp(response);
         const cooldown = response.status === 429 ? retryAfterMs(response, policy.cooldown) : policy.cooldown;
-        setCooldown(route, cooldown);
+        await setCooldown(env, route, cooldown);
         failures.push({ provider: route.provider, key_name: route.keyName, status: response.status, reason: policy.reason, ...(cooldown ? { retry_after_ms: cooldown } : {}) });
         if (!policy.retryable) throw new Error(`MANTU_REQUEST_ERROR:${policy.reason}`);
         continue;
@@ -130,11 +151,12 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       const payload = await response.json() as Record<string, any>;
       const content = parseContent(route.provider, payload);
       if (!content) {
-        setCooldown(route, 10_000);
+        await setCooldown(env, route, 10_000);
         failures.push({ provider: route.provider, key_name: route.keyName, reason: "empty_model_response", retry_after_ms: 10_000 });
         continue;
       }
       keyCooldowns.delete(route.keyId);
+      try { await env.KEY_HEALTH?.delete(`provider-cooldown:${route.keyId}`); } catch {}
       const rawUsage = payload.usage ?? payload.usageMetadata ?? {};
       const actualModel = typeof payload.model === "string" ? payload.model
         : typeof payload.modelVersion === "string" ? payload.modelVersion : route.model;
