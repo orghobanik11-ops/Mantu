@@ -512,7 +512,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         with updated as (
           update learning.assessments
           set answers = ${JSON.stringify(body.artifacts)}::jsonb, score = null, passed = null,
-            evaluation = (evaluation - 'reviews' - 'review_summary' - 'review_failures' - 'approval')
+            evaluation = (evaluation - 'reviews' - 'review_summary' - 'review_failures' - 'approval' - 'runtime_execution')
               || '{"practical_status":"submitted","sandbox_execution":"not_available"}'::jsonb,
             assessed_at = now()
           where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
@@ -521,7 +521,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           returning id, evaluation
         ),
         skill_update as (
-          update learning.skills s set test_results = s.test_results || '{"practical_status":"artifact_submitted","execution":"not_run"}'::jsonb,
+          update learning.skills s set test_results = (s.test_results - 'runtime_execution') || '{"practical_status":"artifact_submitted","execution":"not_run"}'::jsonb,
             updated_at = now()
           where s.id = (select (evaluation->>'skill_id')::uuid from updated)
             and s.owner_user_id = ${ownerId}::uuid and s.status = 'draft' returning id
@@ -771,7 +771,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           update learning.skills s set status = 'approved',
             test_results = s.test_results || jsonb_build_object(
               'human_approved_at', now(), 'human_approved_by', ${ownerId}::text,
-              'approval_basis', 'static_artifact_review_only', 'sandbox_execution', 'not_available'
+              'approval_basis', 'static_artifact_review_only', 'sandbox_execution', 'not_used_for_approval'
             ), updated_at = now()
           where s.id = (select (evaluation->>'skill_id')::uuid from target)
             and s.owner_user_id = ${ownerId}::uuid and s.status = 'draft' returning id
@@ -780,7 +780,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           update learning.assessments a set evaluation = a.evaluation || jsonb_build_object(
             'practical_status', 'human_approved_static_review_only',
             'approval', jsonb_build_object('approved_at', now(), 'approved_by', ${ownerId}::text,
-              'basis', 'static_artifact_review_only', 'sandbox_execution', 'not_available')
+              'basis', 'static_artifact_review_only', 'sandbox_execution', 'not_used_for_approval')
           )
           where a.id = (select id from target) and exists (select 1 from skill_update) returning id
         ),
