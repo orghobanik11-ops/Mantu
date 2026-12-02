@@ -280,3 +280,36 @@ export function summarizePracticalReviews(reviews: PracticalReview[], threshold 
     reasons,
   };
 }
+
+
+export type SandboxCodeArtifact = { taskId: string; artifact: string; artifactType: "code" };
+export type SandboxExecutionPolicy = {
+  language: "javascript";
+  maxArtifacts: 3;
+  maxCodeBytes: 8_000;
+  cpuMs: 50;
+  wallTimeoutMs: 2_000;
+  network: "disabled";
+};
+/** Fixed server policy: callers cannot raise limits or request network access. */
+export const PRACTICAL_SANDBOX_POLICY: SandboxExecutionPolicy = Object.freeze({
+  language: "javascript", maxArtifacts: 3, maxCodeBytes: 8_000,
+  cpuMs: 50, wallTimeoutMs: 2_000, network: "disabled",
+});
+export function validateSandboxCodeArtifacts(artifacts: unknown): { accepted: boolean; reasons: string[]; codeArtifacts: SandboxCodeArtifact[] } {
+  if (!Array.isArray(artifacts)) return { accepted: false, reasons: ["sandbox_artifacts_invalid"], codeArtifacts: [] };
+  const codeArtifacts = artifacts.filter((item): item is SandboxCodeArtifact =>
+    !!item && typeof item === "object" && !Array.isArray(item) && (item as Record<string, unknown>).artifactType === "code"
+  );
+  const reasons: string[] = [];
+  if (codeArtifacts.length === 0) reasons.push("sandbox_no_code_artifacts");
+  if (codeArtifacts.length > PRACTICAL_SANDBOX_POLICY.maxArtifacts) reasons.push("sandbox_too_many_code_artifacts");
+  const taskIds = new Set<string>();
+  for (const item of codeArtifacts) {
+    if (typeof item.taskId !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(item.taskId) || taskIds.has(item.taskId)) reasons.push("sandbox_artifact_task_invalid");
+    taskIds.add(item.taskId);
+    if (typeof item.artifact !== "string" || !item.artifact.trim()) reasons.push("sandbox_code_empty");
+    else if (new TextEncoder().encode(item.artifact).byteLength > PRACTICAL_SANDBOX_POLICY.maxCodeBytes) reasons.push("sandbox_code_too_large");
+  }
+  return { accepted: reasons.length === 0, reasons: [...new Set(reasons)], codeArtifacts };
+}
