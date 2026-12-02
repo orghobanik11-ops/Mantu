@@ -13,3 +13,5 @@ The eventual web Worker needs server environment values `MANTU_API_URL` and `NEX
 A separate GitHub Actions workflow now runs the non-destructive vinext initializer in an isolated branch, builds it, re-runs backend checks, and opens a review pull request. It does not deploy or overwrite the current Next.js setup on main.
 
 Generated dependencies and build output are excluded from the automated setup branch; only source, configuration, and lockfile changes are committed for review.
+
+The setup workflow now relies on the repository-wide ignore rules when staging generated changes, preventing installed packages from entering the PR.
