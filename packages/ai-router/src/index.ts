@@ -33,7 +33,7 @@ function numberedKeys(env: RouterEnv, pattern: RegExp): Array<{ name: string; va
     .map(([name, value]) => ({ name, value: value as string }));
 }
 function candidates(env: RouterEnv, requested?: ProviderName, model?: string): Candidate[] {
-  const providers: ProviderName[] = requested ? [requested] : ["gemini", "xai", "openrouter"];
+  const providers: ProviderName[] = requested ? [requested] : ["gemini", "openrouter", "xai"];
   return providers.flatMap(provider => numberedKeys(env, KEY_PATTERNS[provider]).map(item => ({
     provider, keyName: item.name, keyId: `${item.name}:${hashKey(item.value)}`, key: item.value, model: model || DEFAULT_MODELS[provider],
   })));
@@ -46,7 +46,7 @@ function geminiContents(messages: ChatMessage[]) {
   }));
   return system ? { contents, systemInstruction: { parts: [{ text: system }] } } : { contents };
 }
-async function callCandidate(route: Candidate, input: RouteRequest): Promise<Response> {
+async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: number): Promise<Response> {
   if (route.provider === "gemini") {
     return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(route.model)}:generateContent`, {
       method: "POST",
@@ -58,7 +58,7 @@ async function callCandidate(route: Candidate, input: RouteRequest): Promise<Res
           ...(input.max_tokens !== undefined ? { maxOutputTokens: input.max_tokens } : {}),
         },
       }),
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   }
   const base = route.provider === "xai" ? "https://api.x.ai/v1" : "https://openrouter.ai/api/v1";
@@ -135,12 +135,18 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
   const routes = candidates(env, input.provider, input.provider ? input.model : undefined);
   if (!routes.length) throw new Error(input.provider ? `No configured API key for ${input.provider}` : "No AI provider API keys are configured");
   const failures: Failure[] = [];
+  const requestDeadline = Date.now() + 24_000;
   const cooldowns = await Promise.all(routes.map(async route => ({ route, until: await getCooldownUntil(env, route) })));
   const eligible = cooldowns.filter(item => item.until <= Date.now()).map(item => item.route);
   const attemptList = eligible.length ? eligible : [cooldowns.reduce((earliest, item) => item.until < earliest.until ? item : earliest).route]; // probe only the earliest-expiring key when all are cooling.
   for (const route of attemptList) {
+    const remainingMs = requestDeadline - Date.now();
+    if (remainingMs < 1_000) {
+      failures.push({ provider: route.provider, key_name: route.keyName, reason: "request_time_budget_exhausted" });
+      break;
+    }
     try {
-      const response = await callCandidate(route, input);
+      const response = await callCandidate(route, input, Math.min(8_000, remainingMs));
       if (!response.ok) {
         const policy = classifyHttp(response);
         const cooldown = response.status === 429 ? retryAfterMs(response, policy.cooldown) : policy.cooldown;
