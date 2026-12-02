@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "@neon/config": "^1.14.13"
   }
 }
