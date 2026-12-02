@@ -183,6 +183,30 @@ export default {
       } catch (error) { return json({ error: "conversation_list_failed", detail: safeError(error) }, 502); }
     }
 
+    const conversationMessagesMatch = url.pathname.match(/^\/conversations\/([0-9a-f-]{36})\/messages$/i);
+    if (conversationMessagesMatch && request.method === "GET") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      const conversationId = conversationMessagesMatch[1];
+      if (!UUID_RE.test(conversationId)) return json({ error: "invalid_conversation_id" }, 400);
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`select id from public.app_users where auth_subject = ${identity.subject} limit 1`;
+        if (!users.length) return json({ messages: [] });
+        const messages = await sql`
+          select m.id, m.role, m.content, m.model_provider, m.model_id, m.created_at
+          from public.messages m
+          inner join public.conversations c on c.id = m.conversation_id
+          where c.id = ${conversationId}::uuid and c.user_id = ${users[0].id}::uuid
+          order by m.created_at asc limit 200
+        `;
+        return json({ messages });
+      } catch (error) {
+        return json({ error: "conversation_messages_failed", detail: safeError(error) }, 502);
+      }
+    }
+
     if (url.pathname === "/" && request.method === "GET") {
       return json({ name: "Mantu", message: "Mantu API is running", health: "/health" });
     }
