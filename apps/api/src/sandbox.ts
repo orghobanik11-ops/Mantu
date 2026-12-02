@@ -50,7 +50,7 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
             if (value.length > 30) items.push("[truncated]");
             return items;
           }
-          const output = {};
+          const output = Object.create(null);
           let count = 0;
           for (const key in value) {
             if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
