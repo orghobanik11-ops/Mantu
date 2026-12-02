@@ -718,7 +718,7 @@ export default {
         }
 
         const specialistRows = await sql`
-          select task_name, input->>'role' as role, output
+          select task_name, input->>'role' as role, left(output->>'content', 6000) as findings
           from public.agent_tasks
           where workflow_run_id = ${workflow_run_id}::uuid
             and id <> ${task_id}::uuid
