@@ -1,7 +1,7 @@
 import { createDatabase } from "@mantu/db";
 import { buildFoundationalCurriculum } from "@mantu/learning-core";
 
-type LearningEnv = { DATABASE_URL?: string; LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> } };
+type LearningEnv = { DATABASE_URL?: string; LEARNING_DATABASE_URL?: string; LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> } };
 type Identity = { subject: string; name: string | null; email: string | null };
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -22,10 +22,11 @@ async function resolveOwner(sql: ReturnType<typeof createDatabase>["sql"], ident
 export async function handleLearningRequest(request: Request, env: LearningEnv, identity: Identity): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/learning/")) return null;
-  if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+  const databaseUrl = env.LEARNING_DATABASE_URL ?? env.DATABASE_URL;
+  if (!databaseUrl) return json({ error: "learning_database_not_configured" }, 503);
 
   try {
-    const { sql } = createDatabase(env.DATABASE_URL);
+    const { sql } = createDatabase(databaseUrl);
     const ownerId = await resolveOwner(sql, identity);
 
     if (url.pathname === "/learning/overview" && request.method === "GET") {
