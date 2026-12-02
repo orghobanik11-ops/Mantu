@@ -32,6 +32,17 @@ describe("Learning Master assessment API", () => {
     vi.mocked(createDatabase).mockReturnValue({ sql } as any);
   });
 
+  it("does not expose assessment answer keys before submission", async () => {
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/assessments"),
+      { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(200);
+    const query = calls.find(call => call.query.includes("from learning.assessments a"));
+    expect(query).toBeDefined();
+    expect(query!.query).toContain("case when a.score is not null then a.evaluation->'review' else null end");
+    expect(query!.query).toContain("'options', question->'options'");
+    expect(query!.query).not.toContain("correctOptionIndex");
+  });
+
   it("grades submitted answers on the server and never accepts a client score", async () => {
     const response = await handleLearningRequest(new Request(
       `https://mantu.test/learning/assessments/${assessmentId}/submit`,
