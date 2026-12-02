@@ -1,80 +1,71 @@
-import { describe, expect, it, vi, afterEach } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { chat, providerStatus, verifyProviderKeys } from "./index";
-
 afterEach(() => vi.unstubAllGlobals());
 
-describe("Mantu configured provider keys", () => {
-  it("counts all eleven numbered provider keys without exposing values", () => {
-    expect(providerStatus({
-      GEMINI_API_KEY1: "g1", GEMINI_API_KEY2: "g2", GEMINI_API_KEY3: "g3", GEMINI_API_KEY4: "g4",
-      Grok_API_KEY1: "x1", GROK_API_KEY2: "x2", GROK_API_KEY3: "x3", GROK_API_KEY4: "x4", GROK_API_KEY5: "x5",
-      OPEN_ROUTER_KEY1: "o1", OPEN_ROUTER_KEY2: "o2",
-    })).toEqual({ gemini: 4, xai: 5, xai_enabled: false, openrouter: 2 });
+describe("Mantu eleven-key provider routing", () => {
+  const elevenKeys = {
+    GEMINI_API_KEY1: "g1", GEMINI_API_KEY2: "g2", GEMINI_API_KEY3: "g3", GEMINI_API_KEY4: "g4",
+    Grok_API_KEY1: "x1", GROK_API_KEY2: "x2", GROK_API_KEY3: "x3", GROK_API_KEY4: "x4", GROK_API_KEY5: "x5",
+    OPEN_ROUTER_KEY1: "o1", OPEN_ROUTER_KEY2: "o2",
+  };
+  it("detects all eleven keys and never exposes values", () => {
+    expect(providerStatus(elevenKeys)).toMatchObject({ gemini: 4, xai: 5, openrouter: 2, total: 11 });
+    expect(JSON.stringify(providerStatus(elevenKeys))).not.toContain('"g1"');
   });
-
   it("keeps manual provider selection strict", async () => {
-    await expect(chat({ Grok_API_KEY1: "configured" }, {
-      provider: "gemini", messages: [{ role: "user", content: "hello" }],
-    })).rejects.toThrow(/No configured API key for gemini/);
+    await expect(chat({ Grok_API_KEY1: "x1" }, { provider: "gemini", messages: [{ role: "user", content: "hi" }] }))
+      .rejects.toThrow(/No configured API key for gemini/);
   });
-
-
-  it("does not call the paid xAI API unless explicitly enabled", async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(chat({ Grok_API_KEY1: "xai-key" }, {
-      provider: "xai", messages: [{ role: "user", content: "hello" }],
-    })).rejects.toThrow(/xai_api_disabled_paid_provider/);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("falls back from Gemini to xAI after an HTTP error", async () => {
+  it("uses Grok keys automatically after Gemini keys are exhausted", async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("unavailable", { status: 503 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), {
-        status: 200, headers: { "content-type": "application/json" },
-      }));
+      .mockResolvedValueOnce(new Response("rate limit", { status: 429, headers: { "retry-after": "30" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "Grok result" } }], model: "grok-test" }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    const result = await chat({ GEMINI_API_KEY1: "gemini-key", Grok_API_KEY1: "xai-key", ALLOW_PAID_XAI_API: "true" }, {
-      messages: [{ role: "user", content: "hello" }],
-    });
+    const result = await chat({ GEMINI_API_KEY1: "g1", Grok_API_KEY1: "x1" }, { messages: [{ role: "user", content: "hi" }] });
     expect(result.provider).toBe("xai");
+    expect(result.content).toBe("Grok result");
     expect(result.fallback_count).toBe(1);
-    expect(result.content).toBe("ok");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
-
-  it("rotates through multiple keys for the same provider", async () => {
+  it("rotates to the next key after 429 and later allows the first key to recover", async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("rate limited", { status: 429 }))
+      .mockResolvedValueOnce(new Response("limited", { status: 429, headers: { "retry-after": "60" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "second key" }] } }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "recovered first key" }] } }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const env = { GEMINI_API_KEY1: "first", GEMINI_API_KEY2: "second" };
+    const first = await chat(env, { provider: "gemini", messages: [{ role: "user", content: "hi" }] });
+    expect(first.content).toBe("second key");
+    const second = await chat(env, { provider: "gemini", messages: [{ role: "user", content: "hi" }] });
+    expect(second.content).toBe("recovered first key");
+  });
+  it("moves past unauthorized credentials and preserves safe failure metadata", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response("unauthorized", { status: 401 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    const result = await chat({ GEMINI_API_KEY1: "first", GEMINI_API_KEY2: "second" }, {
-      provider: "gemini", messages: [{ role: "user", content: "hello" }],
+    const result = await chat({ GEMINI_API_KEY1: "secret-a", GEMINI_API_KEY2: "secret-b" }, {
+      provider: "gemini", messages: [{ role: "user", content: "hi" }],
     });
-    expect(result.provider).toBe("gemini");
     expect(result.content).toBe("ok");
-    expect(result.fallback_count).toBe(1);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("provider credential diagnostics", () => {
-  it("checks numbered keys without returning their values", async () => {
-    const fetchMock = vi.fn(async (url: string | URL) => new Response(null, {
-      status: String(url).includes("api.x.ai") ? 401 : 200,
-    }));
-    vi.stubGlobal("fetch", fetchMock);
-    const result = await verifyProviderKeys({
-      GEMINI_API_KEY1: "secret-gemini",
-      Grok_API_KEY1: "secret-grok",
-      OPEN_ROUTER_KEY1: "secret-openrouter",
-      OPEN_ROUTER_KEY2: "secret-openrouter-2",
-    });
-    expect(result).toHaveLength(4);
-    expect(result.find(item => item.provider === "xai")?.status).toBe("disabled_paid_provider");
+    expect(result.failed_keys[0]).toMatchObject({ key_name: "GEMINI_API_KEY1", reason: "invalid_or_unauthorized_key" });
     expect(JSON.stringify(result)).not.toContain("secret-");
-    expect(result.filter(item => item.provider === "openrouter")).toHaveLength(2);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+  it("handles timeouts by moving to the next provider", async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error("timeout"), { name: "TimeoutError" }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "OpenRouter result" } }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ GEMINI_API_KEY1: "g1", OPEN_ROUTER_KEY1: "o1" }, { messages: [{ role: "user", content: "hi" }] });
+    expect(result.provider).toBe("openrouter");
+    expect(result.content).toBe("OpenRouter result");
+  });
+  it("does not leak key values from provider diagnostics", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await verifyProviderKeys(elevenKeys);
+    expect(result).toHaveLength(11);
+    expect(JSON.stringify(result)).not.toContain('"g1"');
+    expect(JSON.stringify(result)).not.toContain('"x1"');
   });
 });
