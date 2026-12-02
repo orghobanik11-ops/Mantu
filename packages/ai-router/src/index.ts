@@ -1,9 +1,8 @@
-export type ProviderName = "gemini" | "xai" | "groq" | "openrouter";
+export type ProviderName = "gemini" | "xai" | "openrouter";
 export type RouterEnv = {
-  GEMINI_API_KEY?: string; GEMINI_API_KEY1?: string; GEMINI_API_KEY2?: string;
-  GROK_API_KEY?: string; Grok_API_KEY1?: string; GROK_API_KEY2?: string;
-  GROQ_API_KEY?: string; GROQ_API_KEY1?: string; GROQ_API_KEY2?: string;
-  OPENROUTER_API_KEY?: string;
+  GEMINI_API_KEY1?: string; GEMINI_API_KEY2?: string; GEMINI_API_KEY3?: string; GEMINI_API_KEY4?: string;
+  Grok_API_KEY1?: string; GROK_API_KEY2?: string; GROK_API_KEY3?: string; GROK_API_KEY4?: string; GROK_API_KEY5?: string;
+  OPEN_ROUTER_KEY1?: string;
 };
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 export type RouteRequest = {
@@ -18,19 +17,18 @@ type Candidate = { provider: ProviderName; key: string; model: string };
 const DEFAULT_MODELS: Record<ProviderName, string> = {
   gemini: "gemini-2.5-flash",
   xai: "grok-3-mini",
-  groq: "llama-3.3-70b-versatile",
   openrouter: "openai/gpt-4o-mini",
 };
 
 function candidates(env: RouterEnv, requested?: ProviderName, model?: string): Candidate[] {
   const all: Candidate[] = [
-    ...[env.GEMINI_API_KEY, env.GEMINI_API_KEY1, env.GEMINI_API_KEY2].filter((v): v is string => !!v)
+    ...[env.GEMINI_API_KEY1, env.GEMINI_API_KEY2, env.GEMINI_API_KEY3, env.GEMINI_API_KEY4]
+      .filter((v): v is string => !!v.trim())
       .map(key => ({ provider: "gemini" as const, key, model: model || DEFAULT_MODELS.gemini })),
-    ...[env.GROK_API_KEY, env.Grok_API_KEY1, env.GROK_API_KEY2].filter((v): v is string => !!v)
+    ...[env.Grok_API_KEY1, env.GROK_API_KEY2, env.GROK_API_KEY3, env.GROK_API_KEY4, env.GROK_API_KEY5]
+      .filter((v): v is string => !!v.trim())
       .map(key => ({ provider: "xai" as const, key, model: model || DEFAULT_MODELS.xai })),
-    ...[env.GROQ_API_KEY, env.GROQ_API_KEY1, env.GROQ_API_KEY2].filter((v): v is string => !!v)
-      .map(key => ({ provider: "groq" as const, key, model: model || DEFAULT_MODELS.groq })),
-    ...(env.OPENROUTER_API_KEY ? [{ provider: "openrouter" as const, key: env.OPENROUTER_API_KEY, model: model || DEFAULT_MODELS.openrouter }] : []),
+    ...(env.OPEN_ROUTER_KEY1?.trim() ? [{ provider: "openrouter" as const, key: env.OPEN_ROUTER_KEY1, model: model || DEFAULT_MODELS.openrouter }] : []),
   ];
   return requested ? all.filter(x => x.provider === requested) : all;
 }
@@ -60,9 +58,7 @@ async function callCandidate(route: Candidate, input: RouteRequest): Promise<Res
       body: JSON.stringify(body),
     });
   }
-  const base = route.provider === "xai" ? "https://api.x.ai/v1"
-    : route.provider === "groq" ? "https://api.groq.com/openai/v1"
-    : "https://openrouter.ai/api/v1";
+  const base = route.provider === "xai" ? "https://api.x.ai/v1" : "https://openrouter.ai/api/v1";
   return fetch(`${base}/chat/completions`, {
     method: "POST",
     headers: {
@@ -100,9 +96,8 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
 
 export function providerStatus(env: RouterEnv) {
   return {
-    gemini: [env.GEMINI_API_KEY, env.GEMINI_API_KEY1, env.GEMINI_API_KEY2].filter(Boolean).length,
-    xai: [env.GROK_API_KEY, env.Grok_API_KEY1, env.GROK_API_KEY2].filter(Boolean).length,
-    groq: [env.GROQ_API_KEY, env.GROQ_API_KEY1, env.GROQ_API_KEY2].filter(Boolean).length,
-    openrouter: Number(Boolean(env.OPENROUTER_API_KEY)),
+    gemini: [env.GEMINI_API_KEY1, env.GEMINI_API_KEY2, env.GEMINI_API_KEY3, env.GEMINI_API_KEY4].filter(v => !!v?.trim()).length,
+    xai: [env.Grok_API_KEY1, env.GROK_API_KEY2, env.GROK_API_KEY3, env.GROK_API_KEY4, env.GROK_API_KEY5].filter(v => !!v?.trim()).length,
+    openrouter: Number(Boolean(env.OPEN_ROUTER_KEY1?.trim())),
   };
 }
