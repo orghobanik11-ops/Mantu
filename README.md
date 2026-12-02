@@ -56,7 +56,7 @@ Then open http://localhost:3000.
 - Worker `GET /conversations/:id/messages`: authenticated conversation history.
 - Worker `GET /learning/overview`, `GET|POST /learning/curricula`, `GET|POST /learning/jobs`, `GET /learning/knowledge`, and `GET /learning/teachers`: authenticated, owner-scoped Learning Master operations using the isolated `LEARNING_DATABASE_URL`.
 - Worker `GET|POST /learning/conversations`, `GET /learning/conversations/:id/messages`, and `POST /learning/chat`: separate Learning Master chat and conversation history. Chat compares independent teacher drafts and is rate-limited to 10 user messages per minute.
-- Worker `POST /learning/evidence` and `POST /learning/knowledge/:id/review`: attach source metadata/excerpts and explicitly review unverified candidates. The current flow stores owner-submitted excerpts and fingerprints; it does not automatically crawl or fetch source pages.
+- Worker `POST /learning/evidence` and `POST /learning/knowledge/:id/review`: attach source metadata/excerpts and explicitly review unverified candidates. Guarded source ingestion accepts 1–5 owner-submitted HTTPS URLs from exact hostname allowlists, extracts HTML/plain text, fingerprints content, and stores it as unverified evidence. It does not perform open-web discovery or broad crawling.
 - Learning Queue consumers persist teacher sessions and unverified knowledge candidates; independent external evidence and practical verification are still required before knowledge can be used by the Platform.
 - Worker `GET|POST /memories`: authenticated user memory read/write.
 - Next.js proxies Platform chat, Learning Master chat, conversations, evidence, and memories to the Worker without exposing provider keys.
@@ -69,8 +69,8 @@ The repository contains the Worker implementation and a GitHub Actions deploymen
 
 - Durable task queue and resumable multi-agent execution.
 - Agent registry, handoffs, reviewer stage, and live task graph.
-- External source ingestion, evidence collection, and independent verification pipeline.
-- Practical execution sandbox, assessment scoring, and measured skill mastery.
+- Open-web source discovery, broad crawling, and independent verification pipeline beyond owner-submitted allowlisted URLs.
+- Practical execution sandbox and measured skill mastery. Objective multiple-choice knowledge checks are available, are graded server-side, and do not automatically mark skills as tested or mastered.
 - Connector/MCP manager and broader research pipeline.
 - Isolated coding sandbox, preview, and controlled deployment.
 - Voice and desktop companion.
