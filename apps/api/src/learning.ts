@@ -671,7 +671,7 @@ function parsePracticalReviewResult(raw: string, provider: string, modelId: stri
           ) order by question->>'id') from jsonb_array_elements(a.questions) question), '[]'::json) as questions
         from learning.assessments a
         left join learning.curriculum_topics t on t.id = a.topic_id
-        where a.owner_user_id = ${ownerId}::uuid
+        where a.owner_user_id = ${ownerId}::uuid and a.assessment_type = 'quiz'
         order by a.assessed_at desc limit 100
       `;
       return json({ assessments });
@@ -693,6 +693,7 @@ function parsePracticalReviewResult(raw: string, provider: string, modelId: stri
         where a.id = ${assessmentId}::uuid and a.owner_user_id = ${ownerId}::uuid limit 1
       `;
       if (!owned.length) return json({ error: "assessment_not_found" }, 404);
+      if (owned[0].assessment_type !== "quiz") return json({ error: "assessment_type_not_supported" }, 409);
       if (owned[0].score !== null) return json({ error: "assessment_already_submitted" }, 409);
       const questions = owned[0].questions as AssessmentQuestion[];
       let grade: ReturnType<typeof gradeAssessment>;
