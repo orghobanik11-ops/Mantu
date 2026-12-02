@@ -70,7 +70,7 @@ The repository contains the Worker implementation and a GitHub Actions deploymen
 - Durable task queue and resumable multi-agent execution.
 - Agent registry, handoffs, reviewer stage, and live task graph.
 - Open-web source discovery, broad crawling, and independent verification pipeline beyond owner-submitted allowlisted URLs.
-- Practical execution sandbox and measured skill mastery. Objective multiple-choice knowledge checks are available, are graded server-side, and do not automatically mark skills as tested or mastered.
+- Practical execution sandbox and measured skill mastery. Objective multiple-choice knowledge checks are available and graded server-side. Learning Core now validates practical challenge definitions, weighted rubrics, learner artifact structure, and independent evidence-backed reviews; these primitives are not yet connected to learner-facing submission/review APIs or a sandbox, and never automatically approve mastery.
 - Connector/MCP manager and broader research pipeline.
 - Isolated coding sandbox, preview, and controlled deployment.
 - Voice and desktop companion.
