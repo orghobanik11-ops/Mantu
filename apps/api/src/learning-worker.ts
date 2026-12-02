@@ -1,6 +1,7 @@
 import { chat, type RouterEnv } from "@mantu/ai-router";
 import { createDatabase } from "@mantu/db";
 import { calculateLearningRetryDelay, selectTeacherPanel } from "@mantu/learning-core";
+import { fetchLearningSources } from "./source-ingestion.js";
 
 type LearningMessage = { job_id: string; owner_user_id: string };
 type QueueMessage<T> = { body: T; ack(): void; retry(options?: { delaySeconds?: number }): void };
@@ -8,6 +9,7 @@ type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
 type WorkerEnv = {
   [key: string]: unknown;
   LEARNING_DATABASE_URL?: string;
+  LEARNING_SOURCE_HOSTS?: string;
   XAI_API_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
 };
@@ -147,7 +149,17 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         { provider: "openrouter", modelId: "openrouter/free", enabled: true, role: "critic" },
         { provider: "xai", modelId: "grok-4.7", enabled: env.XAI_API_ENABLED?.toLowerCase() === "true", role: "examiner" },
       ]);
-      const prompt = learningPrompt(jobType, String(topic.title), String(topic.description ?? ""), input);
+      const sourceFetch = jobType === "ingest"
+        ? await fetchLearningSources(input.sources, env.LEARNING_SOURCE_HOSTS)
+        : { sources: [], failures: [] };
+      const sourceMaterial = sourceFetch.sources.map((source, index) =>
+        `SOURCE ${index + 1}: ${source.title} (${source.uri}; publisher: ${source.publisher})\n${source.content.slice(0, 12000)}`
+      ).join("\n\n");
+      const prompt = learningPrompt(jobType, String(topic.title), String(topic.description ?? ""), {
+        ...input,
+        fetched_source_material: sourceMaterial || undefined,
+        source_fetch_failures: sourceFetch.failures,
+      });
       const teacherSystem = "You are a teacher model inside Mantu Learning Master. Produce an independent draft learning artifact. Do not reveal private reasoning. Never claim internet browsing, code execution, source validation, or practical testing unless evidence is explicitly provided in the input.";
       const teacherOutcomes = await Promise.allSettled(panel.map(async teacher => ({
         role: teacher.role,
@@ -173,6 +185,8 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         teachers: teacherDrafts.map(({ role, provider, model, content }) => ({ role, provider, model, content: content.slice(0, 3000) })),
         verification_status: "unverified",
         external_evidence_required: true,
+        fetched_source_count: sourceFetch.sources.length,
+        source_fetch_failures: sourceFetch.failures,
         input_tokens: teacherRuns.reduce((sum, run) => sum + run.result.usage.input_tokens, result.usage.input_tokens),
         output_tokens: teacherRuns.reduce((sum, run) => sum + run.result.usage.output_tokens, result.usage.output_tokens),
         fallback_count: teacherRuns.reduce((sum, run) => sum + run.result.fallback_count, result.fallback_count),
@@ -224,6 +238,24 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
             })}::jsonb
           from finalized
           returning id
+        ),
+        evidence_insert as (
+          insert into learning.evidence_sources
+            (owner_user_id, source_kind, uri, title, publisher, retrieved_at, content_hash, metadata)
+          select ${ownerId}::uuid, 'documentation', source.uri, source.title, source.publisher,
+            source.retrieved_at::timestamptz, source.content_hash,
+            jsonb_build_object('excerpt', source.content, 'fetched_automatically', true,
+              'content_type', source.content_type, 'job_id', ${jobId})
+          from knowledge_insert
+          cross join jsonb_to_recordset(${JSON.stringify(sourceFetch.sources)}::jsonb)
+            as source(uri text, title text, publisher text, retrieved_at text, content_hash text, content text, content_type text)
+          returning id
+        ),
+        evidence_link as (
+          insert into learning.knowledge_evidence (knowledge_id, evidence_id, relation)
+          select knowledge_insert.id, evidence_insert.id, 'supports'
+          from knowledge_insert cross join evidence_insert
+          returning knowledge_id
         ),
         topic_update as (
           update learning.curriculum_topics set status = 'learning', updated_at = now()
