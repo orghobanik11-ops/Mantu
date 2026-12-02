@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Next.js and Vite build output
+.next/
+**/.next/
+out/
+dist/
+**/dist/
+.cloudflare/
+**/.cloudflare/
+.vite/
+**/.vite/
+
+# Test output
+coverage/
+**/coverage/
+playwright-report/
+test-results/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+!.**/.env.example
+.dev.vars
+.dev.vars.*
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
