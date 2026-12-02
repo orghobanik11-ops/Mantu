@@ -1,5 +1,5 @@
 export type ProviderName = "gemini" | "xai" | "openrouter";
-export type RouterEnv = { [key: string]: string | undefined; ALLOW_PAID_XAI_API?: string };
+export type RouterEnv = { [key: string]: string | undefined };
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 export type RouteRequest = {
   messages: ChatMessage[];
@@ -8,58 +8,56 @@ export type RouteRequest = {
   max_tokens?: number;
   provider?: ProviderName;
 };
-type Candidate = { provider: ProviderName; key: string; model: string };
+type Candidate = { provider: ProviderName; keyName: string; key: string; model: string };
+type Failure = { provider: ProviderName; key_name: string; status?: number; reason: string; retry_after_ms?: number };
 
+// Worker isolates may be reused between requests. Cooldowns are an optimization only;
+// every key is eligible again after its cooldown and a new isolate starts with a clean slate.
+const keyCooldowns = new Map<string, number>();
 const DEFAULT_MODELS: Record<ProviderName, string> = {
   gemini: "gemini-2.5-flash",
   xai: "grok-4.3",
   openrouter: "openrouter/free",
 };
+const KEY_PATTERNS: Record<ProviderName, RegExp> = {
+  gemini: /^GEMINI_API_KEY\d*$/i,
+  xai: /^GROK_API_KEY\d*$/i,
+  openrouter: /^OPEN_?ROUTER_?KEY\d*$/i,
+};
 
-function numberedKeys(env: RouterEnv, pattern: RegExp): string[] {
+function numberedKeys(env: RouterEnv, pattern: RegExp): Array<{ name: string; value: string }> {
   return Object.entries(env)
     .filter(([name, value]) => pattern.test(name) && !!value?.trim())
     .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }))
-    .map(([, value]) => value as string);
+    .map(([name, value]) => ({ name, value: value as string }));
 }
-
 function candidates(env: RouterEnv, requested?: ProviderName, model?: string): Candidate[] {
-  const all: Candidate[] = [
-    ...numberedKeys(env, /^GEMINI_API_KEY\d*$/i)
-      .map(key => ({ provider: "gemini" as const, key, model: model || DEFAULT_MODELS.gemini })),
-    ...(env.ALLOW_PAID_XAI_API?.toLowerCase() === "true"
-      ? numberedKeys(env, /^GROK_API_KEY\d*$/i).map(key => ({ provider: "xai" as const, key, model: model || DEFAULT_MODELS.xai }))
-      : []),
-    ...numberedKeys(env, /^OPEN_?ROUTER_?KEY\d*$/i)
-      .map(key => ({ provider: "openrouter" as const, key, model: model || DEFAULT_MODELS.openrouter })),
-  ];
-  return requested ? all.filter(x => x.provider === requested) : all;
+  const providers: ProviderName[] = requested ? [requested] : ["gemini", "xai", "openrouter"];
+  return providers.flatMap(provider => numberedKeys(env, KEY_PATTERNS[provider]).map(item => ({
+    provider, keyName: item.name, key: item.value, model: model || DEFAULT_MODELS[provider],
+  })));
 }
-
 function geminiContents(messages: ChatMessage[]) {
   const system = messages.filter(m => m.role === "system").map(m => m.content).join("\n\n");
   const contents = messages.filter(m => m.role !== "system").map(m => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content }],
   }));
-  if (system) return { contents, systemInstruction: { parts: [{ text: system }] } };
-  return { contents };
+  return system ? { contents, systemInstruction: { parts: [{ text: system }] } } : { contents };
 }
-
 async function callCandidate(route: Candidate, input: RouteRequest): Promise<Response> {
   if (route.provider === "gemini") {
-    const body = {
-      ...geminiContents(input.messages),
-      generationConfig: {
-        ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
-        ...(input.max_tokens !== undefined ? { maxOutputTokens: input.max_tokens } : {}),
-      },
-    };
     return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(route.model)}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": route.key },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
+      body: JSON.stringify({
+        ...geminiContents(input.messages),
+        generationConfig: {
+          ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+          ...(input.max_tokens !== undefined ? { maxOutputTokens: input.max_tokens } : {}),
+        },
+      }),
+      signal: AbortSignal.timeout(25_000),
     });
   }
   const base = route.provider === "xai" ? "https://api.x.ai/v1" : "https://openrouter.ai/api/v1";
@@ -71,97 +69,127 @@ async function callCandidate(route: Candidate, input: RouteRequest): Promise<Res
       ...(route.provider === "openrouter" ? { "HTTP-Referer": "https://mantu.local", "X-Title": "Mantu Personal AI OS" } : {}),
     },
     body: JSON.stringify({
-      model: route.model,
-      messages: input.messages,
+      model: route.model, messages: input.messages,
       ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
       ...(input.max_tokens !== undefined ? { max_tokens: input.max_tokens } : {}),
     }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(25_000),
   });
 }
-
-export async function chat(env: RouterEnv, input: RouteRequest) {
-  if (input.provider === "xai" && env.ALLOW_PAID_XAI_API?.toLowerCase() !== "true") {
-    throw new Error("xai_api_disabled_paid_provider: set ALLOW_PAID_XAI_API=true only after explicitly enabling paid xAI billing");
+function retryAfterMs(response: Response, fallback: number): number {
+  const raw = response.headers.get("retry-after");
+  if (raw) {
+    const seconds = Number(raw);
+    if (Number.isFinite(seconds)) return Math.max(1_000, Math.min(seconds * 1000, 3_600_000));
+    const date = Date.parse(raw);
+    if (Number.isFinite(date)) return Math.max(1_000, Math.min(date - Date.now(), 3_600_000));
   }
+  return fallback;
+}
+function classifyHttp(response: Response): { reason: string; cooldown: number; retryable: boolean } {
+  const status = response.status;
+  if (status === 401 || status === 403) return { reason: "invalid_or_unauthorized_key", cooldown: 5 * 60_000, retryable: true };
+  if (status === 402) return { reason: "billing_or_quota_exhausted", cooldown: 60 * 60_000, retryable: true };
+  if (status === 408 || status === 425) return { reason: "provider_timeout_or_busy", cooldown: 15_000, retryable: true };
+  if (status === 429) return { reason: "rate_limited", cooldown: 60_000, retryable: true };
+  if (status >= 500) return { reason: "provider_unavailable", cooldown: 20_000, retryable: true };
+  if (status === 400 || status === 404 || status === 422) return { reason: "request_or_model_not_supported", cooldown: 0, retryable: false };
+  return { reason: "provider_http_error", cooldown: 10_000, retryable: true };
+}
+function setCooldown(route: Candidate, duration: number) {
+  if (duration > 0) keyCooldowns.set(route.keyName, Date.now() + duration);
+}
+function keyIsCooling(route: Candidate) {
+  const until = keyCooldowns.get(route.keyName) ?? 0;
+  if (until <= Date.now()) { keyCooldowns.delete(route.keyName); return false; }
+  return true;
+}
+function parseContent(provider: ProviderName, payload: Record<string, any>): string {
+  if (provider === "gemini") return (payload.candidates?.[0]?.content?.parts ?? []).map((part: { text?: string }) => part.text ?? "").join("");
+  const value = payload.choices?.[0]?.message?.content ?? "";
+  return typeof value === "string" ? value : Array.isArray(value) ? value.map((x: any) => x.text ?? "").join("") : "";
+}
+export async function chat(env: RouterEnv, input: RouteRequest) {
   const routes = candidates(env, input.provider, input.provider ? input.model : undefined);
-  if (!routes.length) throw new Error(input.provider ? `No configured API key for ${input.provider}` : "No free AI provider API keys are configured");
-  const failures: Array<{ provider: ProviderName; status?: number; reason: string }> = [];
-  for (const route of routes) {
+  if (!routes.length) throw new Error(input.provider ? `No configured API key for ${input.provider}` : "No AI provider API keys are configured");
+  const failures: Failure[] = [];
+  const eligible = routes.filter(route => !keyIsCooling(route));
+  const attemptList = eligible.length ? eligible : routes; // if all are cooling, probe the earliest key instead of deadlocking.
+  for (const route of attemptList) {
     try {
       const response = await callCandidate(route, input);
       if (!response.ok) {
-        failures.push({ provider: route.provider, status: response.status, reason: `provider_http_${response.status}` });
+        const policy = classifyHttp(response);
+        const cooldown = response.status === 429 ? retryAfterMs(response, policy.cooldown) : policy.cooldown;
+        setCooldown(route, cooldown);
+        failures.push({ provider: route.provider, key_name: route.keyName, status: response.status, reason: policy.reason, ...(cooldown ? { retry_after_ms: cooldown } : {}) });
+        if (!policy.retryable) throw new Error(`MANTU_REQUEST_ERROR:${policy.reason}`);
         continue;
       }
       const payload = await response.json() as Record<string, any>;
-      const content = route.provider === "gemini"
-        ? (payload.candidates?.[0]?.content?.parts ?? []).map((part: { text?: string }) => part.text ?? "").join("")
-        : payload.choices?.[0]?.message?.content ?? "";
+      const content = parseContent(route.provider, payload);
       if (!content) {
-        failures.push({ provider: route.provider, reason: "empty_model_response" });
+        setCooldown(route, 10_000);
+        failures.push({ provider: route.provider, key_name: route.keyName, reason: "empty_model_response", retry_after_ms: 10_000 });
         continue;
       }
+      keyCooldowns.delete(route.keyName);
       const rawUsage = payload.usage ?? payload.usageMetadata ?? {};
-      const actualModel = typeof payload.model === "string"
-        ? payload.model
+      const actualModel = typeof payload.model === "string" ? payload.model
         : typeof payload.modelVersion === "string" ? payload.modelVersion : route.model;
       return {
-        provider: route.provider,
-        model: actualModel,
-        content: typeof content === "string" ? content : JSON.stringify(content),
+        provider: route.provider, model: actualModel, content,
         usage: {
           input_tokens: Number(rawUsage.prompt_tokens ?? rawUsage.promptTokenCount ?? 0),
           output_tokens: Number(rawUsage.completion_tokens ?? rawUsage.candidatesTokenCount ?? 0),
         },
         fallback_count: failures.length,
+        failed_keys: failures.map(f => ({ provider: f.provider, key_name: f.key_name, reason: f.reason, status: f.status ?? null })),
       };
-    } catch {
-      failures.push({ provider: route.provider, reason: "network_or_response_error" });
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("MANTU_REQUEST_ERROR:")) throw new Error(error.message.slice("MANTU_REQUEST_ERROR:".length));
+      const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+      const cooldown = timeout ? 20_000 : 10_000;
+      setCooldown(route, cooldown);
+      failures.push({ provider: route.provider, key_name: route.keyName, reason: timeout ? "timeout" : "network_or_response_error", retry_after_ms: cooldown });
     }
   }
-  throw new Error(`All configured model routes failed: ${JSON.stringify(failures)}`);
+  const summary = failures.map(f => `${f.provider}/${f.key_name}:${f.reason}${f.status ? `(${f.status})` : ""}`).join(", ");
+  throw new Error(`All available model keys failed: ${summary}`);
 }
-
 export function providerStatus(env: RouterEnv) {
-  return {
-    gemini: numberedKeys(env, /^GEMINI_API_KEY\d*$/i).length,
-    xai: numberedKeys(env, /^GROK_API_KEY\d*$/i).length,
-    xai_enabled: env.ALLOW_PAID_XAI_API?.toLowerCase() === "true",
-    openrouter: numberedKeys(env, /^OPEN_?ROUTER_?KEY\d*$/i).length,
+  const now = Date.now();
+  const status = {
+    gemini: numberedKeys(env, KEY_PATTERNS.gemini).length,
+    xai: numberedKeys(env, KEY_PATTERNS.xai).length,
+    openrouter: numberedKeys(env, KEY_PATTERNS.openrouter).length,
+    total: 0,
+    cooling_down: 0,
   };
+  status.total = status.gemini + status.xai + status.openrouter;
+  status.cooling_down = [...keyCooldowns.values()].filter(until => until > now).length;
+  return status;
 }
-
-
 export async function verifyProviderKeys(env: RouterEnv) {
   const groups = [
-    { provider: "gemini", pattern: /^GEMINI_API_KEY\d*$/i, endpoint: "https://generativelanguage.googleapis.com/v1beta/models", headers: (key: string) => ({ "x-goog-api-key": key }) },
-    { provider: "xai", pattern: /^GROK_API_KEY\d*$/i, endpoint: "https://api.x.ai/v1/models", headers: (key: string) => ({ Authorization: `Bearer ${key}` }) },
-    { provider: "openrouter", pattern: /^OPEN_?ROUTER_?KEY\d*$/i, endpoint: "https://openrouter.ai/api/v1/models", headers: (key: string) => ({ Authorization: `Bearer ${key}` }) },
+    { provider: "gemini", pattern: KEY_PATTERNS.gemini, endpoint: "https://generativelanguage.googleapis.com/v1beta/models", headers: (key: string) => ({ "x-goog-api-key": key }) },
+    { provider: "xai", pattern: KEY_PATTERNS.xai, endpoint: "https://api.x.ai/v1/models", headers: (key: string) => ({ Authorization: `Bearer ${key}` }) },
+    { provider: "openrouter", pattern: KEY_PATTERNS.openrouter, endpoint: "https://openrouter.ai/api/v1/models", headers: (key: string) => ({ Authorization: `Bearer ${key}` }) },
   ] as const;
-  const results = await Promise.all(groups.flatMap(group =>
-    Object.entries(env)
-      .filter(([name, value]) => group.pattern.test(name) && !!value?.trim())
-      .map(async ([name, key]) => {
-        if (group.provider === "xai" && env.ALLOW_PAID_XAI_API?.toLowerCase() !== "true") {
-          return { provider: group.provider, key_name: name, status: "disabled_paid_provider", http_status: null };
-        }
-        try {
-          const response = await fetch(group.endpoint, {
-            method: "GET",
-            headers: group.headers(key as string),
-            signal: AbortSignal.timeout(12_000),
-          });
-          return {
-            provider: group.provider,
-            key_name: name,
-            status: response.ok ? "valid" : response.status === 401 || response.status === 403 ? "invalid" : "unavailable",
-            http_status: response.status,
-          };
-        } catch {
-          return { provider: group.provider, key_name: name, status: "unavailable", http_status: null };
-        }
-      })
-  ));
-  return results;
+  return Promise.all(groups.flatMap(group => Object.entries(env)
+    .filter(([name, value]) => group.pattern.test(name) && !!value?.trim())
+    .map(async ([name, key]) => {
+      try {
+        const response = await fetch(group.endpoint, { method: "GET", headers: group.headers(key as string), signal: AbortSignal.timeout(8_000) });
+        const policy = classifyHttp(response);
+        return {
+          provider: group.provider, key_name: name,
+          status: response.ok ? "valid" : response.status === 401 || response.status === 403 ? "invalid" : response.status === 429 ? "rate_limited" : "unavailable",
+          http_status: response.status,
+          ...(response.status === 429 ? { retry_after_ms: retryAfterMs(response, policy.cooldown) } : {}),
+        };
+      } catch (error) {
+        return { provider: group.provider, key_name: name, status: "unavailable", http_status: null, reason: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network_error" };
+      }
+    })));
 }
