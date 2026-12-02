@@ -473,7 +473,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           select ${ownerId}::uuid, ${body.topic_id ? body.topic_id : null}::uuid, 'practical',
             ${JSON.stringify(challenge.tasks)}::jsonb,
             ${JSON.stringify({ title: challenge.title, instructions: challenge.instructions, rubric: challenge.rubric,
-              practical_status: "awaiting_submission", sandbox_execution: "not_available" })}::jsonb
+              practical_status: "awaiting_submission", sandbox_execution: "available_if_loader_configured" })}::jsonb
               || jsonb_build_object('skill_id', skill.id::text)
           from skill returning id
         ),
@@ -485,7 +485,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         )
         select assessment.id as assessment_id, skill.id as skill_id from assessment cross join skill
       `;
-      return json({ assessment_id: String(created[0].assessment_id), skill_id: String(created[0].skill_id), status: "awaiting_submission", sandbox_execution: "not_available" }, 201);
+      return json({ assessment_id: String(created[0].assessment_id), skill_id: String(created[0].skill_id), status: "awaiting_submission", sandbox_execution: "not_run" }, 201);
     }
 
     const practicalSubmitMatch = url.pathname.match(/^\/learning\/practical-assessments\/([0-9a-f-]{36})\/submit$/i);
@@ -535,7 +535,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         select id from updated
       `;
       if (!saved.length) return json({ error: "practical_submission_not_open" }, 409);
-      return json({ assessment_id: assessmentId, practical_status: "submitted", artifact_count: (body.artifacts as unknown[]).length, sandbox_execution: "not_available" });
+      return json({ assessment_id: assessmentId, practical_status: "submitted", artifact_count: (body.artifacts as unknown[]).length, sandbox_execution: "not_run" });
     }
 
     const practicalExecuteMatch = url.pathname.match(/^\/learning\/practical-assessments\/([0-9a-f-]{36})\/execute$/i);
@@ -718,7 +718,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           set score = ${summary.averageScore}, passed = ${summary.eligibleForHumanApproval},
             evaluation = evaluation || ${JSON.stringify({
               practical_status: summary.eligibleForHumanApproval ? "review_ready_for_human_approval" : "review_needs_revision",
-              reviews, review_summary: summary, review_failures: reviewFailures, sandbox_execution: "not_available",
+              reviews, review_summary: summary, review_failures: reviewFailures, sandbox_execution: "not_run",
             })}::jsonb,
             assessed_at = now()
           where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
@@ -730,7 +730,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           update learning.skills s set test_results = s.test_results || ${JSON.stringify({
             practical_status: summary.eligibleForHumanApproval ? "review_ready_for_human_approval" : "review_needs_revision",
             average_review_score: summary.averageScore, independent_provider_count: summary.independentProviderCount,
-            sandbox_execution: "not_available",
+            sandbox_execution: "not_run",
           })}::jsonb, updated_at = now()
           where s.id = (select (a.evaluation->>'skill_id')::uuid from learning.assessments a where a.id = ${assessmentId}::uuid)
             and s.owner_user_id = ${ownerId}::uuid and s.status = 'draft' and exists (select 1 from saved)
@@ -748,7 +748,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       if (!updated.length) return json({ error: "practical_review_already_recorded" }, 409);
       return json({ assessment_id: assessmentId, ...summary, review_failures: reviewFailures,
         practical_status: summary.eligibleForHumanApproval ? "review_ready_for_human_approval" : "review_needs_revision",
-        sandbox_execution: "not_available" });
+        sandbox_execution: "not_run" });
     }
 
     const practicalApproveMatch = url.pathname.match(/^\/learning\/practical-assessments\/([0-9a-f-]{36})\/approve$/i);
@@ -794,7 +794,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       `;
       if (!approved.length) return json({ error: "practical_review_not_eligible_or_already_approved" }, 409);
       return json({ assessment_id: assessmentId, skill_status: "approved",
-        approval_basis: "static_artifact_review_only", sandbox_execution: "not_available" });
+        approval_basis: "static_artifact_review_only", sandbox_execution: "not_run" });
     }
 
     if (url.pathname === "/learning/assessments" && request.method === "GET") {
