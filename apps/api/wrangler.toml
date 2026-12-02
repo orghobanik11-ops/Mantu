@@ -1,4 +1,7 @@
 name = "mantu"
+
+[[worker_loaders]]
+binding = "LOADER"
 main = "src/index.ts"
 compatibility_date = "2026-12-02"
 
