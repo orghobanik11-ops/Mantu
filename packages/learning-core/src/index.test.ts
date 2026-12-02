@@ -71,3 +71,63 @@ describe("assessment parsing and grading", () => {
   ])).toThrow("assessment_answer_invalid");
  });
 });
+
+
+describe("evidence-gated practical assessments", () => {
+  const challenge = {
+    title: "Build a small feature",
+    instructions: "Complete each task and submit the requested artifact.",
+    tasks: [{
+      id: "implementation",
+      prompt: "Implement the feature and explain the design.",
+      expectedArtifact: "Source code and a short design note",
+      acceptanceCriteria: ["The feature behaves as specified", "The implementation includes a relevant test"],
+    }],
+    rubric: [
+      { id: "correctness", description: "Correctness and coverage", weight: 60 },
+      { id: "reasoning", description: "Quality of explanation", weight: 40 },
+    ],
+  };
+  it("parses bounded practical tasks and a 100-point rubric", () => {
+    const parsed = parsePracticalChallengeDraft(JSON.stringify(challenge));
+    expect(parsed.tasks).toHaveLength(1);
+    expect(parsed.rubric.reduce((sum, item) => sum + item.weight, 0)).toBe(100);
+  });
+  it("rejects duplicate tasks and invalid rubric totals", () => {
+    const duplicate = structuredClone(challenge);
+    duplicate.tasks.push({ ...duplicate.tasks[0] });
+    expect(() => parsePracticalChallengeDraft(JSON.stringify(duplicate))).toThrow("practical_task_id_invalid");
+    const invalidWeights = structuredClone(challenge);
+    invalidWeights.rubric[0].weight = 50;
+    expect(() => parsePracticalChallengeDraft(JSON.stringify(invalidWeights))).toThrow("practical_rubric_weights_must_total_100");
+  });
+  it("requires an artifact for every task and validates secure artifact URLs", () => {
+    const parsed = parsePracticalChallengeDraft(JSON.stringify(challenge));
+    expect(validatePracticalSubmission(parsed, []).reasons).toContain("practical_artifacts_incomplete");
+    expect(validatePracticalSubmission(parsed, [{
+      taskId: "implementation", artifactType: "text", artifact: "A".repeat(60),
+    }]).accepted).toBe(true);
+    expect(validatePracticalSubmission(parsed, [{
+      taskId: "implementation", artifactType: "url", artifact: "http://example.com/" + "a".repeat(50),
+    }]).reasons).toContain("practical_artifact_url_invalid");
+  });
+  it("requires independent evidence-backed reviews and never auto-approves mastery", () => {
+    const oneReview = [{
+      reviewerId: "reviewer-1", provider: "gemini", modelId: "model-a", score: 95,
+      evidence: ["artifact:implementation"], majorConcerns: [], limitations: [],
+    }];
+    expect(summarizePracticalReviews(oneReview).eligibleForHumanApproval).toBe(false);
+    const independent = [
+      ...oneReview,
+      { reviewerId: "reviewer-2", provider: "openrouter", modelId: "model-b", score: 90,
+        evidence: ["artifact:implementation"], majorConcerns: [], limitations: [] },
+    ];
+    expect(summarizePracticalReviews(independent)).toMatchObject({
+      reviewCount: 2, independentProviderCount: 2, averageScore: 92.5, eligibleForHumanApproval: true, reasons: [],
+    });
+    expect(summarizePracticalReviews([
+      ...independent.slice(0, 1),
+      { ...independent[1], majorConcerns: ["Test evidence is missing"] },
+    ]).reasons).toContain("reviewers_report_major_concerns");
+  });
+});
