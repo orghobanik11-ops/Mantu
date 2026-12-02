@@ -287,6 +287,9 @@ export type SandboxExecutionPolicy = {
   language: "javascript";
   maxArtifacts: 3;
   maxCodeBytes: 8_000;
+  maxOutputBytes: 12_000;
+  maxLogEntries: 20;
+  maxLogEntryBytes: 1_000;
   cpuMs: 50;
   wallTimeoutMs: 2_000;
   network: "disabled";
@@ -294,6 +297,7 @@ export type SandboxExecutionPolicy = {
 /** Fixed server policy: callers cannot raise limits or request network access. */
 export const PRACTICAL_SANDBOX_POLICY: SandboxExecutionPolicy = Object.freeze({
   language: "javascript", maxArtifacts: 3, maxCodeBytes: 8_000,
+  maxOutputBytes: 12_000, maxLogEntries: 20, maxLogEntryBytes: 1_000,
   cpuMs: 50, wallTimeoutMs: 2_000, network: "disabled",
 });
 export function validateSandboxCodeArtifacts(artifacts: unknown): { accepted: boolean; reasons: string[]; codeArtifacts: SandboxCodeArtifact[] } {
