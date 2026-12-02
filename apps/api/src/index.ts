@@ -1,55 +1,48 @@
+import { providerStatus } from "@mantu/ai-router";
+import { checkDatabase } from "@mantu/db";
+
 type Env = {
   DATABASE_URL?: string;
-  GROK_API_KEY?: string;
-  Grok_API_KEY1?: string;
-  GROK_API_KEY2?: string;
+  GEMINI_API_KEY?: string; GEMINI_API_KEY1?: string; GEMINI_API_KEY2?: string;
+  GROK_API_KEY?: string; Grok_API_KEY1?: string; GROK_API_KEY2?: string;
+  GROQ_API_KEY?: string; GROQ_API_KEY1?: string; GROQ_API_KEY2?: string;
+  OPENROUTER_API_KEY?: string;
   MANTU_DIAGNOSTIC_TOKEN?: string;
 };
 
-const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-    },
-  });
-
-async function checkProvider(name: string, key: string | undefined, endpoint: string) {
-  if (!key) return { name, status: "missing" };
-  try {
-    const response = await fetch(endpoint, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${key}` },
-    });
-    return {
-      name,
-      status: response.ok
-        ? "valid"
-        : response.status === 401
-          ? "invalid_key"
-          : response.status === 429
-            ? "rate_limited"
-            : "provider_error",
-      http_status: response.status,
-    };
-  } catch {
-    return { name, status: "network_error" };
-  }
-}
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  },
+});
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
     if (url.pathname === "/health" && request.method === "GET") {
+      let database: "connected" | "not_configured" | "unavailable" = "not_configured";
+      if (env.DATABASE_URL) {
+        try {
+          await checkDatabase(env.DATABASE_URL);
+          database = "connected";
+        } catch {
+          database = "unavailable";
+        }
+      }
+      const configured = providerStatus(env);
       return json({
         service: "mantu-api",
         status: "ok",
-        database_configured: Boolean(env.DATABASE_URL),
+        database,
         providers_configured: {
-          xai_grok: Boolean(env.GROK_API_KEY || env.Grok_API_KEY1 || env.GROK_API_KEY2),
+          gemini: configured.gemini > 0,
+          xai_grok: configured.xai > 0,
+          groq: configured.groq > 0,
+          openrouter: configured.openrouter > 0,
         },
       });
     }
@@ -59,17 +52,19 @@ export default {
       if (!token || request.headers.get("authorization") !== `Bearer ${token}`) {
         return new Response("Not found", { status: 404 });
       }
-
-      const checks = await Promise.all([
-        checkProvider("GROK_API_KEY", env.GROK_API_KEY, "https://api.x.ai/v1/models"),
-        checkProvider("Grok_API_KEY1", env.Grok_API_KEY1, "https://api.x.ai/v1/models"),
-        checkProvider("GROK_API_KEY2", env.GROK_API_KEY2, "https://api.x.ai/v1/models"),
-      ]);
-
+      let database: "connected" | "not_configured" | "unavailable" = "not_configured";
+      if (env.DATABASE_URL) {
+        try {
+          await checkDatabase(env.DATABASE_URL);
+          database = "connected";
+        } catch {
+          database = "unavailable";
+        }
+      }
       return json({
         service: "mantu-api",
-        database_url_present: Boolean(env.DATABASE_URL),
-        provider_key_checks: checks,
+        database,
+        provider_key_counts: providerStatus(env),
       });
     }
 
