@@ -71,7 +71,7 @@ function extractText(raw: string, contentType: string): { title: string; content
     ?.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) ?? "";
   const content = raw
     .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(script|style|noscript|svg|iframe|object|template)[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/article|\/section)[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
