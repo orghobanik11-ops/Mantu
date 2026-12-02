@@ -38,12 +38,13 @@ export async function executeJavaScriptInIsolate(loader: DynamicWorkerLoader, co
           error: (...values) => { if (logs.length < 20) logs.push(values.map(safe).join(" ").slice(0, 1000)); }
         };
         try {
+          const console = guestConsole;
           const result = await (async () => {
             ${code}
           })();
           let serialized;
           try { serialized = JSON.stringify(result); } catch { serialized = JSON.stringify("[unserializable result]"); }
-          if (serialized && serialized.length > 12000) serialized = JSON.stringify(serialized.slice(0, 12000));
+          if (serialized && serialized.length > 12000) return { success: true, result: { truncated: true, preview: serialized.slice(0, 12000) }, logs };
           return { success: true, result: serialized ? JSON.parse(serialized) : null, logs };
         } catch (error) {
           return { success: false, result: null, logs,
