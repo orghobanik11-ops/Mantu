@@ -601,7 +601,7 @@ export default {
         let inputTokens = 0;
         let outputTokens = 0;
 
-        if (task.output && reviewer_task_id) {
+        if (task.output) {
           const saved = typeof task.output === "string" ? JSON.parse(task.output) : task.output as Record<string, unknown>;
           draftContent = String(saved.content ?? "");
           finalProvider = saved.provider as ProviderName;
