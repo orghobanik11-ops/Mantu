@@ -18,13 +18,29 @@ export async function persistEngineeringReview(
   if (!/^[a-f0-9]{64}$/i.test(review.patchSha256)) throw new Error("engineering_review_patch_digest_invalid");
   if (!["gemini", "xai", "openrouter"].includes(review.provider)) throw new Error("engineering_review_provider_invalid");
   if (!review.reviewerId.trim() || review.reviewerId.length > 128
+    || /[\u0000-\u001f\u007f]/.test(review.reviewerId)
     || !review.modelId.trim() || review.modelId.length > 160
+    || /[\u0000-\u001f\u007f]/.test(review.modelId)
     || typeof review.requestId !== "string" || !review.requestId.trim() || review.requestId.length > 200
     || /[\u0000-\u001f\u007f]/.test(review.requestId)) {
     throw new Error("engineering_review_identity_invalid");
   }
-  if (!review.testEvidence.length || review.testEvidence.length > 50
-    || review.findings.length > 50 || review.unsupportedClaims.length > 50) {
+  if ((review.verdict !== "approve" && review.verdict !== "revise" && review.verdict !== "block")
+    || typeof review.acceptanceCriteriaCovered !== "boolean"
+    || !Array.isArray(review.testEvidence) || review.testEvidence.length === 0 || review.testEvidence.length > 50
+    || !review.testEvidence.every((item) => item && typeof item.runId === "string"
+      && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(item.runId)
+      && typeof item.command === "string" && !!item.command.trim() && item.command.length <= 500
+      && !/[\u0000-\u001f\u007f]/.test(item.command) && item.exitCode === 0
+      && /^[a-f0-9]{64}$/i.test(item.evidenceSha256))
+    || !Array.isArray(review.findings) || review.findings.length > 50
+    || !review.findings.every((item) => item && ["info", "low", "major", "critical"].includes(item.severity)
+      && typeof item.resolved === "boolean" && typeof item.summary === "string"
+      && !!item.summary.trim() && item.summary.length <= 1000
+      && !/[\u0000-\u001f\u007f]/.test(item.summary))
+    || !Array.isArray(review.unsupportedClaims) || review.unsupportedClaims.length > 50
+    || !review.unsupportedClaims.every((claim) => typeof claim === "string"
+      && !!claim.trim() && claim.length <= 500 && !/[\u0000-\u001f\u007f]/.test(claim))) {
     throw new Error("engineering_review_payload_invalid");
   }
   const payload = {
