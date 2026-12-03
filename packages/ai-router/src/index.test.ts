@@ -133,6 +133,31 @@ describe("Mantu eleven-key provider routing", () => {
     expect(result.usage).toMatchObject({ input_tokens: 9, output_tokens: 4, cost_usd: null });
   });
 
+  it("keeps null billing metadata unknown and normalizes invalid token counters", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      id: "req_null_cost",
+      choices: [{ message: { content: "response" } }],
+      usage: { prompt_tokens: -3, completion_tokens: "not-a-number", cost: null },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ OPEN_ROUTER_KEY1: "usage-key" }, {
+      messages: [{ role: "user", content: "meter this" }],
+    });
+    expect(result.usage).toEqual({ input_tokens: 0, output_tokens: 0, cost_usd: null });
+  });
+
+  it("uses the provider request header when a response body has no request ID", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "Gemini response" }] } }],
+      usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 3 },
+    }), { status: 200, headers: { "x-goog-request-id": "google-request-456" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ GEMINI_API_KEY1: "usage-key" }, {
+      provider: "gemini", messages: [{ role: "user", content: "meter this" }],
+    });
+    expect(result.request_id).toBe("google-request-456");
+  });
+
   it("does not leak key values from provider diagnostics", async () => {
     const fetchMock = vi.fn(async (url: string | URL) => new Response(null, { status: String(url).includes("api.x.ai") ? 402 : 200 }));
     vi.stubGlobal("fetch", fetchMock);
