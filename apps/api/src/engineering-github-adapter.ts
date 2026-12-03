@@ -8,7 +8,7 @@ const API_ROOT = "https://api.github.com";
 const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 const MAX_SMALL_RESPONSE_BYTES = 128 * 1024;
 const SHA_PATTERN = /^[a-f0-9]{40}$/i;
-const ENGINEERING_BRANCH_PATTERN = /^mantu\\/engineering\\/[a-z0-9][a-z0-9-]{0,62}$/;
+const ENGINEERING_BRANCH_PATTERN = /^mantu\/engineering\/[a-z0-9][a-z0-9-]{0,62}$/;
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
