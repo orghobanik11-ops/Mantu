@@ -67,7 +67,8 @@ export function createEngineeringGitHubAdapter(
 ): EngineeringGitHubRepositoryAdapter {
   assertSlug(options.owner);
   assertSlug(options.repository);
-  if (typeof options.token !== "string" || options.token.trim().length < 1) {
+  if (typeof options.token !== "string" || options.token.length < 1
+    || options.token !== options.token.trim() || /[\u0000-\u001f\u007f]/.test(options.token)) {
     throw new Error("engineering_github_token_missing");
   }
 
