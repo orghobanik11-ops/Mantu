@@ -165,17 +165,27 @@ describe("bounded engineering queue batches", () => {
   });
 
   it("does not run more than one executor concurrently within a batch", async () => {
-    const sql = mockSql(Array.from({ length: 2 }, () => []));
-    const messages = [mockMessage(), mockMessage()];
+    const secondTask = {
+      ...task,
+      task_id: "55555555-5555-4555-8555-555555555555",
+      lease_token: "66666666-6666-4666-8666-666666666666",
+    };
+    const sql = mockSql([
+      [{ ...task }], [{ id: task.task_id }],
+      [{ ...secondTask }], [{ id: secondTask.task_id }],
+    ]);
+    const messages = [mockMessage(), mockMessage({ ...envelope, task_id: secondTask.task_id })];
     let active = 0;
     let maxActive = 0;
     const executor = async () => {
       active += 1;
       maxActive = Math.max(maxActive, active);
+      await Promise.resolve();
       active -= 1;
       return { result: {} };
     };
     await consumeEngineeringQueueBatch(sql, messages, "worker-a", executor);
-    expect(maxActive).toBe(0);
+    expect(maxActive).toBe(1);
+    expect(sql).toHaveBeenCalledTimes(4);
   });
 });
