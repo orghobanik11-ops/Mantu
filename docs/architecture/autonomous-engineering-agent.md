@@ -157,3 +157,17 @@ A framework-neutral commit orchestration primitive now exists in `apps/api/src/e
 A concrete GitHub REST adapter now exists in `apps/api/src/engineering-github-adapter.ts`. It reads only dedicated engineering feature branches, validates returned commit/tree SHAs, creates bounded blobs/trees/commits, validates direct adapter inputs and rejects unsafe tree paths, verifies the expected ref head before update, uses non-force ref updates, rejects redirects, applies a 15-second request timeout, enforces response limits while streaming (including responses without Content-Length), and never logs credentials. Adapter tests cover request construction, credential headers, malformed/oversized streamed responses, unsafe inputs, and stale ref detection.
 
 Neither module is wired to a live Engineering worker or API route. Runtime credential storage/scoping, isolated repository test execution, independent patch review, and end-to-end verification are still absent. The executor must not be exposed as a live task capability until those components are implemented and verified. No automatic merge or deployment is permitted.
+
+## Durable independent reviewer records
+
+Migration `005_engineering_reviews.sql` adds owner-scoped durable reviewer records.
+Each record is bound to the exact task, base commit SHA, canonical patch SHA-256,
+provider/model/request identity, verdict, acceptance-criteria coverage, findings,
+unsupported claims, trusted test-evidence references, and a response digest.
+A foreign key requires the corresponding provider request to exist in the metered
+usage ledger, so a reviewer response cannot be persisted as an unmetered review.
+Uniqueness constraints prevent a second record for the same task/patch/provider,
+reviewer identity, or provider request. These rows are evidence, not approval:
+the application must recompute the independent-review gate for the exact patch
+and base pair under the current task lease before the GitHub executor may commit.
+The migration is additive and has not been applied to production.
