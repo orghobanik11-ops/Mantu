@@ -40,7 +40,10 @@ const SHA256 = /^[a-f0-9]{64}$/i;
 const REVIEW_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 
 /** Computes a deterministic digest over the exact validated patch set being reviewed. */
-export async function computeEngineeringPatchSha256(patches: unknown): Promise<string> {
+export async function computeEngineeringPatchSha256(patches: unknown, baseHeadSha?: string): Promise<string> {
+  if (baseHeadSha !== undefined && !/^[a-f0-9]{40}$/i.test(baseHeadSha)) {
+    throw new Error("engineering_review_base_head_invalid");
+  }
   const validated = validateEngineeringPatchSet(patches)
     .map((patch) => ({
       path: patch.path,
@@ -48,7 +51,7 @@ export async function computeEngineeringPatchSha256(patches: unknown): Promise<s
       content: patch.content ?? null,
     }))
     .sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
-  const canonical = JSON.stringify(validated);
+  const canonical = JSON.stringify({ baseHeadSha: baseHeadSha?.toLowerCase() ?? null, patches: validated });
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
