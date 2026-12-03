@@ -105,6 +105,34 @@ describe("Mantu eleven-key provider routing", () => {
       .rejects.toThrow(/temporarily cooling down/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it("returns provider request IDs and only provider-reported cost metadata", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      id: "req_usage_123",
+      model: "openrouter/test-model",
+      choices: [{ message: { content: "metered response" } }],
+      usage: { prompt_tokens: 12, completion_tokens: 7, cost: 0.00042 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ OPEN_ROUTER_KEY1: "usage-key" }, {
+      messages: [{ role: "user", content: "meter this" }],
+    });
+    expect(result.request_id).toBe("req_usage_123");
+    expect(result.usage).toMatchObject({ input_tokens: 12, output_tokens: 7, cost_usd: 0.00042 });
+  });
+
+  it("does not invent a provider cost when the response omits billing metadata", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "Gemini response" }] } }],
+      usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 4 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ GEMINI_API_KEY1: "usage-key" }, {
+      provider: "gemini", messages: [{ role: "user", content: "meter this" }],
+    });
+    expect(result.request_id).toBeTruthy();
+    expect(result.usage).toMatchObject({ input_tokens: 9, output_tokens: 4, cost_usd: null });
+  });
+
   it("does not leak key values from provider diagnostics", async () => {
     const fetchMock = vi.fn(async (url: string | URL) => new Response(null, { status: String(url).includes("api.x.ai") ? 402 : 200 }));
     vi.stubGlobal("fetch", fetchMock);
