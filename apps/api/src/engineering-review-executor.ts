@@ -1,23 +1,17 @@
 import { chat, type RouterEnv } from "@mantu/ai-router";
+import type { EngineeringExecutionContext } from "./engineering-consumer.js";
 import type { EngineeringReviewEvidence } from "./engineering-review-gate.js";
 import { requestEngineeringIndependentReviews } from "./engineering-review-provider.js";
-import { persistEngineeringReview } from "./engineering-review-store.js";
-import {
-  recordEngineeringProviderUsage,
-  type ClaimedEngineeringTask,
-  type LearningSql,
-} from "./engineering-worker.js";
 
 type ReviewerChat = typeof chat;
 
 /**
- * Runs both independent reviewers, durably meters each provider response,
- * then stores both review records under the same active task lease.
- * No review result is returned unless its durable write is confirmed.
+ * Runs both independent reviewers through the lease-aware consumer context.
+ * Provider usage is durably metered before each response is accepted, and
+ * each review is persisted only under the current lease with matching usage.
  */
 export async function executeAndPersistEngineeringReviews(
-  sql: LearningSql,
-  task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
+  context: EngineeringExecutionContext,
   env: RouterEnv,
   patches: unknown,
   baseHeadSha: string,
@@ -32,14 +26,14 @@ export async function executeAndPersistEngineeringReviews(
     acceptanceCriteria,
     trustedTestEvidence,
     async (usage) => {
-      const result = await recordEngineeringProviderUsage(sql, task, usage);
+      const result = await context.recordUsage(usage);
       return { recorded: result.recorded };
     },
     callModel,
   );
   const persisted = [];
   for (const review of reviews) {
-    const result = await persistEngineeringReview(sql, task, baseHeadSha, review);
+    const result = await context.persistReview(baseHeadSha, review);
     if (!result.recorded || !result.reviewId) {
       throw new Error("engineering_reviewer_record_persistence_failed");
     }
