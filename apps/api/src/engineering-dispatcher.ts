@@ -60,10 +60,10 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
         returning id
       `;
       if (updated.length) sent += 1; else deferred += 1;
-    } catch (error) {
+    } catch {
       const attempts = Number(row.attempts ?? 1);
       const delaySeconds = calculateEngineeringOutboxRetryDelay(Math.max(1, attempts));
-      const reason = error instanceof Error ? error.message.slice(0, 400) : "engineering_queue_send_failed";
+      const reason = "engineering_queue_send_failed";
       await sql`
         update learning.engineering_task_outbox set status = 'failed',
           next_attempt_at = now() + (${delaySeconds}::text || ' seconds')::interval,
