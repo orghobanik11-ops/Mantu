@@ -19,6 +19,13 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
   const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
   let sent = 0;
   let deferred = 0;
+  await sql`
+    update learning.engineering_task_outbox
+    set status = 'failed', lease_expires_at = null,
+        last_error = coalesce(last_error, 'engineering_dispatch_attempts_exhausted')
+    where attempts >= ${MAX_DISPATCH_ATTEMPTS}
+      and (status in ('pending','failed') or (status = 'dispatching' and lease_expires_at < now()))
+  `;
   for (let index = 0; index < MAX_BATCH; index += 1) {
     const claimed = await sql`
       with candidate as (
