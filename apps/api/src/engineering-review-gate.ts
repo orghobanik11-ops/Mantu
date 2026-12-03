@@ -153,8 +153,8 @@ export function evaluateEngineeringIndependentReview(
   })) reasons.push("test_evidence_incomplete");
   if (reviews.some((review) => review.unsupportedClaims.length > 0)) reasons.push("unsupported_claims_present");
   if (reviews.some((review) => review.findings.some((finding) =>
-    (finding.severity === "major" || finding.severity === "critical") && !finding.resolved))) {
-    reasons.push("unresolved_major_or_critical_findings");
+    finding.severity === "major" || finding.severity === "critical"))) {
+    reasons.push("major_or_critical_findings_present");
   }
 
   const evidenceCount = reviews.reduce((sum, review) => sum + review.testEvidence.length, 0);
@@ -165,7 +165,7 @@ export function evaluateEngineeringIndependentReview(
       "review_patch_digest_mismatch",
       "reviewer_blocked",
       "unsupported_claims_present",
-      "unresolved_major_or_critical_findings",
+      "major_or_critical_findings_present",
       "test_evidence_missing_or_untrusted",
       "test_evidence_missing",
       "test_evidence_incomplete",
