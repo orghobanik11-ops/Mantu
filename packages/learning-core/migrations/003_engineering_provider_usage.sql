@@ -23,7 +23,7 @@ create table if not exists learning.engineering_provider_usage (
 create index if not exists learning_engineering_provider_usage_run_idx
   on learning.engineering_provider_usage(owner_user_id, run_id, created_at desc);
 
-revoke update, delete on learning.engineering_provider_usage from mantu_app;
+revoke all on learning.engineering_provider_usage from mantu_app;
 grant select, insert on learning.engineering_provider_usage to mantu_app;
 grant usage, select on sequence learning.engineering_provider_usage_id_seq to mantu_app;
 
