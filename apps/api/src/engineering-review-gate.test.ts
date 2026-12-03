@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateEngineeringIndependentReview } from "./engineering-review-gate.js";
+import { computeEngineeringPatchSha256, evaluateEngineeringIndependentReview } from "./engineering-review-gate.js";
 
 const patchSha = "a".repeat(64);
 const testEvidence = [{
@@ -27,6 +27,26 @@ const reviewB = {
 };
 
 describe("fail-closed engineering independent review gate", () => {
+  it("computes a deterministic digest for the validated patch set", async () => {
+    const first = [
+      { path: "apps/api/src/worker.ts", operation: "update", content: "export const safe = true;" },
+      { path: "docs/worker.md", operation: "add", content: "# Worker" },
+    ];
+    const reordered = [...first].reverse();
+    await expect(computeEngineeringPatchSha256(first)).resolves.toMatch(/^[a-f0-9]{64}$/);
+    await expect(computeEngineeringPatchSha256(first)).resolves.toBe(await computeEngineeringPatchSha256(reordered));
+    await expect(computeEngineeringPatchSha256([
+      { ...first[0], content: "export const safe = false;" },
+      first[1],
+    ])).resolves.not.toBe(await computeEngineeringPatchSha256(first));
+  });
+
+  it("refuses to hash patches that violate repository write policy", async () => {
+    await expect(computeEngineeringPatchSha256([
+      { path: "apps/api/.env", operation: "add", content: "secret" },
+    ])).rejects.toThrow("engineering_patch_path_invalid");
+  });
+
   it("approves only two independent reviewers with matching patch and passing evidence", () => {
     expect(evaluateEngineeringIndependentReview([reviewA, reviewB], patchSha, testEvidence)).toEqual({
       status: "approved",
