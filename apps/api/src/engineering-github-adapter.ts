@@ -169,14 +169,17 @@ export function createEngineeringGitHubAdapter(
     },
 
     async updateBranchRef(input) {
-      const refPath = `/git/refs/heads/${encodeURIComponent(input.branch)}`;
-      const current = await request<{ object?: { sha?: string } }>("GET", refPath);
+      const encodedRef = encodeURIComponent(input.branch);
+      const current = await request<{ object?: { sha?: string } }>(
+        "GET",
+        `/git/ref/heads/${encodedRef}`,
+      );
       if (current.object?.sha !== input.expectedSha) {
         throw new Error("engineering_repository_head_mismatch");
       }
       // Never force-update: if the ref advances after the GET, GitHub's
       // non-fast-forward protection rejects this commit rather than overwriting it.
-      await request("PATCH", refPath, { sha: input.newSha, force: false });
+      await request("PATCH", `/git/refs/heads/${encodedRef}`, { sha: input.newSha, force: false });
     },
   };
 }
