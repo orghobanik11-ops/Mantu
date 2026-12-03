@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateEngineeringPatchSet } from "./engineering-patch-policy.js";
+import { validateEngineeringPatchSet, validateEngineeringPatchTreeTargets } from "./engineering-patch-policy.js";
 
 describe("engineering repository patch policy", () => {
   it("accepts bounded source and documentation changes", () => {
@@ -74,6 +74,41 @@ describe("engineering repository patch policy", () => {
     expect(() => validateEngineeringPatchSet([
       { path: "apps/api/src/main.ts", operation: "add", content: "", force: true },
     ])).toThrow("engineering_patch_fields_invalid");
+  });
+
+  it("rejects trailing-dot paths that normalize ambiguously on Windows", () => {
+    expect(() => validateEngineeringPatchSet([
+      { path: "apps/api/src/folder./file.ts", operation: "add", content: "" },
+    ])).toThrow("engineering_patch_path_invalid");
+  });
+
+  it("checks target existence and blocks symlink ancestors or targets", () => {
+    const update = validateEngineeringPatchSet([
+      { path: "apps/api/src/module.ts", operation: "update", content: "safe" },
+    ]);
+    expect(() => validateEngineeringPatchTreeTargets(update, [
+      { path: "apps/api/src", mode: "120000", type: "blob" },
+      { path: "apps/api/src/module.ts", mode: "100644", type: "blob" },
+    ])).toThrow("engineering_patch_symlink_ancestor");
+
+    expect(() => validateEngineeringPatchTreeTargets(update, [
+      { path: "apps/api/src", mode: "040000", type: "tree" },
+      { path: "apps/api/src/module.ts", mode: "120000", type: "blob" },
+    ])).toThrow("engineering_patch_symlink_target");
+
+    expect(() => validateEngineeringPatchTreeTargets(update, [
+      { path: "apps/api/src", mode: "040000", type: "tree" },
+    ])).toThrow("engineering_patch_target_not_regular_file");
+
+    expect(() => validateEngineeringPatchTreeTargets(
+      validateEngineeringPatchSet([{ path: "apps/api/src/new.ts", operation: "add", content: "" }]),
+      [{ path: "apps/api/src/new.ts", mode: "100644", type: "blob" }],
+    )).toThrow("engineering_patch_add_target_exists");
+
+    expect(() => validateEngineeringPatchTreeTargets(
+      validateEngineeringPatchSet([{ path: "apps/api/src/new.ts", operation: "add", content: "" }]),
+      [{ path: "apps/api/src", mode: "040000", type: "tree" }],
+    )).not.toThrow();
   });
 
   it("enforces patch count, per-file, and aggregate byte limits", () => {
