@@ -118,7 +118,7 @@ export function createManifestBackedEngineeringRunnerArtifactReader(
     async readArtifact(request: EngineeringRunnerArtifactReadRequest) {
       if (!UUID.test(request.runId) || !UUID.test(request.taskId)
         || !UUID.test(request.ownerUserId) || !UUID.test(request.attestationId)
-        || !UUID.test(request.leaseToken)) {
+        || !UUID.test(request.leaseToken) || !SHA256.test(request.expectedSha256)) {
         throw new Error("engineering_runner_artifact_read_context_invalid");
       }
       const rows = await sql`
@@ -141,6 +141,9 @@ export function createManifestBackedEngineeringRunnerArtifactReader(
         limit 1
       `;
       if (rows.length !== 1) return null;
+      if (String(rows[0].sha256).toLowerCase() !== request.expectedSha256.toLowerCase()) {
+        throw new Error("engineering_runner_artifact_manifest_digest_mismatch");
+      }
       const bytes = await objectStore.readObject(String(rows[0].object_key), MAX_BYTES);
       if (bytes === null) return null;
       const actualSize = bytes instanceof Uint8Array ? bytes.byteLength : bytes.byteLength;
