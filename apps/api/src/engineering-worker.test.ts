@@ -89,10 +89,22 @@ describe("engineering provider usage metering", () => {
     expect(sql.mock.calls[0]).toContain("0.00001234");
   });
 
-  it("treats a duplicate request ID as already recorded without double charging", async () => {
+  it("accepts an exact duplicate request ID only under the live lease without double charging", async () => {
+    const sql = mockSql([[{ recorded: true, budget_used: "0.1123" }]]);
+    await expect(recordEngineeringProviderUsage(
+      sql, { ...lease, run_id: envelope.run_id }, usage,
+    )).resolves.toEqual({ recorded: true, budgetUsed: 0.1123 });
+    const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
+    expect(query).toContain("idempotent_match");
+    expect(query).toContain("u.cost_usd =");
+    expect(query).toContain("is not distinct from");
+    expect(query).toContain("from valid_lease v");
+  });
+
+  it("rejects a duplicate request ID whose metadata differs", async () => {
     await expect(recordEngineeringProviderUsage(
       mockSql([[{ recorded: false, budget_used: "0.1123" }]]),
-      { ...lease, run_id: envelope.run_id }, usage,
+      { ...lease, run_id: envelope.run_id }, { ...usage, costUsd: 0.5 },
     )).resolves.toEqual({ recorded: false, budgetUsed: 0.1123 });
   });
 
