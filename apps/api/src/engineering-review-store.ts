@@ -20,7 +20,7 @@ export async function persistEngineeringReview(
   if (!review.reviewerId.trim() || review.reviewerId.length > 128
     || !review.modelId.trim() || review.modelId.length > 160
     || typeof review.requestId !== "string" || !review.requestId.trim() || review.requestId.length > 200
-    || /[\\u0000-\\u001f\\u007f]/.test(review.requestId)) {
+    || /[\u0000-\u001f\u007f]/.test(review.requestId)) {
     throw new Error("engineering_review_identity_invalid");
   }
   if (!review.testEvidence.length || review.testEvidence.length > 50
