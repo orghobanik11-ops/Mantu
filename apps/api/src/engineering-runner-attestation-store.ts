@@ -1,5 +1,5 @@
 import type { ClaimedEngineeringTask, LearningSql } from "./engineering-worker.js";
-import type { VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
+import { ENGINEERING_REQUIRED_RUNNER_COMMANDS, type VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
 
 export type RecordRunnerAttestationResult = { recorded: boolean };
 
@@ -17,6 +17,7 @@ export async function recordVerifiedEngineeringRunnerAttestation(
     || !/^[a-f0-9]{40}$/i.test(evidence.baseHeadSha)
     || !/^[a-f0-9]{64}$/i.test(evidence.patchSha256)
     || !/^[a-f0-9]{64}$/i.test(evidence.evidenceSha256)
+    || !(ENGINEERING_REQUIRED_RUNNER_COMMANDS as readonly string[]).includes(evidence.command)
     || !evidence.command.trim() || evidence.command.length > 500
     || /[\u0000-\u001f\u007f]/.test(evidence.command)
     || !Number.isFinite(Date.parse(evidence.issuedAt))
