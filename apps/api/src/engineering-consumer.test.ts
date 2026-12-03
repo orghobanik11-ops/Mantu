@@ -207,7 +207,7 @@ describe("lease-aware engineering queue consumer core", () => {
     const query = (sql.mock.calls[1][0] as TemplateStringsArray).join(" ");
     expect(query).toContain("engineering_runner_attestations");
     expect(query).toContain("lease_expires_at > now()");
-    expect(query).toContain("on conflict (attestation_id) do nothing");
+    expect(query).toContain("on conflict do nothing");
     expect(sql).toHaveBeenCalledTimes(3);
   });
 
