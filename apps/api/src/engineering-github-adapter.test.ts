@@ -128,4 +128,20 @@ describe("engineering GitHub REST adapter", () => {
     await expect(adapter.readRecursiveTree(TREE))
       .rejects.toThrow("engineering_repository_tree_response_invalid");
   });
+
+  it("bounds streamed response bodies even when content-length is absent", async () => {
+    const oversizedBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(140 * 1024));
+        controller.close();
+      },
+    });
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(oversizedBody, { status: 200 }));
+    const adapter = createEngineeringGitHubAdapter({
+      owner: "owner", repository: "repo", token: "token", fetcher,
+    });
+    await expect(adapter.readBranchHead("mantu/engineering/run-1"))
+      .rejects.toThrow("engineering_github_response_too_large");
+  });
+
 });
