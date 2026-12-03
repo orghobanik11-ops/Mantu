@@ -1,3 +1,5 @@
+import { validateEngineeringPatchSet } from "./engineering-patch-policy.js";
+
 export type EngineeringReviewerProvider = "gemini" | "xai" | "openrouter";
 export type EngineeringReviewVerdict = "approve" | "revise" | "block";
 export type EngineeringFindingSeverity = "info" | "low" | "major" | "critical";
@@ -36,6 +38,20 @@ export type EngineeringReviewDecision = {
 
 const SHA256 = /^[a-f0-9]{64}$/i;
 const REVIEW_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
+
+/** Computes a deterministic digest over the exact validated patch set being reviewed. */
+export async function computeEngineeringPatchSha256(patches: unknown): Promise<string> {
+  const validated = validateEngineeringPatchSet(patches)
+    .map((patch) => ({
+      path: patch.path,
+      operation: patch.operation,
+      content: patch.content ?? null,
+    }))
+    .sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+  const canonical = JSON.stringify(validated);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
