@@ -18,7 +18,7 @@ export async function recordVerifiedEngineeringRunnerAttestation(
     || !/^[a-f0-9]{64}$/i.test(evidence.patchSha256)
     || !/^[a-f0-9]{64}$/i.test(evidence.evidenceSha256)
     || !evidence.command.trim() || evidence.command.length > 500
-    || /[\\u0000-\\u001f\\u007f]/.test(evidence.command)
+    || /[\u0000-\u001f\u007f]/.test(evidence.command)
     || !Number.isFinite(Date.parse(evidence.issuedAt))
     || !Number.isFinite(Date.parse(evidence.expiresAt))
     || new Date(Date.parse(evidence.issuedAt)).toISOString() !== evidence.issuedAt
