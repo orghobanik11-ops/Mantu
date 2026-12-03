@@ -5,6 +5,7 @@ import { assessTask, masterBrainSystemPrompt, specialistAgentTypes } from "@mant
 import { handleLearningRequest } from "./learning.js";
 import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
+import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import type { DynamicWorkerLoader } from "./sandbox.js";
 
 type Env = {
@@ -1070,7 +1071,11 @@ export default {
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     const learningDatabaseUrl = env.LEARNING_DATABASE_URL;
-    if (env.ENGINEERING_DISPATCH_ENABLED === "true" && learningDatabaseUrl && env.ENGINEERING_QUEUE) await processEngineeringOutbox(env);
+    if (learningDatabaseUrl) {
+      const { sql } = createDatabase(learningDatabaseUrl);
+      await recoverExpiredEngineeringLeases(sql);
+      if (env.ENGINEERING_DISPATCH_ENABLED === "true" && env.ENGINEERING_QUEUE) await processEngineeringOutbox(env);
+    }
     if (env.LEARNING_AUTORUN_ENABLED !== "true" || !learningDatabaseUrl || !env.LEARNING_QUEUE) return;
     const { sql } = createDatabase(learningDatabaseUrl);
     const dayKey = new Date().toISOString().slice(0, 10);
