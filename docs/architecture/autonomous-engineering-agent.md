@@ -215,3 +215,20 @@ The attestation verifier and commit executor are not sufficient to authorize exe
 - An end-to-end staging run proves the complete chain from queue delivery through sandbox execution, artifact verification, durable attestations, two independent persisted reviews, feature-branch commit, and audit record. It must not merge or deploy.
 
 **Do not enable the Engineering dispatcher or connect a live consumer until every activation acceptance test passes in staging and the owner explicitly approves the rollout.** Migrations 005 and 006 must be reviewed and applied separately to the intended development database before staging integration; production remains untouched without explicit approval.
+
+
+### Artifact-storage compatibility decision — 2026-12-04
+
+The existing `apps/storage-function` is a user-file service, not an Engineering evidence store. Its routes authenticate Neon Auth users, expose time-limited presigned downloads, and permit deletion; those semantics must not be reused for signed runner evidence.
+
+The current Neon Object Storage documentation confirms private buckets, branch-scoped S3 credentials, and standard S3 client access. The documentation reviewed for this change does **not** establish that Neon Object Storage implements atomic `PutObject If-None-Match: *` conditional writes. Generic S3 compatibility is not sufficient evidence that this specific precondition is supported.
+
+Therefore:
+- Do not claim immutable artifact storage or ship an overwrite-prevention guarantee based only on generic S3 behavior.
+- Before choosing the storage write protocol, run a hosted, non-production compatibility test against the actual Neon bucket: first conditional PUT succeeds; second PUT to the same key returns a precondition/conflict response and leaves the original bytes unchanged; concurrent conditional PUTs allow at most one writer; GET returns the original bytes and expected metadata.
+- Keep the artifact bucket private. Do not use browser-facing presigned URLs for runner evidence.
+- Keep the runner upload identity separate from the consumer read identity. Scope credentials to the minimum storage operations and keep them in deployment-controlled secret bindings; never place them in queue messages, model prompts, or repository content.
+- Bind every object to canonical run/task/attestation UUIDs, enforce the 10 MiB cap before buffering, and have the consumer recompute SHA-256 from retrieved bytes before recording an attestation.
+- If the hosted conditional-write test fails or remains inconclusive, choose a storage primitive with documented atomic create-only semantics or a dedicated append-only artifact service. Do not substitute a check-then-PUT sequence, because it has a race.
+
+This is an architecture gate, not an implementation claim. No artifact endpoint, runner upload credential, bucket policy, or live consumer is enabled by this decision.
