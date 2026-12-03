@@ -168,4 +168,24 @@ describe("engineering GitHub REST adapter", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+
+  it("rejects invalid direct adapter inputs before GitHub requests", async () => {
+    const fetcher = vi.fn();
+    const adapter = createEngineeringGitHubAdapter({
+      owner: "owner", repository: "repo", token: "token", fetcher,
+    });
+    await expect(adapter.readBranchHead("main"))
+      .rejects.toThrow("engineering_repository_branch_not_allowed");
+    await expect(adapter.readRecursiveTree("not-a-sha"))
+      .rejects.toThrow("engineering_repository_tree_sha_invalid");
+    await expect(adapter.createBlob("x".repeat(128 * 1024 + 1)))
+      .rejects.toThrow("engineering_repository_blob_content_invalid");
+    await expect(adapter.createTree(SHA, []))
+      .rejects.toThrow("engineering_repository_tree_changes_invalid");
+    await expect(adapter.createCommit({
+      message: "bad", treeSha: "invalid", parentSha: SHA,
+    })).rejects.toThrow("engineering_repository_commit_input_invalid");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
 });
