@@ -52,6 +52,7 @@ describe("fail-closed engineering independent review gate", () => {
     const result = evaluateEngineeringIndependentReview(
       [reviewA, { ...reviewB, patchSha256: "c".repeat(64) }],
       patchSha,
+      testEvidence,
     );
     expect(result.status).toBe("blocked");
     expect(result.reasons).toContain("review_patch_digest_mismatch");
@@ -73,7 +74,7 @@ describe("fail-closed engineering independent review gate", () => {
       { ...reviewB, testEvidence: [{ ...testEvidence[0], exitCode: 1 }] },
     ], patchSha, testEvidence);
     expect(result.status).toBe("blocked");
-    expect(result.reasons).toContain("test_evidence_missing_or_invalid");
+    expect(result.reasons).toContain("test_evidence_missing_or_untrusted");
   });
 
   it("blocks unresolved major/critical findings and unsupported claims", () => {
@@ -91,6 +92,22 @@ describe("fail-closed engineering independent review gate", () => {
     expect(revise.status).toBe("revision_required");
     const block = evaluateEngineeringIndependentReview([reviewA, { ...reviewB, verdict: "block" }], patchSha, testEvidence);
     expect(block.status).toBe("blocked");
+  });
+
+  it("does not trust evidence invented by reviewers", () => {
+    const forged = [{ ...testEvidence[0], evidenceSha256: "c".repeat(64) }];
+    const result = evaluateEngineeringIndependentReview([
+      { ...reviewA, testEvidence: forged },
+      { ...reviewB, testEvidence: forged },
+    ], patchSha, testEvidence);
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContain("test_evidence_missing_or_untrusted");
+  });
+
+  it("blocks when trusted runner evidence is absent", () => {
+    const result = evaluateEngineeringIndependentReview([reviewA, reviewB], patchSha, []);
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContain("trusted_test_evidence_missing_or_invalid");
   });
 
   it("rejects an invalid expected patch digest", () => {
