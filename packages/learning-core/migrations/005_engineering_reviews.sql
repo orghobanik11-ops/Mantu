@@ -2,20 +2,9 @@
 -- Apply to the isolated Neon development branch only after review.
 -- Each review is tied to the exact task, base commit, patch digest, and metered provider request.
 
-do $engineering_review_constraint$
-begin
-  if not exists (
-    select 1
-    from pg_constraint
-    where conname = 'engineering_provider_usage_run_request_provider_unique'
-      and conrelid = 'learning.engineering_provider_usage'::regclass
-  ) then
-    alter table learning.engineering_provider_usage
-      add constraint engineering_provider_usage_run_request_provider_unique
-      unique (run_id, request_id, provider);
-  end if;
-end
-$engineering_review_constraint$;
+alter table learning.engineering_provider_usage
+  add constraint engineering_provider_usage_run_request_provider_unique
+  unique (run_id, request_id, provider);
 
 create table if not exists learning.engineering_reviews (
   id uuid primary key default gen_random_uuid(),
