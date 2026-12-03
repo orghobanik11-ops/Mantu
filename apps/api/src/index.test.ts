@@ -87,6 +87,7 @@ describe("Mantu Worker readiness", () => {
       task_queue: "configured",
       learning_queue: "configured",
       engineering_queue: "configured",
+      engineering_consumer: "not_implemented",
       engineering_dispatch: "disabled",
       learning_database: "configured",
       learning_source_allowlist: "not_configured",
