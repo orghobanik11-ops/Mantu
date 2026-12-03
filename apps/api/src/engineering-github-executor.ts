@@ -1,4 +1,9 @@
 import {
+  computeEngineeringPatchSha256,
+  evaluateEngineeringIndependentReview,
+  type EngineeringReviewEvidence,
+} from "./engineering-review-gate.js";
+import {
   validateEngineeringPatchSet,
   validateEngineeringPatchTreeTargets,
   type EngineeringRepositoryTreeEntry,
@@ -51,6 +56,8 @@ export async function commitEngineeringPatchesToBranch(
     expectedHeadSha: string;
     patches: unknown;
     commitMessage: string;
+    reviews: unknown;
+    trustedTestEvidence: readonly EngineeringReviewEvidence[];
   },
 ): Promise<EngineeringGitHubCommitResult> {
   if (!input.branch || input.branch === input.defaultBranch
@@ -66,6 +73,15 @@ export async function commitEngineeringPatchesToBranch(
   }
 
   const patches = validateEngineeringPatchSet(input.patches);
+  const patchSha256 = await computeEngineeringPatchSha256(patches);
+  const review = evaluateEngineeringIndependentReview(
+    input.reviews,
+    patchSha256,
+    input.trustedTestEvidence,
+  );
+  if (review.status !== "approved") {
+    throw new Error("engineering_repository_review_not_approved");
+  }
   const head = await adapter.readBranchHead(input.branch);
   if (!SHA_PATTERN.test(head.commitSha) || !SHA_PATTERN.test(head.treeSha)) {
     throw new Error("engineering_repository_head_invalid");
