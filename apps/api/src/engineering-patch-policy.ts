@@ -38,8 +38,9 @@ function validatePath(path: unknown): asserts path is string {
     throw new Error("engineering_patch_path_invalid");
   }
   const segments = path.split("/");
-  if (segments.length < 2 || segments.some((segment) =>
+  if (segments.length < 2 || segments.length > 12 || segments.some((segment) =>
     !segment || segment === "." || segment === ".." || segment.startsWith(".")
+      || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(segment)
   )) {
     throw new Error("engineering_patch_path_invalid");
   }
@@ -48,7 +49,8 @@ function validatePath(path: unknown): asserts path is string {
     throw new Error("engineering_patch_path_protected");
   }
   const filename = segments.at(-1)!.toLowerCase();
-  if (DENIED_FILES.has(filename) || /(^|\.)env($|\.)/.test(filename)
+  const windowsDeviceName = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(filename);
+  if (windowsDeviceName || DENIED_FILES.has(filename) || /(^|\.)env($|\.)/.test(filename)
     || /\.(pem|key|p12|pfx|crt|cer|der)$/i.test(filename)
     || filename.includes("secret") || filename.includes("credential")) {
     throw new Error("engineering_patch_file_protected");
@@ -75,8 +77,9 @@ export function validateEngineeringPatchSet(value: unknown): ValidatedEngineerin
       throw new Error("engineering_patch_fields_invalid");
     }
     validatePath(patch.path);
-    if (seen.has(patch.path)) throw new Error("engineering_patch_duplicate_path");
-    seen.add(patch.path);
+    const normalizedPath = patch.path.toLowerCase();
+    if (seen.has(normalizedPath)) throw new Error("engineering_patch_duplicate_path");
+    seen.add(normalizedPath);
 
     if (patch.operation !== "add" && patch.operation !== "update" && patch.operation !== "delete") {
       throw new Error("engineering_patch_operation_invalid");
