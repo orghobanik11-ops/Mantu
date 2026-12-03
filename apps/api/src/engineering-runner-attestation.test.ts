@@ -92,7 +92,7 @@ describe("Ed25519 engineering runner attestation", () => {
       overlong.value, expected, overlong.publicKey, now,
     )).rejects.toThrow("engineering_runner_attestation_expired_or_invalid_time");
 
-    const failed = await signedAttestation({ exitCode: 1 as 0 });
+    const failed = await signedAttestation({ exitCode: 1 as unknown as 0 });
     await expect(verifyEngineeringRunnerAttestation(
       failed.value, expected, failed.publicKey, now,
     )).rejects.toThrow("engineering_runner_attestation_payload_invalid");
