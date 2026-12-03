@@ -32,7 +32,7 @@ The Learning Master uses its own Neon branch and database connection, separate f
 3. Store the connection string there. Do not commit it or send it in chat.
 4. The deploy workflow writes this value to the Cloudflare Worker as the `LEARNING_DATABASE_URL` secret before deploying.
 
-The deploy workflow stops safely if either required GitHub secret is missing. The Learning Master schema has already been applied to the development branch only; production is not migrated.
+The deploy workflow stops safely if either required GitHub secret is missing. The base Learning Master schema and Engineering migrations through 004 are applied to the development branch only. Engineering migrations 005 (durable reviewer records) and 006 (single-use runner attestations) remain pending review and application. Production has not been migrated.
 
 ## Deploy
 
