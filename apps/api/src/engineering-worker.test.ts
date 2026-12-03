@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { claimEngineeringTask, parseEngineeringQueueEnvelope, renewEngineeringTaskLease, saveEngineeringCheckpoint } from "./engineering-worker.js";
+import { claimEngineeringTask, completeEngineeringTask, parseEngineeringQueueEnvelope, renewEngineeringTaskLease, retryEngineeringTask, saveEngineeringCheckpoint } from "./engineering-worker.js";
 
 const envelope = {
   outbox_id: "12", owner_user_id: "11111111-1111-4111-8111-111111111111",
@@ -40,6 +40,19 @@ describe("engineering task lease fencing", () => {
   it("renews only when the database confirms the lease is still owned", async () => {
     await expect(renewEngineeringTaskLease(mockSql([[{ id: lease.task_id }]]), lease)).resolves.toBe(true);
     await expect(renewEngineeringTaskLease(mockSql([[]]), lease)).resolves.toBe(false);
+  });
+  it("completes only under the current lease and rejects unsafe commit metadata", async () => {
+    await expect(completeEngineeringTask(mockSql([[{ id: lease.task_id }]]), lease, { summary: "done" }, "abcdef1234567")).resolves.toBe(true);
+    await expect(completeEngineeringTask(mockSql([[]]), lease, { summary: "done" })).resolves.toBe(false);
+    await expect(completeEngineeringTask(mockSql([]), lease, { summary: "done" }, "not-a-commit")).rejects.toThrow("engineering_commit_sha_invalid");
+    await expect(completeEngineeringTask(mockSql([]), lease, { data: "x".repeat(30_001) })).rejects.toThrow("engineering_result_too_large");
+  });
+  it("retries with a bounded delay or marks the task failed when attempts are exhausted", async () => {
+    await expect(retryEngineeringTask(mockSql([[{ status: "retry_wait" }]]), lease, "temporary failure", 45)).resolves.toBe("retry_wait");
+    await expect(retryEngineeringTask(mockSql([[{ status: "failed" }]]), lease, "attempts exhausted", 45)).resolves.toBe("failed");
+    await expect(retryEngineeringTask(mockSql([[]]), lease, "stale lease", 45)).resolves.toBeNull();
+    await expect(retryEngineeringTask(mockSql([]), lease, "x".repeat(1001), 45)).rejects.toThrow("engineering_task_error_invalid");
+    await expect(retryEngineeringTask(mockSql([]), lease, "failure", 1801)).rejects.toThrow("engineering_retry_delay_invalid");
   });
   it("persists bounded checkpoints only when the lease remains current", async () => {
     await expect(saveEngineeringCheckpoint(mockSql([[{ id: lease.task_id }]]), lease, { phase: "planning" })).resolves.toBe(true);
