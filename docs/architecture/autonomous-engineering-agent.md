@@ -171,3 +171,10 @@ reviewer identity, or provider request. These rows are evidence, not approval:
 the application must recompute the independent-review gate for the exact patch
 and base pair under the current task lease before the GitHub executor may commit.
 The migration is additive and has not been applied to production.
+
+
+## Signed runner attestation — verification primitive only
+
+`apps/api/src/engineering-runner-attestation.ts` now defines a fail-closed Ed25519 verification primitive for runner evidence. The signed payload binds an attestation ID, run/task/owner IDs, base commit SHA, canonical patch digest, exact command, successful exit code, evidence SHA-256, and a short issuance/expiry window. The verifier rejects unknown payload fields, malformed keys/signatures, failed commands, expired or overlong statements, and any mismatch against the expected task and patch context. The trusted raw public key is an explicit verifier input and must come only from worker-controlled configuration; it must never be accepted from a queue message, patch, runner output, or user input.
+
+This primitive is not yet wired into the reviewer provider, review gate, GitHub executor, or a real isolated runner. It does not persist or consume attestation IDs, so replay prevention is not implemented. Do not treat its output as production-trusted evidence until the public key is securely configured, attestation IDs are durably recorded with a uniqueness constraint and consumed atomically, and the verifier is enforced at every path that can reach review approval or repository writes. The private signing key must exist only inside the isolated runner and must not be available to the Worker or model providers.
