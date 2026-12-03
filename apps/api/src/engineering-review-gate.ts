@@ -76,7 +76,7 @@ export function evaluateEngineeringIndependentReview(
     || !trustedTestEvidence.every((item) => isRecord(item)
       && typeof item.runId === "string" && REVIEW_ID.test(item.runId)
       && typeof item.command === "string" && item.command.trim().length > 0 && item.command.length <= 500
-      && !/[\\u0000-\\u001f\\u007f]/.test(item.command)
+      && !/[\u0000-\u001f\u007f]/.test(item.command)
       && item.exitCode === 0
       && typeof item.evidenceSha256 === "string" && SHA256.test(item.evidenceSha256))) {
     return { status: "blocked", reasons: ["trusted_test_evidence_missing_or_invalid"], reviewers: 0, evidenceCount: 0 };
@@ -86,7 +86,7 @@ export function evaluateEngineeringIndependentReview(
   }
 
   const trustedEvidenceKeys = new Set(trustedTestEvidence.map((item) =>
-    [item.runId, item.command, item.exitCode, item.evidenceSha256.toLowerCase()].join("\\u0000")));
+    JSON.stringify([item.runId, item.command, item.exitCode, item.evidenceSha256.toLowerCase()])));
   if (trustedEvidenceKeys.size !== trustedTestEvidence.length) {
     return { status: "blocked", reasons: ["trusted_test_evidence_duplicate"], reviewers: 0, evidenceCount: 0 };
   }
@@ -100,7 +100,7 @@ export function evaluateEngineeringIndependentReview(
       || typeof candidate.reviewerId !== "string" || !REVIEW_ID.test(candidate.reviewerId)
       || (candidate.provider !== "gemini" && candidate.provider !== "xai" && candidate.provider !== "openrouter")
       || typeof candidate.modelId !== "string" || !candidate.modelId.trim() || candidate.modelId.length > 160
-      || /[\\u0000-\\u001f\\u007f]/.test(candidate.modelId)
+      || /[\u0000-\u001f\u007f]/.test(candidate.modelId)
       || (candidate.verdict !== "approve" && candidate.verdict !== "revise" && candidate.verdict !== "block")
       || typeof candidate.acceptanceCriteriaCovered !== "boolean"
       || typeof candidate.patchSha256 !== "string" || !SHA256.test(candidate.patchSha256)
@@ -112,10 +112,10 @@ export function evaluateEngineeringIndependentReview(
     if (!candidate.testEvidence.every((item) => isRecord(item)
       && typeof item.runId === "string" && REVIEW_ID.test(item.runId)
       && typeof item.command === "string" && item.command.trim().length > 0 && item.command.length <= 500
-      && !/[\\u0000-\\u001f\\u007f]/.test(item.command)
+      && !/[\u0000-\u001f\u007f]/.test(item.command)
       && item.exitCode === 0
       && typeof item.evidenceSha256 === "string" && SHA256.test(item.evidenceSha256)
-      && trustedEvidenceKeys.has([item.runId, item.command, item.exitCode, item.evidenceSha256.toLowerCase()].join("\\u0000")))) {
+      && trustedEvidenceKeys.has(JSON.stringify([item.runId, item.command, item.exitCode, item.evidenceSha256.toLowerCase()])))) {
       reasons.push("test_evidence_missing_or_untrusted");
     }
     if (!candidate.findings.every((item) => isRecord(item)
@@ -144,7 +144,7 @@ export function evaluateEngineeringIndependentReview(
   if (reviews.some((review) => review.testEvidence.length === 0)) reasons.push("test_evidence_missing");
   if (reviews.some((review) => {
     const cited = new Set(review.testEvidence.map((item) =>
-      [item.runId, item.command, item.exitCode, item.evidenceSha256.toLowerCase()].join("\\u0000")));
+      JSON.stringify([item.runId, item.command, item.exitCode, item.evidenceSha256.toLowerCase()])));
     return cited.size !== trustedEvidenceKeys.size
       || [...trustedEvidenceKeys].some((evidenceKey) => !cited.has(evidenceKey));
   })) reasons.push("test_evidence_incomplete");
