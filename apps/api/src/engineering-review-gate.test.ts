@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { evaluateEngineeringIndependentReview } from "./engineering-review-gate.js";
+
+const patchSha = "a".repeat(64);
+const testEvidence = [{
+  runId: "ci-run-123",
+  command: "npm test --workspace @mantu/api",
+  exitCode: 0,
+  evidenceSha256: "b".repeat(64),
+}];
+const reviewA = {
+  reviewerId: "reviewer-gemini-1",
+  provider: "gemini",
+  modelId: "gemini-review",
+  verdict: "approve",
+  acceptanceCriteriaCovered: true,
+  patchSha256: patchSha,
+  testEvidence,
+  findings: [],
+  unsupportedClaims: [],
+};
+const reviewB = {
+  ...reviewA,
+  reviewerId: "reviewer-openrouter-1",
+  provider: "openrouter",
+  modelId: "independent-review-model",
+};
+
+describe("fail-closed engineering independent review gate", () => {
+  it("approves only two independent reviewers with matching patch and passing evidence", () => {
+    expect(evaluateEngineeringIndependentReview([reviewA, reviewB], patchSha)).toEqual({
+      status: "approved",
+      reasons: [],
+      reviewers: 2,
+      evidenceCount: 2,
+    });
+  });
+
+  it("blocks a single reviewer or an arbitrary number of reviewers", () => {
+    expect(evaluateEngineeringIndependentReview([reviewA], patchSha).status).toBe("blocked");
+    expect(evaluateEngineeringIndependentReview([reviewA, reviewB, reviewA], patchSha).status).toBe("blocked");
+  });
+
+  it("blocks duplicate reviewer identities or providers", () => {
+    expect(evaluateEngineeringIndependentReview([reviewA, { ...reviewB, reviewerId: reviewA.reviewerId }], patchSha).reasons)
+      .toContain("reviewers_not_independent");
+    expect(evaluateEngineeringIndependentReview([reviewA, { ...reviewB, provider: "gemini" }], patchSha).reasons)
+      .toContain("reviewers_not_independent");
+  });
+
+  it("blocks reviews against a different patch digest", () => {
+    const result = evaluateEngineeringIndependentReview(
+      [reviewA, { ...reviewB, patchSha256: "c".repeat(64) }],
+      patchSha,
+    );
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContain("review_patch_digest_mismatch");
+  });
+
+  it("requires both reviewers to confirm acceptance criteria and test evidence", () => {
+    const result = evaluateEngineeringIndependentReview([
+      reviewA,
+      { ...reviewB, acceptanceCriteriaCovered: false, testEvidence: [] },
+    ], patchSha);
+    expect(result.status).toBe("revision_required");
+    expect(result.reasons).toContain("acceptance_criteria_not_covered");
+    expect(result.reasons).toContain("test_evidence_missing");
+  });
+
+  it("blocks failed or malformed test evidence", () => {
+    const result = evaluateEngineeringIndependentReview([
+      reviewA,
+      { ...reviewB, testEvidence: [{ ...testEvidence[0], exitCode: 1 }] },
+    ], patchSha);
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContain("test_evidence_missing_or_invalid");
+  });
+
+  it("blocks unresolved major/critical findings and unsupported claims", () => {
+    const result = evaluateEngineeringIndependentReview([
+      { ...reviewA, findings: [{ severity: "critical", resolved: false, summary: "Unsafe path write" }] },
+      { ...reviewB, unsupportedClaims: ["Tests were run but no test log exists"] },
+    ], patchSha);
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContain("unresolved_major_or_critical_findings");
+    expect(result.reasons).toContain("unsupported_claims_present");
+  });
+
+  it("requires reviewer approval and treats revise/block as non-approval", () => {
+    const revise = evaluateEngineeringIndependentReview([reviewA, { ...reviewB, verdict: "revise" }], patchSha);
+    expect(revise.status).toBe("revision_required");
+    const block = evaluateEngineeringIndependentReview([reviewA, { ...reviewB, verdict: "block" }], patchSha);
+    expect(block.status).toBe("blocked");
+  });
+
+  it("rejects an invalid expected patch digest", () => {
+    expect(evaluateEngineeringIndependentReview([reviewA, reviewB], "bad").status).toBe("blocked");
+  });
+});
