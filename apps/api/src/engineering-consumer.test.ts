@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   consumeEngineeringQueueMessage,
+  consumeEngineeringQueueBatch,
   type EngineeringQueueMessage,
   type EngineeringExecutionContext,
 } from "./engineering-consumer.js";
@@ -144,5 +145,37 @@ describe("lease-aware engineering queue consumer core", () => {
     expect(tooLongWorkerId.retry).toHaveBeenCalledWith({ delaySeconds: 60 });
     expect(invalidLease.retry).toHaveBeenCalledWith({ delaySeconds: 60 });
     expect(sql).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("bounded engineering queue batches", () => {
+  it("caps each invocation at ten claims and defers the remainder", async () => {
+    const sql = mockSql(Array.from({ length: 10 }, () => []));
+    const messages = Array.from({ length: 12 }, () => mockMessage());
+    const results = await consumeEngineeringQueueBatch(
+      sql, messages, "worker-a", async () => ({ result: {} }),
+    );
+    expect(results).toHaveLength(12);
+    expect(results.slice(0, 10)).toEqual(Array.from({ length: 10 }, () => ({ status: "duplicate" })));
+    expect(results.slice(10)).toEqual([{ status: "deferred" }, { status: "deferred" }]);
+    expect(sql).toHaveBeenCalledTimes(10);
+    for (const message of messages.slice(0, 10)) expect(message.ack).toHaveBeenCalledOnce();
+    for (const message of messages.slice(10)) expect(message.retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+  });
+
+  it("does not run more than one executor concurrently within a batch", async () => {
+    const sql = mockSql(Array.from({ length: 2 }, () => []));
+    const messages = [mockMessage(), mockMessage()];
+    let active = 0;
+    let maxActive = 0;
+    const executor = async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      active -= 1;
+      return { result: {} };
+    };
+    await consumeEngineeringQueueBatch(sql, messages, "worker-a", executor);
+    expect(maxActive).toBe(0);
   });
 });
