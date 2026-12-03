@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { requestEngineeringIndependentReviews } from "./engineering-review-provider.js";
-import type { EngineeringReviewEvidence } from "./engineering-review-gate.js";
+import { evaluateEngineeringIndependentReview, type EngineeringReviewEvidence } from "./engineering-review-gate.js";
 
 const patches = [
   { path: "apps/api/src/worker.ts", operation: "update", content: "export const safe = true;" },
@@ -47,6 +47,8 @@ describe("independent engineering provider reviews", () => {
       expect(review.testEvidence).toEqual(evidence);
       expect(review.verdict).toBe("approve");
     }
+    expect(evaluateEngineeringIndependentReview(reviews, reviews[0].patchSha256, evidence).status)
+      .toBe("approved");
   });
 
   it("fails closed when either provider is unavailable", async () => {
