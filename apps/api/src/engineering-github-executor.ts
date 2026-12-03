@@ -92,9 +92,7 @@ export async function commitEngineeringPatchesToBranch(
       baseHeadSha: input.expectedHeadSha,
       patchSha256,
     });
-    if (!consumed.recorded || !consumed.evidence) {
-      throw new Error("engineering_runner_attestation_replay_or_lease_invalid");
-    }
+    if (!consumed.evidence) throw new Error("engineering_runner_attestation_invalid");
     const verified = consumed.evidence;
     if (verified.baseHeadSha.toLowerCase() !== input.expectedHeadSha.toLowerCase()
       || verified.patchSha256.toLowerCase() !== patchSha256.toLowerCase()) {
@@ -104,6 +102,7 @@ export async function commitEngineeringPatchesToBranch(
       throw new Error("engineering_runner_attestation_duplicate");
     }
     attestationIds.add(verified.attestationId);
+    if (!consumed.recorded) throw new Error("engineering_runner_attestation_replay_or_lease_invalid");
     trustedTestEvidence.push({
       runId: verified.runId,
       command: verified.command,
