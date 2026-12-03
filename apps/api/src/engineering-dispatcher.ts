@@ -20,11 +20,77 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
   let sent = 0;
   let deferred = 0;
   await sql`
-    update learning.engineering_task_outbox
-    set status = 'failed', lease_expires_at = null,
-        last_error = coalesce(last_error, 'engineering_dispatch_attempts_exhausted')
-    where attempts >= ${MAX_DISPATCH_ATTEMPTS}
-      and (status in ('pending','failed') or (status = 'dispatching' and lease_expires_at < now()))
+    with exhausted_outbox as (
+      update learning.engineering_task_outbox
+      set status = 'failed', lease_expires_at = null,
+          last_error = coalesce(last_error, 'engineering_dispatch_attempts_exhausted')
+      where attempts >= ${MAX_DISPATCH_ATTEMPTS}
+        and (status in ('pending','failed') or (status = 'dispatching' and lease_expires_at < now()))
+      returning id, owner_user_id, run_id, task_id
+    ),
+    failed_tasks as (
+      update learning.engineering_tasks task
+      set status = 'failed', last_error = 'engineering_dispatch_attempts_exhausted',
+          lease_token = null, lease_expires_at = null, worker_id = null,
+          completed_at = now(), updated_at = now()
+      from exhausted_outbox outbox
+      where task.id = outbox.task_id and task.run_id = outbox.run_id
+        and task.owner_user_id = outbox.owner_user_id
+        and task.status in ('queued','retry_wait')
+      returning task.id, task.run_id, task.owner_user_id
+    ),
+    run_counts as (
+      select run_id, owner_user_id, count(*)::integer as failed_count
+      from failed_tasks group by run_id, owner_user_id
+    ),
+    run_updates as (
+      update learning.engineering_runs run
+      set tasks_failed = run.tasks_failed + counts.failed_count,
+          status = case
+            when exists (
+              select 1 from learning.engineering_tasks task
+              where task.run_id = run.id and task.owner_user_id = run.owner_user_id
+                and task.status in ('claimed','implementing','testing','reviewing')
+                and task.lease_expires_at > now()
+            ) then 'running'
+            when exists (
+              select 1 from learning.engineering_tasks task
+              where task.run_id = run.id and task.owner_user_id = run.owner_user_id
+                and task.status in ('queued','retry_wait')
+            ) then 'queued'
+            when exists (
+              select 1 from learning.engineering_tasks task
+              where task.run_id = run.id and task.owner_user_id = run.owner_user_id
+                and task.status = 'blocked'
+            ) then 'blocked'
+            when exists (
+              select 1 from learning.engineering_tasks task
+              where task.run_id = run.id and task.owner_user_id = run.owner_user_id
+                and task.status = 'failed'
+            ) then 'failed'
+            else run.status
+          end,
+          completed_at = case
+            when not exists (
+              select 1 from learning.engineering_tasks task
+              where task.run_id = run.id and task.owner_user_id = run.owner_user_id
+                and task.status not in ('completed','failed','cancelled')
+            ) then now() else null end,
+          updated_at = now()
+      from run_counts counts
+      where run.id = counts.run_id and run.owner_user_id = counts.owner_user_id
+      returning run.id, run.owner_user_id
+    )
+    insert into learning.audit_events
+      (owner_user_id, actor, action, resource_type, resource_id, details)
+    select failed.owner_user_id, 'engineering_dispatcher', 'engineering_task.dispatch_exhausted',
+      'engineering_task', failed.id::text,
+      jsonb_build_object('reason','engineering_dispatch_attempts_exhausted')
+    from failed_tasks failed
+    where exists (
+      select 1 from run_updates updated
+      where updated.id = failed.run_id and updated.owner_user_id = failed.owner_user_id
+    )
   `;
   for (let index = 0; index < MAX_BATCH; index += 1) {
     const claimed = await sql`
