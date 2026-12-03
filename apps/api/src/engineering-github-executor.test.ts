@@ -54,7 +54,7 @@ const trustedTestEvidence = [{
 }];
 
 async function withIndependentReviews(input: typeof validInput = validInput) {
-  const patchSha256 = await computeEngineeringPatchSha256(input.patches);
+  const patchSha256 = await computeEngineeringPatchSha256(input.patches, input.expectedHeadSha);
   const review = {
     reviewerId: "reviewer-gemini-1",
     provider: "gemini",
