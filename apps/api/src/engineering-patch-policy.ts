@@ -40,7 +40,7 @@ function validatePath(path: unknown): asserts path is string {
   const segments = path.split("/");
   if (segments.length < 2 || segments.length > 12 || segments.some((segment) =>
     !segment || segment === "." || segment === ".." || segment.startsWith(".")
-      || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(segment)
+      || segment.endsWith(".") || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(segment)
   )) {
     throw new Error("engineering_patch_path_invalid");
   }
@@ -99,4 +99,38 @@ export function validateEngineeringPatchSet(value: unknown): ValidatedEngineerin
     validated.push({ path: patch.path, operation: patch.operation, content: patch.content });
   }
   return validated;
+}
+
+export type EngineeringRepositoryTreeEntry = {
+  path: string;
+  mode: string;
+  type: string;
+};
+
+/**
+ * Validates patch targets against a recursive Git tree snapshot.
+ * Git symlinks (mode 120000) are rejected both at the target and in
+ * every parent directory so writes cannot escape the repository workspace.
+ */
+export function validateEngineeringPatchTreeTargets(
+  patches: readonly ValidatedEngineeringPatch[],
+  treeEntries: readonly EngineeringRepositoryTreeEntry[],
+): void {
+  const entries = new Map(treeEntries.map((entry) => [entry.path, entry]));
+  for (const patch of patches) {
+    const segments = patch.path.split("/");
+    for (let index = 1; index < segments.length; index += 1) {
+      const ancestor = entries.get(segments.slice(0, index).join("/"));
+      if (ancestor?.mode === "120000") {
+        throw new Error("engineering_patch_symlink_ancestor");
+      }
+    }
+    const target = entries.get(patch.path);
+    if (target?.mode === "120000") throw new Error("engineering_patch_symlink_target");
+    if (patch.operation === "add" && target) throw new Error("engineering_patch_add_target_exists");
+    if ((patch.operation === "update" || patch.operation === "delete")
+      && (!target || target.type !== "blob" || target.mode !== "100644" && target.mode !== "100755")) {
+      throw new Error("engineering_patch_target_not_regular_file");
+    }
+  }
 }
