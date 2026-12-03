@@ -67,6 +67,7 @@ describe("lease-aware engineering queue consumer core", () => {
     const sql = mockSql([
       [{ ...task }],
       [{ id: task.task_id }],
+      [{ id: task.task_id }],
       [{ recorded: true, budget_used: "0.00125000" }],
       [{ id: task.task_id }],
     ]);
@@ -125,7 +126,12 @@ describe("lease-aware engineering queue consumer core", () => {
       .resolves.toEqual({ status: "infrastructure_error" });
     expect(claimMessage.retry).toHaveBeenCalledWith({ delaySeconds: 30 });
 
-    const completionSql = mockSql([[{ ...task }]]);
+    let completionCalls = 0;
+    const completionSql = vi.fn(async () => {
+      completionCalls += 1;
+      if (completionCalls === 1) return [{ ...task }];
+      throw new Error("database_unavailable");
+    }) as any;
     const completionMessage = mockMessage();
     await expect(consumeEngineeringQueueMessage(
       completionSql, completionMessage, "worker-a",
