@@ -84,18 +84,22 @@ export async function commitEngineeringPatchesToBranch(
     || typeof input.recordRunnerAttestation !== "function") {
     throw new Error("engineering_runner_attestation_required");
   }
-  const trustedTestEvidence: EngineeringReviewEvidence[] = [];
-  const consumedAttestationIds = new Set<string>();
+  const verifiedEvidence: VerifiedEngineeringRunnerEvidence[] = [];
+  const attestationIds = new Set<string>();
   for (const attestation of input.runnerAttestations) {
     const verified = await verifyEngineeringRunnerAttestation(attestation, {
       ...input.runnerExpectation,
       baseHeadSha: input.expectedHeadSha,
       patchSha256,
     }, input.trustedRunnerPublicKeyBase64);
-    if (consumedAttestationIds.has(verified.attestationId)) {
+    if (attestationIds.has(verified.attestationId)) {
       throw new Error("engineering_runner_attestation_duplicate");
     }
-    consumedAttestationIds.add(verified.attestationId);
+    attestationIds.add(verified.attestationId);
+    verifiedEvidence.push(verified);
+  }
+  const trustedTestEvidence: EngineeringReviewEvidence[] = [];
+  for (const verified of verifiedEvidence) {
     const consumed = await input.recordRunnerAttestation(verified);
     if (!consumed.recorded) throw new Error("engineering_runner_attestation_replay_or_lease_invalid");
     trustedTestEvidence.push({
