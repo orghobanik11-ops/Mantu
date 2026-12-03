@@ -147,6 +147,29 @@ describe("engineering repository patch policy", () => {
     )).not.toThrow();
   });
 
+  it("rejects malformed Git tree entry paths and mode/type combinations", () => {
+    const update = validateEngineeringPatchSet([
+      { path: "apps/api/src/module.ts", operation: "update", content: "safe" },
+    ]);
+    const validParents = [
+      { path: "apps", mode: "040000", type: "tree" },
+      { path: "apps/api", mode: "040000", type: "tree" },
+      { path: "apps/api/src", mode: "040000", type: "tree" },
+      { path: "apps/api/src/module.ts", mode: "100644", type: "blob" },
+    ];
+    for (const invalidEntry of [
+      { path: "../escape", mode: "100644", type: "blob" },
+      { path: "apps\\\\api", mode: "100644", type: "blob" },
+      { path: "apps/api/src/bad\\0name.ts", mode: "100644", type: "blob" },
+      { path: "apps/api/src/module.ts", mode: "040000", type: "blob" },
+      { path: "apps/api/src/module.ts", mode: "100644", type: "tree" },
+      { path: "apps/api/src/module.ts", mode: "100664", type: "blob" },
+    ]) {
+      expect(() => validateEngineeringPatchTreeTargets(update, [...validParents, invalidEntry]))
+        .toThrow("engineering_patch_tree_snapshot_invalid");
+    }
+  });
+
   it("enforces patch count, per-file, and aggregate byte limits", () => {
     expect(() => validateEngineeringPatchSet([])).toThrow("engineering_patch_set_size_invalid");
     expect(() => validateEngineeringPatchSet(Array.from({ length: 21 }, (_, i) => ({
