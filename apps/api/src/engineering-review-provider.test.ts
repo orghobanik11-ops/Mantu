@@ -47,6 +47,7 @@ describe("independent engineering provider reviews", () => {
     expect(reviews).toHaveLength(2);
     expect(reviews[0].reviewerId).not.toBe(reviews[1].reviewerId);
     for (const review of reviews) {
+      expect(review.requestId).toMatch(/^request-/);
       expect(review.patchSha256).toMatch(/^[a-f0-9]{64}$/);
       expect(review.testEvidence).toEqual(evidence);
       expect(review.verdict).toBe("approve");
