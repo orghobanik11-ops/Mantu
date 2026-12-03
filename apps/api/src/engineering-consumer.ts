@@ -36,8 +36,9 @@ function retryDelay(attempt: number): number {
   return Math.min(1800, 15 * (2 ** Math.min(7, Math.max(0, attempt - 1))));
 }
 
-function safeFailureCode(error: unknown): string {
-  if (error instanceof Error && /^[a-zA-Z0-9_.:-]{1,160}$/.test(error.message)) return error.message;
+function safeFailureCode(_error: unknown): string {
+  // Never persist provider, runner, or transport exception text: it may contain
+  // credentials, signed URLs, source fragments, or other sensitive material.
   return "engineering_execution_failed";
 }
 
@@ -53,7 +54,7 @@ export async function consumeEngineeringQueueMessage(
   executor: EngineeringTaskExecutor | undefined,
   leaseSeconds = 300,
 ): Promise<EngineeringConsumeResult> {
-  if (!executor || !workerId.trim()) {
+  if (!executor || !workerId.trim() || workerId.length > 128\n    || !Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) {
     message.retry({ delaySeconds: 60 });
     return { status: "deferred" };
   }
