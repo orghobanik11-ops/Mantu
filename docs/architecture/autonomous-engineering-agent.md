@@ -145,3 +145,9 @@ Until those components are deployed and verified, the dashboard is a durable pla
 - Limits are 20 files per patch set, 128 KiB per file, and 512 KiB aggregate content. Delete operations cannot carry replacement content.
 - Added regression tests for accepted edits, traversal, protected paths/files, invalid operations, duplicates, and size limits.
 - This validator is **not yet connected to a live executor** and is not a substitute for an isolated workspace, GitHub branch permissions, test execution, or independent review. The Engineering Queue consumer remains disabled/deferred.
+
+### Repository patch boundary
+
+The initial patch-policy module accepts only bounded source/documentation paths under `apps/`, `packages/`, and `docs/`. It rejects manifests, deployment configuration, migrations, generated output, hidden paths, credentials, ambiguous Windows names, and case-insensitive duplicate targets. Before applying a patch, the executor must also load a recursive Git tree snapshot and call `validateEngineeringPatchTreeTargets`: symlink targets and symlink ancestors are rejected, add operations require a missing target, and update/delete operations require an existing regular Git blob. This tree check is mandatory; lexical path validation alone is not sufficient to authorize a repository write.
+
+The patch policy is not a repository executor and does not itself write commits. Branch-only execution remains disabled until the isolated runner, GitHub credential scope, tree-snapshot checks, bounded test execution, and independent review are connected and verified.
