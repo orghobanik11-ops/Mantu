@@ -48,6 +48,17 @@ describe("fail-closed engineering independent review gate", () => {
       .toContain("reviewers_not_independent");
   });
 
+  it("requires distinct model IDs and rejects unexpected review fields", () => {
+    expect(evaluateEngineeringIndependentReview([
+      reviewA,
+      { ...reviewB, modelId: reviewA.modelId },
+    ], patchSha, testEvidence).reasons).toContain("reviewers_not_independent");
+    expect(evaluateEngineeringIndependentReview([
+      reviewA,
+      { ...reviewB, internalPrompt: "untrusted extra data" },
+    ], patchSha, testEvidence).status).toBe("blocked");
+  });
+
   it("blocks reviews against a different patch digest", () => {
     const result = evaluateEngineeringIndependentReview(
       [reviewA, { ...reviewB, patchSha256: "c".repeat(64) }],
