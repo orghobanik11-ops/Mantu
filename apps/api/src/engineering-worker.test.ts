@@ -80,6 +80,15 @@ describe("engineering provider usage metering", () => {
     expect(query).toContain("t.lease_expires_at > now()");
   });
 
+  it("preserves sub-cent provider costs to eight decimal places", async () => {
+    const sql = mockSql([[{ recorded: true, budget_used: "0.00001234" }]]);
+    await expect(recordEngineeringProviderUsage(
+      sql, { ...lease, run_id: envelope.run_id },
+      { ...usage, requestId: "req-sub-cent", costUsd: 0.00001234 },
+    )).resolves.toEqual({ recorded: true, budgetUsed: 0.00001234 });
+    expect(sql.mock.calls[0]).toContain("0.00001234");
+  });
+
   it("treats a duplicate request ID as already recorded without double charging", async () => {
     await expect(recordEngineeringProviderUsage(
       mockSql([[{ recorded: false, budget_used: "0.1123" }]]),
