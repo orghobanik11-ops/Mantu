@@ -71,6 +71,7 @@ describe("Mantu Worker readiness", () => {
       NEON_FILES_FUNCTION_URL: "https://files.test/",
       TASK_QUEUE: { send: vi.fn() },
       LEARNING_QUEUE: { send: vi.fn() },
+      ENGINEERING_QUEUE: { send: vi.fn() },
       KEY_HEALTH: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
       GEMINI_API_KEY1: "never-return-this",
     };
@@ -85,6 +86,8 @@ describe("Mantu Worker readiness", () => {
     expect(body.bindings).toEqual({
       task_queue: "configured",
       learning_queue: "configured",
+      engineering_queue: "configured",
+      engineering_dispatch: "disabled",
       learning_database: "configured",
       learning_source_allowlist: "not_configured",
       provider_health_kv: "configured",
