@@ -98,13 +98,15 @@ export function evaluateEngineeringIndependentReview(
   for (const candidate of value) {
     if (!isRecord(candidate)
       || Object.keys(candidate).some((key) => ![
-        "reviewerId", "provider", "modelId", "verdict", "acceptanceCriteriaCovered",
+        "reviewerId", "provider", "modelId", "requestId", "verdict", "acceptanceCriteriaCovered",
         "patchSha256", "testEvidence", "findings", "unsupportedClaims",
       ].includes(key))
       || typeof candidate.reviewerId !== "string" || !REVIEW_ID.test(candidate.reviewerId)
       || (candidate.provider !== "gemini" && candidate.provider !== "xai" && candidate.provider !== "openrouter")
       || typeof candidate.modelId !== "string" || !candidate.modelId.trim() || candidate.modelId.length > 160
       || /[\u0000-\u001f\u007f]/.test(candidate.modelId)
+      || typeof candidate.requestId !== "string" || !candidate.requestId.trim() || candidate.requestId.length > 200
+      || /[\u0000-\u001f\u007f]/.test(candidate.requestId)
       || (candidate.verdict !== "approve" && candidate.verdict !== "revise" && candidate.verdict !== "block")
       || typeof candidate.acceptanceCriteriaCovered !== "boolean"
       || typeof candidate.patchSha256 !== "string" || !SHA256.test(candidate.patchSha256)
