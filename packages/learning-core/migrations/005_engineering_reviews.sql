@@ -48,7 +48,7 @@ create index if not exists learning_engineering_reviews_task_digest_idx
 -- Reviewer evidence is append-only for the application role. Ownership deletion
 -- still cascades through the foreign keys, but normal app requests cannot rewrite
 -- or erase an already persisted independent review.
-revoke update, delete on learning.engineering_reviews from mantu_app;
+revoke all on learning.engineering_reviews from mantu_app;
 grant select, insert on learning.engineering_reviews to mantu_app;
 
 -- A durable review is not an approval by itself. The application must still
