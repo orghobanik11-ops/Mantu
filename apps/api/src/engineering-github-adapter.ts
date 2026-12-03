@@ -179,7 +179,7 @@ export function createEngineeringGitHubAdapter(
     async createCommit(input) {
       if (!SHA_PATTERN.test(input.treeSha) || !SHA_PATTERN.test(input.parentSha)
         || typeof input.message !== "string" || !input.message.trim()
-        || input.message.length > 120 || /[\\u0000-\\u001f\\u007f]/.test(input.message)) {
+        || input.message.length > 120 || /[\u0000-\u001f\u007f]/.test(input.message)) {
         throw new Error("engineering_repository_commit_input_invalid");
       }
       const data = await request<{ sha?: string }>("POST", "/git/commits", {
