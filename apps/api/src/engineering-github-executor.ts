@@ -17,8 +17,8 @@ export type EngineeringGitHubTreeSnapshot = {
 
 export type EngineeringGitHubTreeChange = {
   path: string;
-  mode: "100644" | "100755" | null;
-  type: "blob" | null;
+  mode: "100644" | "100755";
+  type: "blob";
   sha: string | null;
 };
 
@@ -40,8 +40,8 @@ export type EngineeringGitHubCommitResult = {
 
 /**
  * Creates a commit only on a dedicated Mantu engineering branch.
- * The adapter must implement updateBranchRef as a compare-and-swap operation:
- * reject if the current ref no longer equals expectedSha.
+ * The adapter must verify expectedSha and use a non-force ref update. GitHub's
+ * non-fast-forward check prevents a concurrent branch advance from being overwritten.
  */
 export async function commitEngineeringPatchesToBranch(
   adapter: EngineeringGitHubRepositoryAdapter,
@@ -84,7 +84,11 @@ export async function commitEngineeringPatchesToBranch(
   const changes: EngineeringGitHubTreeChange[] = [];
   for (const patch of patches) {
     if (patch.operation === "delete") {
-      changes.push({ path: patch.path, mode: null, type: null, sha: null });
+      const existing = existingByPath.get(patch.path);
+      if (!existing || (existing.mode !== "100644" && existing.mode !== "100755")) {
+        throw new Error("engineering_patch_target_not_regular_file");
+      }
+      changes.push({ path: patch.path, mode: existing.mode, type: "blob", sha: null });
       continue;
     }
     if (typeof patch.content !== "string") {
