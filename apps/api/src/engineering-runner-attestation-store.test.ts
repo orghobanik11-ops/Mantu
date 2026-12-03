@@ -21,7 +21,7 @@ function evidence(): VerifiedEngineeringRunnerEvidence {
     ownerUserId: task.owner_user_id,
     baseHeadSha: "a".repeat(40),
     patchSha256: "b".repeat(64),
-    command: "pnpm test --filter @mantu/api",
+    command: "npm test",
     exitCode: 0,
     evidenceSha256: "c".repeat(64),
     issuedAt,
@@ -50,6 +50,14 @@ describe("durable runner attestation consumption", () => {
     const sql = vi.fn(async () => []) as any;
     await expect(recordVerifiedEngineeringRunnerAttestation(sql, task, {
       ...evidence(), taskId: "66666666-6666-4666-8666-666666666666",
+    })).rejects.toThrow("engineering_runner_attestation_context_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("rejects arbitrary commands at the persistence boundary", async () => {
+    const sql = vi.fn(async () => []) as any;
+    await expect(recordVerifiedEngineeringRunnerAttestation(sql, task, {
+      ...evidence(), command: "true",
     })).rejects.toThrow("engineering_runner_attestation_context_invalid");
     expect(sql).not.toHaveBeenCalled();
   });
