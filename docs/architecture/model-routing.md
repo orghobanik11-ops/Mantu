@@ -26,5 +26,8 @@ All eleven keys are discovered and included in per-key diagnostics. Gemini (4) a
 9. The router reports safe key slot names and failure classes only; never logs or returns credential values.
 10. Provider diagnostics can verify each key without returning its value.
 
+## Provider usage metadata
+Successful model calls expose a provider request identifier (provider response ID or request header, with a generated unique fallback) and normalized input/output token counts. A USD cost is returned only when the provider response explicitly reports a finite non-negative cost; otherwise it is `null`. Mantu must not infer a zero-dollar call or fabricate prices from token counts. Engineering-run usage rows can use the request identifier for idempotency when the engineering executor is connected to the router; this metadata addition alone does not yet connect the Engineering Agent to live provider calls.
+
 ## Important billing distinction
 An xAI/Grok app subscription or free app quota is separate from xAI developer API billing. xAI's API is usage-based and may require prepaid credits. Mantu does not assume that a key is free simply because it exists. The user's five configured Grok keys are preserved and verified, but generation requests stay disabled until `XAI_API_ENABLED=true` is deliberately configured. Account billing/quota responses are handled without crashing the workflow.
