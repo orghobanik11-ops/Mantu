@@ -27,10 +27,10 @@ export async function recordEngineeringProviderUsage(
   usage: EngineeringProviderUsage,
 ): Promise<{ recorded: boolean; budgetUsed: number }> {
   if (!["gemini", "xai", "openrouter"].includes(usage.provider)) throw new Error("engineering_usage_provider_invalid");
-  if (!usage.modelId.trim() || usage.modelId.length > 160 || /[\\u0000-\\u001f\\u007f]/.test(usage.modelId)) {
+  if (!usage.modelId.trim() || usage.modelId.length > 160 || /[\u0000-\u001f\u007f]/.test(usage.modelId)) {
     throw new Error("engineering_usage_model_invalid");
   }
-  if (!usage.requestId.trim() || usage.requestId.length > 200 || /[\\u0000-\\u001f\\u007f]/.test(usage.requestId)) {
+  if (!usage.requestId.trim() || usage.requestId.length > 200 || /[\u0000-\u001f\u007f]/.test(usage.requestId)) {
     throw new Error("engineering_usage_request_id_invalid");
   }
   if (!Number.isFinite(usage.costUsd) || usage.costUsd < 0 || usage.costUsd > 1000) throw new Error("engineering_usage_cost_invalid");
