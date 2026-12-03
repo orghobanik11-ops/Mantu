@@ -4,6 +4,7 @@ import {
   type EngineeringGitHubRepositoryAdapter,
 } from "./engineering-github-executor.js";
 import { computeEngineeringPatchSha256 } from "./engineering-review-gate.js";
+import type { EngineeringRunnerAttestationPayload } from "./engineering-runner-attestation.js";
 
 const HEAD = "1".repeat(40);
 const TREE = "2".repeat(40);
@@ -46,15 +47,43 @@ const validInput = {
   ],
 };
 
-const trustedTestEvidence = [{
-  runId: "ci-run-123",
-  command: "npm test --workspace @mantu/api",
-  exitCode: 0,
-  evidenceSha256: "b".repeat(64),
-}];
+const runnerExpectation = {
+  runId: "66666666-6666-4666-8666-666666666666",
+  taskId: "77777777-7777-4777-8777-777777777777",
+  ownerUserId: "88888888-8888-4888-8888-888888888888",
+};
+
+function toBase64(bytes: Uint8Array): string {
+  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
+}
 
 async function withIndependentReviews(input: typeof validInput = validInput) {
   const patchSha256 = await computeEngineeringPatchSha256(input.patches, input.expectedHeadSha);
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = toBase64(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
+  const issuedAt = new Date(Date.now() - 30_000).toISOString();
+  const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+  const payload: EngineeringRunnerAttestationPayload = {
+    version: 1,
+    attestationId: "99999999-9999-4999-8999-999999999999",
+    ...runnerExpectation,
+    baseHeadSha: input.expectedHeadSha,
+    patchSha256,
+    command: "npm test --workspace @mantu/api",
+    exitCode: 0,
+    evidenceSha256: "b".repeat(64),
+    issuedAt,
+    expiresAt,
+  };
+  const signature = await crypto.subtle.sign(
+    "Ed25519", pair.privateKey, new TextEncoder().encode(JSON.stringify(payload)),
+  );
+  const trustedTestEvidence = [{
+    runId: runnerExpectation.runId,
+    command: payload.command,
+    exitCode: 0,
+    evidenceSha256: payload.evidenceSha256,
+  }];
   const review = {
     reviewerId: "reviewer-gemini-1",
     provider: "gemini",
@@ -76,7 +105,10 @@ async function withIndependentReviews(input: typeof validInput = validInput) {
       modelId: "openrouter-review",
       requestId: "openrouter-request-456",
     }],
-    trustedTestEvidence,
+    runnerAttestations: [{ payload, signature: toBase64(new Uint8Array(signature)) }],
+    runnerExpectation,
+    trustedRunnerPublicKeyBase64: publicKey,
+    recordRunnerAttestation: vi.fn(async () => ({ recorded: true })),
   };
 }
 
@@ -109,10 +141,30 @@ describe("engineering GitHub branch executor", () => {
     });
   });
 
+  it("rejects an attestation replay or stale lease before any repository read", async () => {
+    const adapter = makeAdapter();
+    const reviewed = await withIndependentReviews();
+    reviewed.recordRunnerAttestation.mockResolvedValue({ recorded: false });
+    await expect(commitEngineeringPatchesToBranch(adapter, reviewed))
+      .rejects.toThrow("engineering_runner_attestation_replay_or_lease_invalid");
+    expect(adapter.readBranchHead).not.toHaveBeenCalled();
+    expect(adapter.createBlob).not.toHaveBeenCalled();
+  });
+
+  it("rejects signed evidence bound to a different task context", async () => {
+    const adapter = makeAdapter();
+    const reviewed = await withIndependentReviews();
+    reviewed.runnerExpectation = { ...runnerExpectation, taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+    await expect(commitEngineeringPatchesToBranch(adapter, reviewed))
+      .rejects.toThrow("engineering_runner_attestation_context_mismatch");
+    expect(reviewed.recordRunnerAttestation).not.toHaveBeenCalled();
+    expect(adapter.readBranchHead).not.toHaveBeenCalled();
+  });
+
   it("rejects missing or stale independent review before reading the repository", async () => {
     const adapter = makeAdapter();
     await expect(commitEngineeringPatchesToBranch(adapter, validInput as never))
-      .rejects.toThrow("engineering_repository_review_not_approved");
+      .rejects.toThrow("engineering_runner_attestation_required");
     const reviewed = await withIndependentReviews();
     const tampered = {
       ...reviewed,
