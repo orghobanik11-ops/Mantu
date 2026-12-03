@@ -105,7 +105,7 @@ export default {
         bindings: {
           task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
           engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
-          engineering_consumer: "not_implemented",
+          engineering_consumer: "not_wired",
           engineering_dispatch: env.ENGINEERING_DISPATCH_ENABLED === "true" ? "enabled" : "disabled",
           provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
         },
@@ -140,7 +140,7 @@ export default {
         task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
         learning_queue: env.LEARNING_QUEUE ? "configured" : "not_configured",
         engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
-        engineering_consumer: "not_implemented",
+        engineering_consumer: "not_wired",
         engineering_dispatch: env.ENGINEERING_DISPATCH_ENABLED === "true" ? "enabled" : "disabled",
         learning_database: env.LEARNING_DATABASE_URL ? "configured" : "not_configured",
         learning_source_allowlist: env.LEARNING_SOURCE_HOSTS?.trim() ? "configured" : "not_configured",
