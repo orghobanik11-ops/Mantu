@@ -6,6 +6,12 @@ type DispatcherEnv = { LEARNING_DATABASE_URL?: string; ENGINEERING_QUEUE?: Engin
 const MAX_BATCH = 10;
 const LEASE_SECONDS = 120;
 const MAX_BACKOFF_SECONDS = 1800;
+const MAX_DISPATCH_ATTEMPTS = 10;
+
+export function calculateEngineeringOutboxRetryDelay(attempts: number): number {
+  if (!Number.isInteger(attempts) || attempts < 1) throw new Error("engineering_dispatch_attempt_invalid");
+  return Math.min(MAX_BACKOFF_SECONDS, 15 * (2 ** Math.min(7, attempts - 1)));
+}
 
 /** Publishes durable engineering outbox records at-least-once. Consumers must deduplicate by idempotency_key and claim task leases. */
 export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ sent: number; deferred: number }> {
@@ -16,10 +22,16 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
   for (let index = 0; index < MAX_BATCH; index += 1) {
     const claimed = await sql`
       with candidate as (
-        select id from learning.engineering_task_outbox
-        where (status in ('pending','failed') and next_attempt_at <= now())
-           or (status = 'dispatching' and lease_expires_at < now())
-        order by id for update skip locked limit 1
+        select outbox.id from learning.engineering_task_outbox outbox
+        inner join learning.engineering_tasks task
+          on task.id = outbox.task_id and task.run_id = outbox.run_id and task.owner_user_id = outbox.owner_user_id
+        inner join learning.engineering_runs run
+          on run.id = outbox.run_id and run.owner_user_id = outbox.owner_user_id
+        where outbox.attempts < ${MAX_DISPATCH_ATTEMPTS}
+          and task.status = 'queued' and run.status in ('queued','running')
+          and ((outbox.status in ('pending','failed') and outbox.next_attempt_at <= now())
+            or (outbox.status = 'dispatching' and outbox.lease_expires_at < now()))
+        order by outbox.id for update of outbox skip locked limit 1
       )
       update learning.engineering_task_outbox outbox
       set status = 'dispatching', attempts = attempts + 1,
@@ -43,7 +55,7 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
       if (updated.length) sent += 1; else deferred += 1;
     } catch (error) {
       const attempts = Number(row.attempts ?? 1);
-      const delaySeconds = Math.min(MAX_BACKOFF_SECONDS, 15 * (2 ** Math.min(7, Math.max(0, attempts - 1))));
+      const delaySeconds = calculateEngineeringOutboxRetryDelay(Math.max(1, attempts));
       const reason = error instanceof Error ? error.message.slice(0, 400) : "engineering_queue_send_failed";
       await sql`
         update learning.engineering_task_outbox set status = 'failed',
