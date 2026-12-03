@@ -1,0 +1,152 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  commitEngineeringPatchesToBranch,
+  type EngineeringGitHubRepositoryAdapter,
+} from "./engineering-github-executor.js";
+
+const HEAD = "1".repeat(40);
+const TREE = "2".repeat(40);
+const NEW_BLOB = "3".repeat(40);
+const NEW_TREE = "4".repeat(40);
+const NEW_COMMIT = "5".repeat(40);
+
+function makeAdapter(overrides: Partial<EngineeringGitHubRepositoryAdapter> = {}) {
+  const adapter: EngineeringGitHubRepositoryAdapter = {
+    readBranchHead: vi.fn(async () => ({ commitSha: HEAD, treeSha: TREE })),
+    readRecursiveTree: vi.fn(async () => ({
+      sha: TREE,
+      truncated: false,
+      entries: [
+        { path: "apps", mode: "040000", type: "tree", sha: "a".repeat(40) },
+        { path: "apps/api", mode: "040000", type: "tree", sha: "b".repeat(40) },
+        { path: "apps/api/src", mode: "040000", type: "tree", sha: "c".repeat(40) },
+        { path: "apps/api/src/executable.ts", mode: "100755", type: "blob", sha: "d".repeat(40) },
+        { path: "apps/api/src/remove.ts", mode: "100644", type: "blob", sha: "e".repeat(40) },
+      ],
+    })),
+    createBlob: vi.fn(async () => ({ sha: NEW_BLOB })),
+    createTree: vi.fn(async () => ({ sha: NEW_TREE })),
+    createCommit: vi.fn(async () => ({ sha: NEW_COMMIT })),
+    updateBranchRef: vi.fn(async () => undefined),
+    ...overrides,
+  };
+  return adapter;
+}
+
+const validInput = {
+  branch: "mantu/engineering/run-123",
+  defaultBranch: "main",
+  expectedHeadSha: HEAD,
+  commitMessage: "Apply reviewed engineering patch",
+  patches: [
+    { path: "apps/api/src/executable.ts", operation: "update", content: "new executable" },
+    { path: "apps/api/src/remove.ts", operation: "delete" },
+    { path: "apps/api/src/new.ts", operation: "add", content: "new file" },
+  ],
+};
+
+describe("engineering GitHub branch executor", () => {
+  it("writes bounded patches as one commit on a dedicated engineering branch", async () => {
+    const adapter = makeAdapter();
+    const result = await commitEngineeringPatchesToBranch(adapter, validInput);
+
+    expect(result).toEqual({
+      branch: validInput.branch,
+      parentSha: HEAD,
+      commitSha: NEW_COMMIT,
+      changedFiles: 3,
+    });
+    expect(adapter.createBlob).toHaveBeenCalledTimes(2);
+    expect(adapter.createTree).toHaveBeenCalledWith(TREE, [
+      { path: "apps/api/src/executable.ts", mode: "100755", type: "blob", sha: NEW_BLOB },
+      { path: "apps/api/src/remove.ts", mode: null, type: null, sha: null },
+      { path: "apps/api/src/new.ts", mode: "100644", type: "blob", sha: NEW_BLOB },
+    ]);
+    expect(adapter.createCommit).toHaveBeenCalledWith({
+      message: validInput.commitMessage,
+      treeSha: NEW_TREE,
+      parentSha: HEAD,
+    });
+    expect(adapter.updateBranchRef).toHaveBeenCalledWith({
+      branch: validInput.branch,
+      newSha: NEW_COMMIT,
+      expectedSha: HEAD,
+    });
+  });
+
+  it("never writes to the default branch or a non-engineering branch", async () => {
+    const adapter = makeAdapter();
+    await expect(commitEngineeringPatchesToBranch(adapter, {
+      ...validInput, branch: "main",
+    })).rejects.toThrow("engineering_repository_branch_not_allowed");
+    await expect(commitEngineeringPatchesToBranch(adapter, {
+      ...validInput, branch: "architecture/two-brain-foundation",
+    })).rejects.toThrow("engineering_repository_branch_not_allowed");
+    expect(adapter.readBranchHead).not.toHaveBeenCalled();
+  });
+
+  it("rejects stale branch heads before reading or writing a tree", async () => {
+    const adapter = makeAdapter({
+      readBranchHead: vi.fn(async () => ({ commitSha: "9".repeat(40), treeSha: TREE })),
+    });
+    await expect(commitEngineeringPatchesToBranch(adapter, validInput))
+      .rejects.toThrow("engineering_repository_head_mismatch");
+    expect(adapter.readRecursiveTree).not.toHaveBeenCalled();
+    expect(adapter.createBlob).not.toHaveBeenCalled();
+  });
+
+  it("rejects truncated or mismatched tree snapshots before creating blobs", async () => {
+    const truncated = makeAdapter({
+      readRecursiveTree: vi.fn(async () => ({
+        sha: TREE, truncated: true, entries: [],
+      })),
+    });
+    await expect(commitEngineeringPatchesToBranch(truncated, validInput))
+      .rejects.toThrow("engineering_repository_tree_incomplete");
+    expect(truncated.createBlob).not.toHaveBeenCalled();
+
+    const mismatched = makeAdapter({
+      readRecursiveTree: vi.fn(async () => ({
+        sha: "8".repeat(40), truncated: false, entries: [],
+      })),
+    });
+    await expect(commitEngineeringPatchesToBranch(mismatched, validInput))
+      .rejects.toThrow("engineering_repository_tree_incomplete");
+  });
+
+  it("rejects unsafe repository targets before creating blobs", async () => {
+    const adapter = makeAdapter({
+      readRecursiveTree: vi.fn(async () => ({
+        sha: TREE,
+        truncated: false,
+        entries: [
+          { path: "apps", mode: "040000", type: "tree", sha: "a".repeat(40) },
+          { path: "apps/api", mode: "040000", type: "tree", sha: "b".repeat(40) },
+          { path: "apps/api/src", mode: "120000", type: "blob", sha: "c".repeat(40) },
+          { path: "apps/api/src/executable.ts", mode: "100755", type: "blob", sha: "d".repeat(40) },
+          { path: "apps/api/src/remove.ts", mode: "100644", type: "blob", sha: "e".repeat(40) },
+        ],
+      })),
+    });
+    await expect(commitEngineeringPatchesToBranch(adapter, validInput))
+      .rejects.toThrow("engineering_patch_symlink_ancestor");
+    expect(adapter.createBlob).not.toHaveBeenCalled();
+  });
+
+  it("does not advance the branch when commit creation fails", async () => {
+    const adapter = makeAdapter({
+      createCommit: vi.fn(async () => { throw new Error("commit_write_failed"); }),
+    });
+    await expect(commitEngineeringPatchesToBranch(adapter, validInput))
+      .rejects.toThrow("commit_write_failed");
+    expect(adapter.updateBranchRef).not.toHaveBeenCalled();
+  });
+
+  it("propagates a rejected non-fast-forward branch update", async () => {
+    const adapter = makeAdapter({
+      updateBranchRef: vi.fn(async () => { throw new Error("branch_update_rejected"); }),
+    });
+    await expect(commitEngineeringPatchesToBranch(adapter, validInput))
+      .rejects.toThrow("branch_update_rejected");
+  });
+});
