@@ -26,6 +26,7 @@ export async function executeAndPersistEngineeringReviews(
     acceptanceCriteria,
     trustedTestEvidence,
     async (usage) => {
+      if (!await context.renewLease()) return { recorded: false };
       const result = await context.recordUsage(usage);
       return { recorded: result.recorded };
     },
@@ -33,6 +34,9 @@ export async function executeAndPersistEngineeringReviews(
   );
   const persisted = [];
   for (const review of reviews) {
+    if (!await context.renewLease()) {
+      throw new Error("engineering_reviewer_lease_renewal_failed");
+    }
     const result = await context.persistReview(baseHeadSha, review);
     if (!result.recorded || !result.reviewId) {
       throw new Error("engineering_reviewer_record_persistence_failed");
