@@ -165,6 +165,25 @@ describe("engineering GitHub branch executor", () => {
     expect(adapter.readBranchHead).not.toHaveBeenCalled();
   });
 
+  it("rejects reused evidence digests across different required commands", async () => {
+    const adapter = makeAdapter();
+    const reviewed = await withIndependentReviews();
+    const originalVerify = reviewed.verifyAndRecordRunnerAttestation.getMockImplementation();
+    if (!originalVerify) throw new Error("test_verifier_missing");
+    let callCount = 0;
+    reviewed.verifyAndRecordRunnerAttestation.mockImplementation(async (...args) => {
+      const result = await originalVerify(...args);
+      callCount += 1;
+      if (callCount === 2 && result.evidence) {
+        return { ...result, evidence: { ...result.evidence, evidenceSha256: "1".repeat(64) } };
+      }
+      return result;
+    });
+    await expect(commitEngineeringPatchesToBranch(adapter, reviewed))
+      .rejects.toThrow("engineering_runner_evidence_duplicate");
+    expect(adapter.readBranchHead).not.toHaveBeenCalled();
+  });
+
   it("requires durable lease-bound review records before reading the repository", async () => {
     const adapter = makeAdapter();
     const reviewed = await withIndependentReviews();
