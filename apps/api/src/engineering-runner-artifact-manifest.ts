@@ -146,7 +146,7 @@ export function createManifestBackedEngineeringRunnerArtifactReader(
       }
       const bytes = await objectStore.readObject(String(rows[0].object_key), MAX_BYTES);
       if (bytes === null) return null;
-      const actualSize = bytes instanceof Uint8Array ? bytes.byteLength : bytes.byteLength;
+      const actualSize = bytes.byteLength;
       if (actualSize !== Number(rows[0].size_bytes) || actualSize > MAX_BYTES) {
         throw new Error("engineering_runner_artifact_manifest_size_mismatch");
       }
