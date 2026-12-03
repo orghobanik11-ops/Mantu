@@ -19,6 +19,17 @@ function setup(results: unknown[][], send = vi.fn(async () => undefined)) {
 describe("engineering outbox dispatcher", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("fails tasks and reconciles run counters when dispatch attempts are exhausted", async () => {
+    const { sql, env } = setup([[], []]);
+    await expect(processEngineeringOutbox(env)).resolves.toEqual({ sent: 0, deferred: 0 });
+    const exhaustion = sql.mock.calls[0][0].join(" ");
+    expect(exhaustion).toContain("with exhausted_outbox as");
+    expect(exhaustion).toContain("engineering_dispatch_attempts_exhausted");
+    expect(exhaustion).toContain("status = 'failed'");
+    expect(exhaustion).toContain("tasks_failed = run.tasks_failed + counts.failed_count");
+    expect(exhaustion).toContain("engineering_task.dispatch_exhausted");
+  });
+
   it("fails closed when required bindings are missing", async () => {
     await expect(processEngineeringOutbox({})).resolves.toEqual({ sent: 0, deferred: 0 });
     expect(createDatabase).not.toHaveBeenCalled();
