@@ -539,4 +539,31 @@ describe("Learning Master practical assessment API", () => {
     expect(response!.status).toBe(429);
     expect(calls.some(call => call.query.includes("update learning.assessments"))).toBe(false);
   });
+
+  it("returns 404 for an engineering run that is not owned by the authenticated user", async () => {
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/engineering-runs/00000000-0000-4000-8000-000000000099",
+    ), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(404);
+    expect(await response!.json()).toMatchObject({ error: "engineering_run_not_found" });
+    const lookup = calls.find(call => call.query.includes("from learning.engineering_runs r"));
+    expect(lookup).toBeDefined();
+    expect(lookup!.query).toContain("r.owner_user_id = ?");
+    expect(lookup!.query).toContain("r.id = ?");
+  });
+
+  it("lists only the authenticated owner's engineering runs", async () => {
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/engineering-runs",
+    ), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(200);
+    expect(await response!.json()).toMatchObject({ runs: [] });
+    const lookup = calls.find(call => call.query.includes("from learning.engineering_runs r"));
+    expect(lookup).toBeDefined();
+    expect(lookup!.query).toContain("where r.owner_user_id = ?");
+    expect(lookup!.query).toContain("limit 30");
+  });
+
 });
