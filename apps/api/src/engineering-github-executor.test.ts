@@ -59,7 +59,7 @@ describe("engineering GitHub branch executor", () => {
     expect(adapter.createBlob).toHaveBeenCalledTimes(2);
     expect(adapter.createTree).toHaveBeenCalledWith(TREE, [
       { path: "apps/api/src/executable.ts", mode: "100755", type: "blob", sha: NEW_BLOB },
-      { path: "apps/api/src/remove.ts", mode: null, type: null, sha: null },
+      { path: "apps/api/src/remove.ts", mode: "100644", type: "blob", sha: null },
       { path: "apps/api/src/new.ts", mode: "100644", type: "blob", sha: NEW_BLOB },
     ]);
     expect(adapter.createCommit).toHaveBeenCalledWith({
