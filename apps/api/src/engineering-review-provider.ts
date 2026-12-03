@@ -211,6 +211,7 @@ export async function requestEngineeringIndependentReviews(
       reviewerId: await reviewerIdentity(provider, response.request_id),
       provider,
       modelId: response.model,
+      requestId: response.request_id,
       ...output,
       patchSha256,
       testEvidence: trustedTestEvidence,
