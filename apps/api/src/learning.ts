@@ -126,9 +126,12 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         dependsOn: Array.isArray(task.depends_on) ? task.depends_on.filter((item): item is string => typeof item === "string") : [],
         priority: "normal" as const,
       }));
-      if (rawTasks.some(task => task.depends_on !== undefined
-        && (!Array.isArray(task.depends_on) || task.depends_on.some(item => typeof item !== "string"))))
-        || planTasks.some(task => !/^[a-zA-Z0-9_-]{1,64}$/.test(task.id))) {
+      const invalidDependencies = rawTasks.some(task => {
+        if (task.depends_on === undefined) return false;
+        return !Array.isArray(task.depends_on)
+          || task.depends_on.some(item => typeof item !== "string");
+      });
+      if (invalidDependencies || planTasks.some(task => !/^[a-zA-Z0-9_-]{1,64}$/.test(task.id))) {
         return json({ error: "engineering_task_ids_or_dependencies_invalid" }, 400);
       }
       const plan: WorkflowPlan = { title: body.goal.trim().slice(0, 120), complexity: "high", tasks: planTasks };
