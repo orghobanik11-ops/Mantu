@@ -52,6 +52,8 @@ export type EngineeringRunnerArtifactReadRequest = {
   runId: string;
   taskId: string;
   attestationId: string;
+  ownerUserId: string;
+  leaseToken: string;
 };
 
 export type EngineeringRunnerArtifactReader = {
