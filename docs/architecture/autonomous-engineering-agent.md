@@ -247,3 +247,26 @@ The private bucket remains useful as a private artifact transport/storage locati
 - Treat deletion or replacement by a storage administrator as an operational threat: restrict credentials, audit access, and retain the independent manifest/digest evidence. This does not equal provider-enforced WORM storage.
 
 A dedicated object-lock/WORM-capable store remains preferable if strict provider-enforced immutability is required. No runner storage credential or production route is enabled by this note.
+
+
+
+### R2 evidence-storage route — 2026-12-04
+
+Cloudflare R2 is the preferred next storage candidate for runner evidence, subject to account enablement and a hosted compatibility test. Unlike the currently provisioned Neon bucket, the reviewed R2 S3 API documents atomic conditional object creation with `If-None-Match: *`; the R2 Bucket Locks feature documents retention rules that can prevent overwrite and deletion for a configured duration or indefinitely.
+
+Relevant provider references:
+- [R2 S3 compatibility and conditional writes](https://developers.cloudflare.com/r2/api/s3/api/)
+- [R2 Bucket Locks](https://developers.cloudflare.com/r2/buckets/object-locks/)
+
+**Account prerequisite:** the connected Cloudflare account's R2 bucket-list API returned HTTP 403 with error 10042, indicating that R2 must first be enabled in the Cloudflare Dashboard. No R2 bucket was created by this work. Do not represent R2 as provisioned or usable until enablement and a successful bucket-list/create/read check are recorded.
+
+Proposed activation sequence:
+1. Enable R2 for the account in the Cloudflare Dashboard and confirm that the least-privilege API identity can list and create a non-production bucket.
+2. Create a private, dedicated Engineering evidence bucket. Keep it separate from user uploads and public delivery.
+3. Before enabling Bucket Locks, choose and document a retention period, deletion/legal-hold process, and operational owner. Do not configure indefinite retention without explicit owner approval; retention is a deliberate operational commitment.
+4. Run hosted tests against the actual bucket: conditional create succeeds once; a second create for the same key fails with the documented precondition response; concurrent creates permit at most one winner; the original bytes remain unchanged; HEAD/GET return the expected size and bytes; and the configured lock prevents overwrite/delete for the selected retention window.
+5. Use separate least-privilege runner-write and consumer-read credentials stored only as deployment secrets. Never expose credentials to queue messages, models, browser clients, repository patches, or logs.
+6. Keep the transactional Postgres manifest as the authoritative mapping from `(run_id, task_id, attestation_id)` to the canonical object key, digest, and size. Enforce a unique identity, exact retry semantics, and append-only application permissions. Use a deterministic attestation-scoped key with conditional create, or a fresh upload key reserved by a transactional manifest; never use check-then-PUT.
+7. The consumer reads only the manifest-selected object, enforces the 10 MiB limit, recomputes SHA-256 from the returned bytes, and compares the result with both the manifest and signed attestation before durable evidence insertion.
+
+R2 Bucket Lock strengthens storage-level retention but does not replace the manifest, access controls, signed attestations, byte-level hash verification, or audit trail. A successful API enablement check is not a substitute for the hosted conditional-write and lock acceptance tests. Until those tests pass and the owner approves the retention policy, keep the Engineering consumer and dispatcher disabled.
