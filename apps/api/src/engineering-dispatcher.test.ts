@@ -38,7 +38,7 @@ describe("engineering outbox dispatcher", () => {
       outbox_id: "7", owner_user_id: "owner-1", run_id: "run-1", task_id: "task-1",
       idempotency_key: eligibleRow.idempotency_key,
     }), { contentType: "json" });
-    expect(sql).toHaveBeenCalledTimes(3);
+    expect(sql).toHaveBeenCalledTimes(4);
   });
 
   it("records a bounded retry when queue publication fails", async () => {
