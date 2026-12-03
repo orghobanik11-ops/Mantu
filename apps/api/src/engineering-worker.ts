@@ -1,6 +1,6 @@
 import type { createDatabase } from "@mantu/db";
 
-type LearningSql = ReturnType<typeof createDatabase>["sql"];
+export type LearningSql = ReturnType<typeof createDatabase>["sql"];
 
 export type EngineeringQueueEnvelope = { outbox_id: string; owner_user_id: string; run_id: string; task_id: string; idempotency_key: string };
 export type ClaimedEngineeringTask = { task_id: string; run_id: string; owner_user_id: string; lease_token: string; attempts: number; lease_expires_at: string };
