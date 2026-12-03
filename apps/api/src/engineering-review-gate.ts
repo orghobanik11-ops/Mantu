@@ -138,7 +138,8 @@ export function evaluateEngineeringIndependentReview(
 
   if (new Set(reviews.map((review) => review.reviewerId)).size !== 2
     || new Set(reviews.map((review) => review.provider)).size !== 2
-    || new Set(reviews.map((review) => review.modelId.trim().toLowerCase())).size !== 2) {
+    || new Set(reviews.map((review) => review.modelId.trim().toLowerCase())).size !== 2
+    || new Set(reviews.map((review) => review.requestId)).size !== 2) {
     reasons.push("reviewers_not_independent");
   }
   if (reviews.some((review) => review.patchSha256.toLowerCase() !== expectedPatchSha256.toLowerCase())) {
