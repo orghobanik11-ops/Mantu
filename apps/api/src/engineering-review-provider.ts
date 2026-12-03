@@ -80,6 +80,7 @@ function buildReviewerMessages(
   patch: ReturnType<typeof validateEngineeringPatchSet>,
   baseHeadSha: string,
   patchSha256: string,
+  acceptanceCriteria: readonly string[],
   evidence: readonly EngineeringReviewEvidence[],
 ) {
   const system = [
@@ -93,7 +94,8 @@ function buildReviewerMessages(
     "If uncertain, request revision or block. Do not invent test results, source files, or runtime observations.",
   ].join("\n");
   const user = JSON.stringify({
-    task: "Independently review this proposed source patch for correctness, security, data isolation, reliability, and acceptance criteria.",
+    task: "Independently review this proposed source patch for correctness, security, data isolation, reliability, and the explicit acceptance criteria below.",
+    acceptanceCriteria,
     baseHeadSha,
     patchSha256,
     trustedTestEvidence: evidence,
@@ -121,6 +123,7 @@ export async function requestEngineeringIndependentReviews(
   env: RouterEnv,
   patches: unknown,
   baseHeadSha: string,
+  acceptanceCriteria: readonly string[],
   trustedTestEvidence: readonly EngineeringReviewEvidence[],
   callModel: ReviewerChat = chat,
 ): Promise<EngineeringIndependentReview[]> {
@@ -130,7 +133,13 @@ export async function requestEngineeringIndependentReviews(
     || trustedTestEvidence.length > 50) {
     throw new Error("engineering_reviewer_trusted_evidence_invalid");
   }
-  const messages = buildReviewerMessages(validatedPatch, baseHeadSha, patchSha256, trustedTestEvidence);
+  if (!Array.isArray(acceptanceCriteria) || acceptanceCriteria.length === 0
+    || acceptanceCriteria.length > 30 || !acceptanceCriteria.every((criterion) =>
+      typeof criterion === "string" && !!criterion.trim() && criterion.length <= 1000
+      && !/[\\u0000-\\u001f\\u007f]/.test(criterion))) {
+    throw new Error("engineering_reviewer_acceptance_criteria_invalid");
+  }
+  const messages = buildReviewerMessages(validatedPatch, baseHeadSha, patchSha256, acceptanceCriteria, trustedTestEvidence);
   const responses = await Promise.all(REVIEW_PROVIDERS.map(async (provider) => {
     let response: Awaited<ReturnType<ReviewerChat>>;
     try {
