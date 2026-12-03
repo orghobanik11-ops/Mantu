@@ -110,13 +110,13 @@ describe("fail-closed engineering independent review gate", () => {
     expect(result.reasons).toContain("test_evidence_missing_or_untrusted");
   });
 
-  it("blocks unresolved major/critical findings and unsupported claims", () => {
+  it("blocks any major/critical findings and unsupported claims", () => {
     const result = evaluateEngineeringIndependentReview([
-      { ...reviewA, findings: [{ severity: "critical", resolved: false, summary: "Unsafe path write" }] },
+      { ...reviewA, findings: [{ severity: "critical", resolved: true, summary: "Unsafe path write" }] },
       { ...reviewB, unsupportedClaims: ["Tests were run but no test log exists"] },
     ], patchSha, testEvidence);
     expect(result.status).toBe("blocked");
-    expect(result.reasons).toContain("unresolved_major_or_critical_findings");
+    expect(result.reasons).toContain("major_or_critical_findings_present");
     expect(result.reasons).toContain("unsupported_claims_present");
   });
 
