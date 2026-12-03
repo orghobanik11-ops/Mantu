@@ -50,9 +50,13 @@ describe("engineering repository patch policy", () => {
       .toThrow("engineering_patch_content_invalid");
   });
 
-  it("rejects duplicate paths and unknown patch fields", () => {
+  it("rejects case-insensitive duplicate paths and unknown patch fields", () => {
     expect(() => validateEngineeringPatchSet([
       { path: "apps/api/src/main.ts", operation: "add", content: "" },
+      { path: "apps/api/src/main.ts", operation: "update", content: "" },
+    ])).toThrow("engineering_patch_duplicate_path");
+    expect(() => validateEngineeringPatchSet([
+      { path: "apps/api/src/Main.ts", operation: "add", content: "" },
       { path: "apps/api/src/main.ts", operation: "update", content: "" },
     ])).toThrow("engineering_patch_duplicate_path");
     expect(() => validateEngineeringPatchSet([
