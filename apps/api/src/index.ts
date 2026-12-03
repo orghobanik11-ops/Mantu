@@ -6,6 +6,7 @@ import { handleLearningRequest } from "./learning.js";
 import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
+import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
 import type { DynamicWorkerLoader } from "./sandbox.js";
 
 type Env = {
@@ -1074,6 +1075,7 @@ export default {
     if (learningDatabaseUrl) {
       const { sql } = createDatabase(learningDatabaseUrl);
       await recoverExpiredEngineeringLeases(sql);
+      await reconcileEngineeringRunBudgets(sql);
       if (env.ENGINEERING_DISPATCH_ENABLED === "true" && env.ENGINEERING_QUEUE) await processEngineeringOutbox(env);
     }
     if (env.LEARNING_AUTORUN_ENABLED !== "true" || !learningDatabaseUrl || !env.LEARNING_QUEUE) return;
