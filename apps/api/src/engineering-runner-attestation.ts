@@ -5,6 +5,12 @@ const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$
 const MAX_ATTESTATION_LIFETIME_MS = 15 * 60 * 1000;
 const MAX_CLOCK_SKEW_MS = 60 * 1000;
 
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
 export type EngineeringRunnerAttestationPayload = {
   version: 1;
   attestationId: string;
@@ -118,7 +124,7 @@ export async function verifyEngineeringRunnerAttestation(
   }
   let publicKey: CryptoKey;
   try {
-    publicKey = await crypto.subtle.importKey("raw", publicKeyBytes, { name: "Ed25519" }, false, ["verify"]);
+    publicKey = await crypto.subtle.importKey("raw", toArrayBuffer(publicKeyBytes), { name: "Ed25519" }, false, ["verify"]);
   } catch {
     throw new Error("engineering_runner_trust_key_invalid");
   }
@@ -139,7 +145,7 @@ export async function verifyEngineeringRunnerAttestation(
     expiresAt: payload.expiresAt as string,
   };
   const signedBytes = new TextEncoder().encode(JSON.stringify(canonicalPayload));
-  const valid = await crypto.subtle.verify("Ed25519", publicKey, signatureBytes, signedBytes);
+  const valid = await crypto.subtle.verify("Ed25519", publicKey, toArrayBuffer(signatureBytes), toArrayBuffer(signedBytes));
   if (!valid) throw new Error("engineering_runner_attestation_signature_invalid");
   return {
     runId: canonicalPayload.runId,
