@@ -6,6 +6,8 @@ import {
   renewEngineeringTaskLease,
   retryEngineeringTask,
   saveEngineeringCheckpoint,
+  recordEngineeringProviderUsage,
+  type EngineeringProviderUsage,
 } from "./engineering-worker.js";
 
 type EngineeringSql = Parameters<typeof claimEngineeringTask>[0];
@@ -18,6 +20,7 @@ export type EngineeringExecutionContext = {
   task: ClaimedEngineeringTask;
   renewLease(): Promise<boolean>;
   saveCheckpoint(checkpoint: Record<string, unknown>): Promise<boolean>;
+  recordUsage(usage: EngineeringProviderUsage): Promise<{ recorded: boolean; budgetUsed: number }>;
 };
 export type EngineeringExecutionResult = {
   result: Record<string, unknown>;
@@ -84,6 +87,7 @@ export async function consumeEngineeringQueueMessage(
     task,
     renewLease: () => renewEngineeringTaskLease(sql, task!, leaseSeconds),
     saveCheckpoint: (checkpoint) => saveEngineeringCheckpoint(sql, task!, checkpoint),
+    recordUsage: (usage) => recordEngineeringProviderUsage(sql, task!, usage),
   };
 
   let execution: EngineeringExecutionResult;
