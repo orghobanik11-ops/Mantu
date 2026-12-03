@@ -187,3 +187,31 @@ The GitHub commit primitive now calls this verifier with the exact run/task/owne
 - Persistence uses a generic conflict-safe insert. Any uniqueness collision (attestation ID or the task/evidence digest pair) returns `recorded: false`; the executor fails closed on that result rather than treating a replay as fresh evidence.
 - Regression tests use distinct attestation IDs for the duplicate-evidence-digest case and verify malformed IDs are rejected before database access. The consumer-level test also asserts the conflict-safe SQL boundary.
 - CI for commit `92d9354` passed on both push and pull-request workflows, including API typecheck/build, web build, Learning Core typecheck, and the full unit-test suite. This validates the current primitives only; it does not mean the isolated runner or live Engineering consumer is deployed.
+
+
+## Isolated runner activation gate — 2026-12-03
+
+The attestation verifier and commit executor are not sufficient to authorize execution by themselves. The next implementation must close the evidence-production and runner-isolation boundary before any queue handler can call the executor.
+
+### Required runner contract
+
+1. **Ephemeral isolation:** each task runs in a newly provisioned disposable sandbox with no shared writable host paths, no Docker socket, no host credentials, no privileged mode, bounded CPU/memory/PIDs/disk/wall-clock time, and a hard output-size limit. Destroy the sandbox and its writable volume after the task, including on timeout or cancellation.
+2. **Default-deny network:** test processes have no general outbound network access. Any required dependency material must come from a prebuilt, digest-pinned image or an explicitly approved read-only artifact mirror. Do not let a patch change the runner image, bootstrap command, network policy, or trust configuration.
+3. **Pinned execution identity:** record the runner image digest, runner version, source commit, toolchain versions, and exact command in the evidence manifest. The six required commands must execute as separate bounded processes; a successful claim from a model or a CI summary string is not a substitute for process exit status.
+4. **Evidence bytes, not only a digest:** the runner must write bounded raw logs and a machine-readable manifest to immutable, task-scoped artifact storage. The consumer must retrieve the exact object through a trusted storage binding, enforce size/type limits, recompute SHA-256 over the bytes, and compare it with the signed digest before using the result. A digest in a signed payload without independently retrievable bytes proves only that the signer asserted a digest.
+5. **Signing-key custody:** generate and retain the Ed25519 private key only inside the runner's signing boundary (prefer a dedicated signing service or hardware-backed key). The Cloudflare Worker receives only a pinned public key from deployment-controlled configuration. Add a key ID and rotation/revocation procedure before production; reject unknown or revoked key IDs. Never expose signing material to model prompts, task patches, queue bodies, or application logs.
+6. **Task binding:** the runner obtains run/task/owner/base/patch values from an authenticated, short-lived task handoff. It independently recomputes the canonical patch digest from the exact applied patch set and refuses a mismatch. It must not trust identity or digest values supplied only by the patch author.
+7. **One-time evidence lifecycle:** persist each verified attestation under the current live lease, then require all six unique commands and unique artifact digests for the same task/base/patch before review and commit. A partial attempt must be discarded and a retry must produce fresh attestations and artifacts; never reuse a consumed attestation after a failed or interrupted attempt.
+8. **Operational fail-closed behavior:** missing trust key, artifact storage, sandbox limits, required evidence, current lease, or reviewer records must defer/block the task without repository writes. The live consumer must have bounded batch size, queue redelivery, lease renewal, cancellation handling, structured redacted logs, and a kill switch independent of the dispatcher flag.
+
+### Activation acceptance tests
+
+- A malicious patch cannot read host files, environment secrets, metadata endpoints, sibling task data, or signing keys.
+- Network attempts from the test process fail unless an explicitly approved mirror is used.
+- CPU, memory, process-count, disk, runtime, and output limits are enforced and tested at their boundaries.
+- A forged signature, unknown/revoked key ID, stale lease, wrong task/base/patch, failed command, duplicate command, duplicate artifact digest, altered artifact bytes, missing artifact, or oversized artifact is rejected.
+- The consumer recomputes artifact hashes from retrieved bytes and checks that the signed manifest matches the actual executed command and exit status.
+- Runner interruption, queue redelivery, worker restart, and cancellation cannot create duplicate commits or let a stale worker persist evidence.
+- An end-to-end staging run proves the complete chain from queue delivery through sandbox execution, artifact verification, durable attestations, two independent persisted reviews, feature-branch commit, and audit record. It must not merge or deploy.
+
+**Do not enable the Engineering dispatcher or connect a live consumer until every activation acceptance test passes in staging and the owner explicitly approves the rollout.** Migrations 005 and 006 must be reviewed and applied separately to the intended development database before staging integration; production remains untouched without explicit approval.
