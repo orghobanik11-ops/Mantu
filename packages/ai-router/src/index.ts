@@ -170,11 +170,16 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       const rawUsage = payload.usage ?? payload.usageMetadata ?? {};
       const actualModel = typeof payload.model === "string" ? payload.model
         : typeof payload.modelVersion === "string" ? payload.modelVersion : route.model;
+      const providerRequestId = typeof payload.id === "string" && payload.id.trim()
+        ? payload.id.trim()
+        : response.headers.get("x-request-id")?.trim() || crypto.randomUUID();
+      const reportedCost = Number(rawUsage.cost_usd ?? rawUsage.cost);
       return {
-        provider: route.provider, model: actualModel, content,
+        provider: route.provider, model: actualModel, content, request_id: providerRequestId,
         usage: {
           input_tokens: Number(rawUsage.prompt_tokens ?? rawUsage.promptTokenCount ?? 0),
           output_tokens: Number(rawUsage.completion_tokens ?? rawUsage.candidatesTokenCount ?? 0),
+          cost_usd: Number.isFinite(reportedCost) && reportedCost >= 0 ? reportedCost : null,
         },
         fallback_count: failures.length,
         failed_keys: failures.map(f => ({ provider: f.provider, key_name: f.key_name, reason: f.reason, status: f.status ?? null })),
