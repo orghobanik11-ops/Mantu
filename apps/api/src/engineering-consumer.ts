@@ -1,3 +1,5 @@
+import type { EngineeringIndependentReview } from "./engineering-review-gate.js";
+import { persistEngineeringReview, type PersistEngineeringReviewResult } from "./engineering-review-store.js";
 import type { ClaimedEngineeringTask, EngineeringQueueEnvelope } from "./engineering-worker.js";
 import {
   claimEngineeringTask,
@@ -21,6 +23,7 @@ export type EngineeringExecutionContext = {
   renewLease(): Promise<boolean>;
   saveCheckpoint(checkpoint: Record<string, unknown>): Promise<boolean>;
   recordUsage(usage: EngineeringProviderUsage): Promise<{ recorded: boolean; budgetUsed: number }>;
+  persistReview(baseHeadSha: string, review: EngineeringIndependentReview): Promise<PersistEngineeringReviewResult>;
 };
 export type EngineeringExecutionResult = {
   result: Record<string, unknown>;
@@ -88,6 +91,7 @@ export async function consumeEngineeringQueueMessage(
     renewLease: () => renewEngineeringTaskLease(sql, task!, leaseSeconds),
     saveCheckpoint: (checkpoint) => saveEngineeringCheckpoint(sql, task!, checkpoint),
     recordUsage: (usage) => recordEngineeringProviderUsage(sql, task!, usage),
+    persistReview: (baseHeadSha, review) => persistEngineeringReview(sql, task!, baseHeadSha, review),
   };
 
   let execution: EngineeringExecutionResult;
