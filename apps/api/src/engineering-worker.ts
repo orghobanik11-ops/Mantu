@@ -133,7 +133,8 @@ export async function completeEngineeringTask(
       update learning.engineering_runs r set
         tasks_completed = r.tasks_completed + 1,
         status = case
-          when not exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_done) and t.status not in ('completed','failed','cancelled')) then 'completed'
+          when not exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_done) and t.status not in ('completed','failed','cancelled'))
+            then case when exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.status = 'failed') then 'failed' else 'completed' end
           when exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_done) and t.status in ('claimed','implementing','testing','reviewing')) then 'running'
           when exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.status = 'queued' and t.next_run_at <= now()
             and not exists (select 1 from unnest(t.depends_on) dep(dependency_id)
