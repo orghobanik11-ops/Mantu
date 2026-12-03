@@ -1,4 +1,6 @@
 import type { EngineeringIndependentReview } from "./engineering-review-gate.js";
+import { recordVerifiedEngineeringRunnerAttestation } from "./engineering-runner-attestation-store.js";
+import type { VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
 import { persistEngineeringReview, type PersistEngineeringReviewResult } from "./engineering-review-store.js";
 import type { ClaimedEngineeringTask, EngineeringQueueEnvelope } from "./engineering-worker.js";
 import {
@@ -24,6 +26,7 @@ export type EngineeringExecutionContext = {
   saveCheckpoint(checkpoint: Record<string, unknown>): Promise<boolean>;
   recordUsage(usage: EngineeringProviderUsage): Promise<{ recorded: boolean; budgetUsed: number }>;
   persistReview(baseHeadSha: string, review: EngineeringIndependentReview): Promise<PersistEngineeringReviewResult>;
+  recordRunnerAttestation(evidence: VerifiedEngineeringRunnerEvidence): Promise<{ recorded: boolean }>;
 };
 export type EngineeringExecutionResult = {
   result: Record<string, unknown>;
@@ -92,6 +95,7 @@ export async function consumeEngineeringQueueMessage(
     saveCheckpoint: (checkpoint) => saveEngineeringCheckpoint(sql, task!, checkpoint),
     recordUsage: (usage) => recordEngineeringProviderUsage(sql, task!, usage),
     persistReview: (baseHeadSha, review) => persistEngineeringReview(sql, task!, baseHeadSha, review),
+    recordRunnerAttestation: (evidence) => recordVerifiedEngineeringRunnerAttestation(sql, task!, evidence),
   };
 
   let execution: EngineeringExecutionResult;
