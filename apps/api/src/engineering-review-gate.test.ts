@@ -72,6 +72,13 @@ describe("fail-closed engineering independent review gate", () => {
       .toContain("reviewers_not_independent");
   });
 
+  it("requires distinct provider request IDs", () => {
+    expect(evaluateEngineeringIndependentReview([
+      reviewA,
+      { ...reviewB, requestId: reviewA.requestId },
+    ], patchSha, testEvidence).reasons).toContain("reviewers_not_independent");
+  });
+
   it("requires distinct model IDs and rejects unexpected review fields", () => {
     expect(evaluateEngineeringIndependentReview([
       reviewA,
