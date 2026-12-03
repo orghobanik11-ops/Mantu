@@ -57,7 +57,7 @@ export async function commitEngineeringPatchesToBranch(
     expectedHeadSha: string;
     patches: unknown;
     commitMessage: string;
-    reviews: unknown;
+    loadPersistedReviews(baseHeadSha: string, patchSha256: string): Promise<unknown>;
     runnerAttestations: readonly unknown[];
     runnerExpectation: Pick<EngineeringRunnerAttestationExpectation, "runId" | "taskId" | "ownerUserId">;
     trustedRunnerPublicKeyBase64: string;
@@ -81,7 +81,8 @@ export async function commitEngineeringPatchesToBranch(
   if (!Array.isArray(input.runnerAttestations) || input.runnerAttestations.length < 1
     || input.runnerAttestations.length > 20
     || typeof input.trustedRunnerPublicKeyBase64 !== "string"
-    || typeof input.recordRunnerAttestation !== "function") {
+    || typeof input.recordRunnerAttestation !== "function"
+    || typeof input.loadPersistedReviews !== "function") {
     throw new Error("engineering_runner_attestation_required");
   }
   const verifiedEvidence: VerifiedEngineeringRunnerEvidence[] = [];
@@ -109,8 +110,9 @@ export async function commitEngineeringPatchesToBranch(
       evidenceSha256: verified.evidenceSha256,
     });
   }
+  const persistedReviews = await input.loadPersistedReviews(input.expectedHeadSha, patchSha256);
   const review = evaluateEngineeringIndependentReview(
-    input.reviews,
+    persistedReviews,
     patchSha256,
     trustedTestEvidence,
   );
