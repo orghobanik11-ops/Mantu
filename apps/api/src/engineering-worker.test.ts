@@ -106,9 +106,9 @@ describe("engineering provider usage metering", () => {
       .rejects.toThrow("engineering_usage_input_tokens_invalid");
     await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: envelope.run_id }, { ...usage, modelId: " " }))
       .rejects.toThrow("engineering_usage_model_invalid");
-    await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: envelope.run_id }, { ...usage, modelId: "gemini\\nadmin" }))
+    await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: envelope.run_id }, { ...usage, modelId: "gemini\nadmin" }))
       .rejects.toThrow("engineering_usage_model_invalid");
-    await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: envelope.run_id }, { ...usage, requestId: "req-123\\u0000injected" }))
+    await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: envelope.run_id }, { ...usage, requestId: "req-123\u0000injected" }))
       .rejects.toThrow("engineering_usage_request_id_invalid");
     expect(sql).not.toHaveBeenCalled();
   });
