@@ -15,6 +15,15 @@ type ReviewerOutput = {
 };
 
 type ReviewerChat = typeof chat;
+type EngineeringReviewerUsage = {
+  provider: EngineeringReviewerProvider;
+  modelId: string;
+  requestId: string;
+  costUsd: number;
+  inputTokens?: number;
+  outputTokens?: number;
+};
+type RecordEngineeringReviewerUsage = (usage: EngineeringReviewerUsage) => Promise<unknown>;
 const REVIEW_PROVIDERS: readonly EngineeringReviewerProvider[] = ["gemini", "openrouter"];
 const MAX_REVIEW_OUTPUT = 24_000;
 
@@ -148,6 +157,7 @@ export async function requestEngineeringIndependentReviews(
   baseHeadSha: string,
   acceptanceCriteria: readonly string[],
   trustedTestEvidence: readonly EngineeringReviewEvidence[],
+  recordUsage: RecordEngineeringReviewerUsage,
   callModel: ReviewerChat = chat,
 ): Promise<EngineeringIndependentReview[]> {
   const validatedPatch = validateEngineeringPatchSet(patches);
@@ -174,6 +184,26 @@ export async function requestEngineeringIndependentReviews(
       || typeof response.request_id !== "string" || !response.request_id.trim()
       || response.request_id.length > 200) {
       throw new Error("engineering_reviewer_provider_identity_invalid");
+    }
+    const usage = response.usage as unknown as Record<string, unknown>;
+    const costUsd = usage?.cost_usd;
+    if (typeof costUsd !== "number" || !Number.isFinite(costUsd) || costUsd < 0) {
+      throw new Error("engineering_reviewer_cost_unavailable");
+    }
+    const inputTokens = usage?.input_tokens;
+    const outputTokens = usage?.output_tokens;
+    if ((inputTokens !== undefined && (!Number.isSafeInteger(inputTokens) || Number(inputTokens) < 0))
+      || (outputTokens !== undefined && (!Number.isSafeInteger(outputTokens) || Number(outputTokens) < 0))) {
+      throw new Error("engineering_reviewer_token_usage_invalid");
+    }
+    try {
+      await recordUsage({
+        provider, modelId: response.model, requestId: response.request_id, costUsd,
+        ...(inputTokens === undefined ? {} : { inputTokens: Number(inputTokens) }),
+        ...(outputTokens === undefined ? {} : { outputTokens: Number(outputTokens) }),
+      });
+    } catch {
+      throw new Error("engineering_reviewer_usage_persistence_failed");
     }
     const output = parseReviewerOutput(response.content);
     return {
