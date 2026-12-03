@@ -23,7 +23,7 @@ type EngineeringReviewerUsage = {
   inputTokens?: number;
   outputTokens?: number;
 };
-type RecordEngineeringReviewerUsage = (usage: EngineeringReviewerUsage) => Promise<unknown>;
+type RecordEngineeringReviewerUsage = (usage: EngineeringReviewerUsage) => Promise<{ recorded: boolean }>;
 const REVIEW_PROVIDERS: readonly EngineeringReviewerProvider[] = ["gemini", "openrouter"];
 const MAX_REVIEW_OUTPUT = 24_000;
 
@@ -197,11 +197,12 @@ export async function requestEngineeringIndependentReviews(
       throw new Error("engineering_reviewer_token_usage_invalid");
     }
     try {
-      await recordUsage({
+      const metering = await recordUsage({
         provider, modelId: response.model, requestId: response.request_id, costUsd,
         ...(inputTokens === undefined ? {} : { inputTokens: Number(inputTokens) }),
         ...(outputTokens === undefined ? {} : { outputTokens: Number(outputTokens) }),
       });
+      if (!metering || metering.recorded !== true) throw new Error("usage_not_recorded");
     } catch {
       throw new Error("engineering_reviewer_usage_persistence_failed");
     }
