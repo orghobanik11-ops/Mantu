@@ -24,6 +24,18 @@ describe("engineering repository patch policy", () => {
     }
   });
 
+  it("rejects encoded or ambiguous paths, excessive depth, and reserved Windows device names", () => {
+    for (const path of [
+      "apps/api/src/bad%2fpath.ts",
+      "apps/api/src/with space.ts",
+      "apps/api/src/con.ts",
+      "apps/api/src/CON.txt",
+      "apps/api/src/deep/one/two/three/four/five/six/seven/eight/nine/ten/eleven/file.ts",
+    ]) {
+      expect(() => validateEngineeringPatchSet([{ path, operation: "add", content: "" }])).toThrow();
+    }
+  });
+
   it("protects migrations, generated output, manifests, deployment files, and secrets", () => {
     for (const path of [
       "packages/core/migrations/001_init.ts",
