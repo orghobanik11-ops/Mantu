@@ -61,6 +61,16 @@ export async function recordEngineeringProviderUsage(
       on conflict (run_id, request_id) do nothing
       returning run_id, owner_user_id, cost_usd
     ),
+    idempotent_match as (
+      select u.run_id
+      from valid_lease v
+      inner join learning.engineering_provider_usage u
+        on u.run_id = v.run_id and u.owner_user_id = v.owner_user_id and u.task_id = v.id
+      where u.provider = ${usage.provider} and u.model_id = ${usage.modelId}
+        and u.request_id = ${usage.requestId} and u.cost_usd = ${cost}::numeric
+        and u.input_tokens is not distinct from ${usage.inputTokens ?? null}::integer
+        and u.output_tokens is not distinct from ${usage.outputTokens ?? null}::integer
+    ),
     budget_update as (
       update learning.engineering_runs r
       set budget_used = r.budget_used + u.cost_usd, updated_at = now()
@@ -68,7 +78,7 @@ export async function recordEngineeringProviderUsage(
       where r.id = u.run_id and r.owner_user_id = u.owner_user_id
       returning r.budget_used
     )
-    select exists(select 1 from usage_insert) as recorded,
+    select (exists(select 1 from usage_insert) or exists(select 1 from idempotent_match)) as recorded,
       coalesce((select budget_used from budget_update),
         (select r.budget_used from learning.engineering_runs r
           where r.id = ${task.run_id}::uuid and r.owner_user_id = ${task.owner_user_id}::uuid),
