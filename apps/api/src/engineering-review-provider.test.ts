@@ -92,6 +92,14 @@ describe("independent engineering provider reviews", () => {
     await expect(requestEngineeringIndependentReviews(
       {}, patches, "1".repeat(40), [" "], evidence, callModel as any,
     )).rejects.toThrow("engineering_reviewer_acceptance_criteria_invalid");
+    await expect(requestEngineeringIndependentReviews(
+      {}, patches, "1".repeat(40), ["feature works"], [
+        { ...evidence[0], command: "npm test" + String.fromCharCode(10) + "--force" },
+      ], callModel as any,
+    )).rejects.toThrow("engineering_reviewer_trusted_evidence_invalid");
+    await expect(requestEngineeringIndependentReviews(
+      {}, patches, "1".repeat(40), ["feature works"], [...evidence, evidence[0]], callModel as any,
+    )).rejects.toThrow("engineering_reviewer_trusted_evidence_invalid");
     expect(callModel).not.toHaveBeenCalled();
   });
 });
