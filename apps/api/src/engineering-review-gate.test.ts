@@ -12,6 +12,7 @@ const reviewA = {
   reviewerId: "reviewer-gemini-1",
   provider: "gemini",
   modelId: "gemini-review",
+  requestId: "request-gemini",
   verdict: "approve",
   acceptanceCriteriaCovered: true,
   patchSha256: patchSha,
@@ -24,6 +25,7 @@ const reviewB = {
   reviewerId: "reviewer-openrouter-1",
   provider: "openrouter",
   modelId: "independent-review-model",
+  requestId: "request-openrouter",
 };
 
 describe("fail-closed engineering independent review gate", () => {
