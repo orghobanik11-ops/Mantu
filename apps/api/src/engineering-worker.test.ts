@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { claimEngineeringTask, completeEngineeringTask, parseEngineeringQueueEnvelope, renewEngineeringTaskLease, retryEngineeringTask, saveEngineeringCheckpoint } from "./engineering-worker.js";
+import { claimEngineeringTask, completeEngineeringTask, parseEngineeringQueueEnvelope, recordEngineeringProviderUsage, renewEngineeringTaskLease, retryEngineeringTask, saveEngineeringCheckpoint } from "./engineering-worker.js";
 
 const envelope = {
   outbox_id: "12", owner_user_id: "11111111-1111-4111-8111-111111111111",
@@ -62,5 +62,41 @@ describe("engineering task lease fencing", () => {
     await expect(saveEngineeringCheckpoint(mockSql([[{ id: lease.task_id }]]), lease, { phase: "planning" })).resolves.toBe(true);
     await expect(saveEngineeringCheckpoint(mockSql([[]]), lease, { phase: "planning" })).resolves.toBe(false);
     await expect(saveEngineeringCheckpoint(mockSql([]), lease, { data: "x".repeat(30_001) })).rejects.toThrow("engineering_checkpoint_too_large");
+  });
+});
+
+
+describe("engineering provider usage metering", () => {
+  const usage = { provider: "gemini" as const, modelId: "gemini-test", requestId: "req-123", costUsd: 0.0123, inputTokens: 1200, outputTokens: 450 };
+
+  it("records usage idempotently and returns the updated run budget", async () => {
+    const sql = mockSql([[{ recorded: true, budget_used: "0.1123" }]]);
+    await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: envelope.run_id }, usage))
+      .resolves.toEqual({ recorded: true, budgetUsed: 0.1123 });
+    const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
+    expect(query).toContain("engineering_provider_usage");
+    expect(query).toContain("on conflict (run_id, request_id) do nothing");
+    expect(query).toContain("budget_used = r.budget_used + u.cost_usd");
+    expect(query).toContain("t.lease_expires_at > now()");
+  });
+
+  it("treats a duplicate request ID as already recorded without double charging", async () => {
+    await expect(recordEngineeringProviderUsage(
+      mockSql([[{ recorded: false, budget_used: "0.1123" }]]),
+      { ...lease, run_id: envelope.run_id }, usage,
+    )).resolves.toEqual({ recorded: false, budgetUsed: 0.1123 });
+  });
+
+  it("rejects invalid provider metadata, costs, and token counts before database access", async () => {
+    const sql = mockSql([]);
+    await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: envelope.run_id }, { ...usage, provider: "unknown" as any }))
+      .rejects.toThrow("engineering_usage_provider_invalid");
+    await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: envelope.run_id }, { ...usage, costUsd: -1 }))
+      .rejects.toThrow("engineering_usage_cost_invalid");
+    await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: envelope.run_id }, { ...usage, inputTokens: 1.5 }))
+      .rejects.toThrow("engineering_usage_input_tokens_invalid");
+    await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: envelope.run_id }, { ...usage, modelId: " " }))
+      .rejects.toThrow("engineering_usage_model_invalid");
+    expect(sql).not.toHaveBeenCalled();
   });
 });
