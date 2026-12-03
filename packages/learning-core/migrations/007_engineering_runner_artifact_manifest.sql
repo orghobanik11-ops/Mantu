@@ -33,7 +33,9 @@ create index if not exists learning_engineering_runner_artifacts_task_idx
 -- The application may reserve a manifest row and read it, but cannot rewrite or
 -- delete the canonical key, digest, size, or readiness state directly.
 revoke all on learning.engineering_runner_artifacts from mantu_app;
-grant select, insert on learning.engineering_runner_artifacts to mantu_app;
+grant select on learning.engineering_runner_artifacts to mantu_app;
+grant insert (owner_user_id, run_id, task_id, attestation_id, object_key, sha256, size_bytes)
+  on learning.engineering_runner_artifacts to mantu_app;
 
 -- The only mutable transition is pending -> ready, and it is fenced by the
 -- same live task lease used for attestation persistence. No manifest metadata
