@@ -6,6 +6,74 @@ export type EngineeringQueueEnvelope = { outbox_id: string; owner_user_id: strin
 export type ClaimedEngineeringTask = { task_id: string; run_id: string; owner_user_id: string; lease_token: string; attempts: number; lease_expires_at: string };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+
+export type EngineeringProviderUsage = {
+  provider: "gemini" | "xai" | "openrouter";
+  modelId: string;
+  requestId: string;
+  costUsd: number;
+  inputTokens?: number;
+  outputTokens?: number;
+};
+
+/**
+ * Records provider cost exactly once for a live task lease and increments the
+ * owning run's budget in the same transaction. Replayed provider callbacks
+ * are harmless because requestId is unique per run.
+ */
+export async function recordEngineeringProviderUsage(
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
+  usage: EngineeringProviderUsage,
+): Promise<{ recorded: boolean; budgetUsed: number }> {
+  if (!["gemini", "xai", "openrouter"].includes(usage.provider)) throw new Error("engineering_usage_provider_invalid");
+  if (!usage.modelId.trim() || usage.modelId.length > 160) throw new Error("engineering_usage_model_invalid");
+  if (!usage.requestId.trim() || usage.requestId.length > 200) throw new Error("engineering_usage_request_id_invalid");
+  if (!Number.isFinite(usage.costUsd) || usage.costUsd < 0 || usage.costUsd > 1000) throw new Error("engineering_usage_cost_invalid");
+  for (const [name, value] of [["input_tokens", usage.inputTokens], ["output_tokens", usage.outputTokens]] as const) {
+    if (value !== undefined && (!Number.isInteger(value) || value < 0 || value > 100_000_000)) {
+      throw new Error(`engineering_usage_${name}_invalid`);
+    }
+  }
+  const cost = usage.costUsd.toFixed(4);
+  const rows = await sql`
+    with valid_lease as (
+      select t.id, t.run_id, t.owner_user_id
+      from learning.engineering_tasks t
+      inner join learning.engineering_runs r on r.id = t.run_id and r.owner_user_id = t.owner_user_id
+      where t.id = ${task.task_id}::uuid and t.run_id = ${task.run_id}::uuid
+        and t.owner_user_id = ${task.owner_user_id}::uuid
+        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > now()
+        and t.status in ('claimed','implementing','testing','reviewing')
+        and r.status = 'running'
+      for update of t, r
+    ),
+    usage_insert as (
+      insert into learning.engineering_provider_usage
+        (owner_user_id, run_id, task_id, provider, model_id, request_id, cost_usd, input_tokens, output_tokens)
+      select v.owner_user_id, v.run_id, v.id, ${usage.provider}, ${usage.modelId}, ${usage.requestId},
+        ${cost}::numeric, ${usage.inputTokens ?? null}, ${usage.outputTokens ?? null}
+      from valid_lease v
+      on conflict (run_id, request_id) do nothing
+      returning run_id, owner_user_id, cost_usd
+    ),
+    budget_update as (
+      update learning.engineering_runs r
+      set budget_used = r.budget_used + u.cost_usd, updated_at = now()
+      from usage_insert u
+      where r.id = u.run_id and r.owner_user_id = u.owner_user_id
+      returning r.budget_used
+    )
+    select exists(select 1 from usage_insert) as recorded,
+      coalesce((select budget_used from budget_update),
+        (select r.budget_used from learning.engineering_runs r
+          where r.id = ${task.run_id}::uuid and r.owner_user_id = ${task.owner_user_id}::uuid),
+        0)::numeric as budget_used
+  `;
+  if (!rows.length) return { recorded: false, budgetUsed: 0 };
+  return { recorded: rows[0].recorded === true, budgetUsed: Number(rows[0].budget_used ?? 0) };
+}
+
 export function parseEngineeringQueueEnvelope(value: unknown): EngineeringQueueEnvelope {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("engineering_queue_message_invalid");
   const row = value as Record<string, unknown>;
