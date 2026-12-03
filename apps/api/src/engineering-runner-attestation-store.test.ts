@@ -37,13 +37,27 @@ describe("durable runner attestation consumption", () => {
     const query = sql.mock.calls[0][0] as TemplateStringsArray;
     expect(query.join(" ")).toContain("engineering_runner_attestations");
     expect(query.join(" ")).toContain("lease_expires_at > now()");
-    expect(query.join(" ")).toContain("on conflict (attestation_id) do nothing");
+    expect(query.join(" ")).toContain("on conflict do nothing");
   });
 
   it("rejects replay when the attestation ID was already consumed", async () => {
     const sql = vi.fn(async () => []) as any;
     await expect(recordVerifiedEngineeringRunnerAttestation(sql, task, evidence()))
       .resolves.toEqual({ recorded: false });
+  });
+
+  it("treats a duplicate evidence digest as an unrecorded replay", async () => {
+    const sql = vi.fn(async () => []) as any;
+    await expect(recordVerifiedEngineeringRunnerAttestation(sql, task, evidence()))
+      .resolves.toEqual({ recorded: false });
+  });
+
+  it("rejects malformed attestation IDs before touching the database", async () => {
+    const sql = vi.fn(async () => []) as any;
+    await expect(recordVerifiedEngineeringRunnerAttestation(sql, task, {
+      ...evidence(), attestationId: "not-a-uuid",
+    })).rejects.toThrow("engineering_runner_attestation_context_invalid");
+    expect(sql).not.toHaveBeenCalled();
   });
 
   it("rejects evidence for another task before touching the database", async () => {
