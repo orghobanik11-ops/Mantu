@@ -117,3 +117,52 @@ export async function persistEngineeringReview(
   if (!rows.length) return { recorded: false, reviewId: null };
   return { recorded: rows[0].recorded === true, reviewId: String(rows[0].id) };
 }
+
+
+/** Loads only the two durable review records for this exact task/base/patch under its live lease. */
+export async function loadEngineeringReviewsForCommit(
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
+  baseHeadSha: string,
+  patchSha256: string,
+): Promise<EngineeringIndependentReview[]> {
+  if (!/^[a-f0-9]{40}$/i.test(baseHeadSha)
+    || !/^[a-f0-9]{64}$/i.test(patchSha256)) {
+    throw new Error("engineering_review_commit_context_invalid");
+  }
+  const rows = await sql`
+    with live_lease as (
+      select t.id, t.run_id, t.owner_user_id
+      from learning.engineering_tasks t
+      inner join learning.engineering_runs r
+        on r.id = t.run_id and r.owner_user_id = t.owner_user_id
+      where t.id = ${task.task_id}::uuid and t.run_id = ${task.run_id}::uuid
+        and t.owner_user_id = ${task.owner_user_id}::uuid
+        and t.lease_token = ${task.lease_token}::uuid
+        and t.lease_expires_at > now()
+        and t.status in ('claimed','implementing','testing','reviewing')
+        and r.status = 'running'
+      for update of t, r
+    )
+    select
+      r.reviewer_id as "reviewerId",
+      r.provider,
+      r.model_id as "modelId",
+      r.request_id as "requestId",
+      r.verdict,
+      r.acceptance_criteria_covered as "acceptanceCriteriaCovered",
+      r.patch_sha256 as "patchSha256",
+      r.test_evidence as "testEvidence",
+      r.findings,
+      r.unsupported_claims as "unsupportedClaims"
+    from live_lease l
+    inner join learning.engineering_reviews r
+      on r.task_id = l.id and r.run_id = l.run_id and r.owner_user_id = l.owner_user_id
+    where r.base_head_sha = ${baseHeadSha.toLowerCase()}
+      and r.patch_sha256 = ${patchSha256.toLowerCase()}
+    order by r.provider, r.reviewer_id
+    limit 3
+  `;
+  if (rows.length !== 2) throw new Error("engineering_durable_independent_reviews_missing");
+  return rows as unknown as EngineeringIndependentReview[];
+}
