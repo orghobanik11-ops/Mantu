@@ -111,7 +111,7 @@ export async function consumeEngineeringQueueMessage(
         patchSha256: expected.patchSha256,
       }, trustedRunnerPublicKeyBase64);
       const result = await recordVerifiedEngineeringRunnerAttestation(sql, task!, evidence);
-      return { recorded: result.recorded, evidence: result.recorded ? evidence : null };
+      return { recorded: result.recorded, evidence };
     },
   };
 
