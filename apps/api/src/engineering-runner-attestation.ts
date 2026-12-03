@@ -91,7 +91,7 @@ export async function verifyEngineeringRunnerAttestation(
     || typeof payload.baseHeadSha !== "string" || !SHA1.test(payload.baseHeadSha)
     || typeof payload.patchSha256 !== "string" || !SHA256.test(payload.patchSha256)
     || typeof payload.command !== "string" || !payload.command.trim()
-    || payload.command.length > 500 || /[\\u0000-\\u001f\\u007f]/.test(payload.command)
+    || payload.command.length > 500 || /[\u0000-\u001f\u007f]/.test(payload.command)
     || payload.exitCode !== 0
     || typeof payload.evidenceSha256 !== "string" || !SHA256.test(payload.evidenceSha256)
     || typeof payload.issuedAt !== "string" || typeof payload.expiresAt !== "string") {
