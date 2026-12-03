@@ -26,7 +26,7 @@ create table if not exists learning.engineering_runner_attestations (
 create index if not exists learning_engineering_runner_attestations_task_idx
   on learning.engineering_runner_attestations(owner_user_id, task_id, consumed_at desc);
 
-revoke update, delete on learning.engineering_runner_attestations from mantu_app;
+revoke all on learning.engineering_runner_attestations from mantu_app;
 grant select, insert on learning.engineering_runner_attestations to mantu_app;
 
 -- The primary key makes every attestation ID single-use across all runs.
