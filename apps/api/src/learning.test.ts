@@ -566,4 +566,41 @@ describe("Learning Master practical assessment API", () => {
     expect(lookup!.query).toContain("limit 30");
   });
 
+
+  it("rejects non-array engineering dependencies before inserting a run", async () => {
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/engineering-runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        goal: "Reject malformed dependencies",
+        repository: "orghobanik11-ops/Mantu",
+        base_ref: "feature/base",
+        work_branch: "engineering/dependency-validation",
+        tasks: [{ id: "task_a", title: "Task A", instructions: "Validate input", depends_on: "task_b" }],
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(400);
+    expect(await response!.json()).toMatchObject({ error: "engineering_task_ids_or_dependencies_invalid" });
+    expect(calls.some(call => call.query.includes("with run_insert as"))).toBe(false);
+  });
+
+  it("rejects unknown engineering dependency IDs before inserting a run", async () => {
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/engineering-runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        goal: "Reject unknown dependencies",
+        repository: "orghobanik11-ops/Mantu",
+        base_ref: "feature/base",
+        work_branch: "engineering/unknown-dependency",
+        tasks: [{ id: "task_a", title: "Task A", instructions: "Validate input", depends_on: ["missing_task"] }],
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(400);
+    expect((await response!.json() as any).error).toMatch(/unknown dependency/i);
+    expect(calls.some(call => call.query.includes("with run_insert as"))).toBe(false);
+  });
+
 });
