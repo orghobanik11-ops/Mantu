@@ -21,6 +21,7 @@ export type EngineeringIndependentReview = {
   reviewerId: string;
   provider: EngineeringReviewerProvider;
   modelId: string;
+  requestId: string;
   verdict: EngineeringReviewVerdict;
   acceptanceCriteriaCovered: boolean;
   patchSha256: string;
