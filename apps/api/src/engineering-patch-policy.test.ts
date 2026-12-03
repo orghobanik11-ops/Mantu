@@ -159,8 +159,8 @@ describe("engineering repository patch policy", () => {
     ];
     for (const invalidEntry of [
       { path: "../escape", mode: "100644", type: "blob" },
-      { path: "apps\\\\api", mode: "100644", type: "blob" },
-      { path: "apps/api/src/bad\\0name.ts", mode: "100644", type: "blob" },
+      { path: "apps\\api", mode: "100644", type: "blob" },
+      { path: "apps/api/src/bad\0name.ts", mode: "100644", type: "blob" },
       { path: "apps/api/src/module.ts", mode: "040000", type: "blob" },
       { path: "apps/api/src/module.ts", mode: "100644", type: "tree" },
       { path: "apps/api/src/module.ts", mode: "100664", type: "blob" },
