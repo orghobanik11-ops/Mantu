@@ -141,6 +141,16 @@ describe("engineering GitHub branch executor", () => {
     });
   });
 
+  it("rejects duplicate attestation IDs before consuming any evidence", async () => {
+    const adapter = makeAdapter();
+    const reviewed = await withIndependentReviews();
+    reviewed.runnerAttestations = [reviewed.runnerAttestations[0], reviewed.runnerAttestations[0]];
+    await expect(commitEngineeringPatchesToBranch(adapter, reviewed))
+      .rejects.toThrow("engineering_runner_attestation_duplicate");
+    expect(reviewed.recordRunnerAttestation).not.toHaveBeenCalled();
+    expect(adapter.readBranchHead).not.toHaveBeenCalled();
+  });
+
   it("rejects an attestation replay or stale lease before any repository read", async () => {
     const adapter = makeAdapter();
     const reviewed = await withIndependentReviews();
