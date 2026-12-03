@@ -1,0 +1,134 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  consumeEngineeringQueueMessage,
+  type EngineeringQueueMessage,
+} from "./engineering-consumer.js";
+
+const envelope = {
+  outbox_id: "12",
+  owner_user_id: "11111111-1111-4111-8111-111111111111",
+  run_id: "22222222-2222-4222-8222-222222222222",
+  task_id: "33333333-3333-4333-8333-333333333333",
+  idempotency_key: "engineering:run:task:attempt:1",
+};
+const task = {
+  task_id: envelope.task_id,
+  run_id: envelope.run_id,
+  owner_user_id: envelope.owner_user_id,
+  lease_token: "44444444-4444-4444-8444-444444444444",
+  attempts: 1,
+  lease_expires_at: "2026-12-03T00:05:00Z",
+};
+
+function mockSql(rows: unknown[][]) {
+  return vi.fn(async () => rows.shift() ?? []) as any;
+}
+function mockMessage(body: unknown = envelope) {
+  const message: EngineeringQueueMessage & { ack: ReturnType<typeof vi.fn>; retry: ReturnType<typeof vi.fn> } = {
+    body,
+    ack: vi.fn(),
+    retry: vi.fn(),
+  };
+  return message;
+}
+
+describe("lease-aware engineering queue consumer core", () => {
+  it("defers without claiming when no reviewed executor is supplied", async () => {
+    const sql = mockSql([]);
+    const message = mockMessage();
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", undefined))
+      .resolves.toEqual({ status: "deferred" });
+    expect(message.retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+    expect(message.ack).not.toHaveBeenCalled();
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges malformed poison messages without touching the database", async () => {
+    const sql = mockSql([]);
+    const message = mockMessage({ ...envelope, task_id: "bad" });
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", async () => ({ result: {} })))
+      .resolves.toEqual({ status: "invalid_message" });
+    expect(message.ack).toHaveBeenCalledOnce();
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges duplicate or ineligible deliveries when no lease can be claimed", async () => {
+    const sql = mockSql([[]]);
+    const message = mockMessage();
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", async () => ({ result: {} })))
+      .resolves.toEqual({ status: "duplicate" });
+    expect(message.ack).toHaveBeenCalledOnce();
+    expect(message.retry).not.toHaveBeenCalled();
+  });
+
+  it("runs the injected executor under a lease and atomically completes the task", async () => {
+    const sql = mockSql([
+      [{ ...task }],
+      [{ id: task.task_id }],
+      [{ id: task.task_id }],
+      [{ id: task.task_id }],
+    ]);
+    const message = mockMessage();
+    const executor = vi.fn(async (_claimed, context) => {
+      await expect(context.renewLease()).resolves.toBe(true);
+      await expect(context.saveCheckpoint({ phase: "testing" })).resolves.toBe(true);
+      return { result: { summary: "validated" }, commitSha: "a".repeat(40) };
+    });
+
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor))
+      .resolves.toEqual({ status: "completed" });
+    expect(executor).toHaveBeenCalledOnce();
+    expect(message.ack).toHaveBeenCalledOnce();
+    expect(message.retry).not.toHaveBeenCalled();
+    expect(sql).toHaveBeenCalledTimes(4);
+  });
+
+  it("uses lease-fenced retry transitions for executor failures", async () => {
+    const sql = mockSql([
+      [{ ...task }],
+      [{ status: "retry_wait" }],
+    ]);
+    const message = mockMessage();
+    const executor = vi.fn(async () => { throw new Error("sandbox_test_failed"); });
+
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor))
+      .resolves.toEqual({ status: "retry_scheduled" });
+    expect(sql.mock.calls[1][0].join(" ")).toContain("t.lease_token");
+    expect(sql.mock.calls[1][0].join(" ")).toContain("t.lease_expires_at > now()");
+    expect(message.ack).toHaveBeenCalledOnce();
+  });
+
+  it("does not expose arbitrary exception text in persisted task errors", async () => {
+    const sql = mockSql([[{ ...task }], [{ status: "failed" }]]);
+    const message = mockMessage();
+    const executor = async () => { throw new Error("token=super-secret value"); };
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor))
+      .resolves.toEqual({ status: "failed" });
+    expect(sql.mock.calls[1]).toContain("engineering_execution_failed");
+    expect(sql.mock.calls[1]).not.toContain("token=super-secret value");
+  });
+
+  it("redelivers on database failures and lets lease recovery handle uncertain completion", async () => {
+    const claimSql = vi.fn(async () => { throw new Error("database_unavailable"); }) as any;
+    const claimMessage = mockMessage();
+    await expect(consumeEngineeringQueueMessage(claimSql, claimMessage, "worker-a", async () => ({ result: {} })))
+      .resolves.toEqual({ status: "infrastructure_error" });
+    expect(claimMessage.retry).toHaveBeenCalledWith({ delaySeconds: 30 });
+
+    const completionSql = mockSql([[{ ...task }]]);
+    const completionMessage = mockMessage();
+    await expect(consumeEngineeringQueueMessage(
+      completionSql, completionMessage, "worker-a",
+      async () => ({ result: { summary: "done" } }),
+    )).resolves.toEqual({ status: "infrastructure_error" });
+    expect(completionMessage.retry).toHaveBeenCalledWith({ delaySeconds: 30 });
+  });
+
+  it("rejects missing worker identity before claiming", async () => {
+    const sql = mockSql([]);
+    const message = mockMessage();
+    await expect(consumeEngineeringQueueMessage(sql, message, " ", async () => ({ result: {} })))
+      .resolves.toEqual({ status: "deferred" });
+    expect(sql).not.toHaveBeenCalled();
+  });
+});
