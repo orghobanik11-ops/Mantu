@@ -1,0 +1,123 @@
+import {
+  validateEngineeringPatchSet,
+  validateEngineeringPatchTreeTargets,
+  type EngineeringRepositoryTreeEntry,
+} from "./engineering-patch-policy.js";
+
+const SHA_PATTERN = /^[a-f0-9]{40}$/i;
+const ENGINEERING_BRANCH_PATTERN = /^mantu\/engineering\/[a-z0-9][a-z0-9-]{0,62}$/;
+
+export type EngineeringGitTreeEntry = EngineeringRepositoryTreeEntry & { sha: string };
+
+export type EngineeringGitHubTreeSnapshot = {
+  sha: string;
+  truncated: boolean;
+  entries: readonly EngineeringGitTreeEntry[];
+};
+
+export type EngineeringGitHubTreeChange = {
+  path: string;
+  mode: "100644" | "100755" | null;
+  type: "blob" | null;
+  sha: string | null;
+};
+
+export type EngineeringGitHubRepositoryAdapter = {
+  readBranchHead(branch: string): Promise<{ commitSha: string; treeSha: string }>;
+  readRecursiveTree(treeSha: string): Promise<EngineeringGitHubTreeSnapshot>;
+  createBlob(content: string): Promise<{ sha: string }>;
+  createTree(baseTreeSha: string, changes: readonly EngineeringGitHubTreeChange[]): Promise<{ sha: string }>;
+  createCommit(input: { message: string; treeSha: string; parentSha: string }): Promise<{ sha: string }>;
+  updateBranchRef(input: { branch: string; newSha: string; expectedSha: string }): Promise<void>;
+};
+
+export type EngineeringGitHubCommitResult = {
+  branch: string;
+  parentSha: string;
+  commitSha: string;
+  changedFiles: number;
+};
+
+/**
+ * Creates a commit only on a dedicated Mantu engineering branch.
+ * The adapter must implement updateBranchRef as a compare-and-swap operation:
+ * reject if the current ref no longer equals expectedSha.
+ */
+export async function commitEngineeringPatchesToBranch(
+  adapter: EngineeringGitHubRepositoryAdapter,
+  input: {
+    branch: string;
+    defaultBranch: string;
+    expectedHeadSha: string;
+    patches: unknown;
+    commitMessage: string;
+  },
+): Promise<EngineeringGitHubCommitResult> {
+  if (!input.branch || input.branch === input.defaultBranch
+    || !ENGINEERING_BRANCH_PATTERN.test(input.branch)) {
+    throw new Error("engineering_repository_branch_not_allowed");
+  }
+  if (!SHA_PATTERN.test(input.expectedHeadSha)) {
+    throw new Error("engineering_repository_expected_head_invalid");
+  }
+  if (typeof input.commitMessage !== "string" || input.commitMessage.trim().length < 1
+    || input.commitMessage.length > 120 || /[\r\n\0]/.test(input.commitMessage)) {
+    throw new Error("engineering_repository_commit_message_invalid");
+  }
+
+  const patches = validateEngineeringPatchSet(input.patches);
+  const head = await adapter.readBranchHead(input.branch);
+  if (!SHA_PATTERN.test(head.commitSha) || !SHA_PATTERN.test(head.treeSha)) {
+    throw new Error("engineering_repository_head_invalid");
+  }
+  if (head.commitSha !== input.expectedHeadSha) {
+    throw new Error("engineering_repository_head_mismatch");
+  }
+
+  const snapshot = await adapter.readRecursiveTree(head.treeSha);
+  if (snapshot.truncated || snapshot.sha !== head.treeSha) {
+    throw new Error("engineering_repository_tree_incomplete");
+  }
+  validateEngineeringPatchTreeTargets(patches, snapshot.entries);
+
+  const existingByPath = new Map(snapshot.entries.map((entry) => [entry.path, entry]));
+  const changes: EngineeringGitHubTreeChange[] = [];
+  for (const patch of patches) {
+    if (patch.operation === "delete") {
+      changes.push({ path: patch.path, mode: null, type: null, sha: null });
+      continue;
+    }
+    if (typeof patch.content !== "string") {
+      throw new Error("engineering_patch_content_invalid");
+    }
+    const blob = await adapter.createBlob(patch.content);
+    if (!SHA_PATTERN.test(blob.sha)) throw new Error("engineering_repository_blob_invalid");
+    const existing = existingByPath.get(patch.path);
+    const mode = patch.operation === "update" && existing?.mode === "100755" ? "100755" : "100644";
+    changes.push({ path: patch.path, mode, type: "blob", sha: blob.sha });
+  }
+
+  const tree = await adapter.createTree(head.treeSha, changes);
+  if (!SHA_PATTERN.test(tree.sha)) throw new Error("engineering_repository_tree_write_invalid");
+  const commit = await adapter.createCommit({
+    message: input.commitMessage.trim(),
+    treeSha: tree.sha,
+    parentSha: head.commitSha,
+  });
+  if (!SHA_PATTERN.test(commit.sha)) throw new Error("engineering_repository_commit_invalid");
+
+  // A stale branch head must never be overwritten. The adapter must enforce this
+  // expected-SHA check atomically at ref update time.
+  await adapter.updateBranchRef({
+    branch: input.branch,
+    newSha: commit.sha,
+    expectedSha: head.commitSha,
+  });
+
+  return {
+    branch: input.branch,
+    parentSha: head.commitSha,
+    commitSha: commit.sha,
+    changedFiles: patches.length,
+  };
+}
