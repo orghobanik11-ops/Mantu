@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { EngineeringRunnerAttestationPayload } from "./engineering-runner-attestation.js";
 import {
   consumeEngineeringQueueMessage,
   consumeEngineeringQueueBatch,
@@ -148,16 +149,17 @@ describe("lease-aware engineering queue consumer core", () => {
     expect(query).toContain("patch_sha256");
   });
 
-  it("exposes one-time runner attestation consumption through the active lease", async () => {
+  it("verifies and consumes a signed runner attestation under the active lease", async () => {
     const sql = mockSql([
       [{ ...task }],
       [{ attestation_id: "55555555-5555-4555-8555-555555555555" }],
       [{ id: task.task_id }],
     ]);
     const message = mockMessage();
-    const issuedAt = new Date(Date.now() - 60_000).toISOString();
-    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
-    const evidence = {
+    const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+    const payload: EngineeringRunnerAttestationPayload = {
+      version: 1,
       attestationId: "55555555-5555-4555-8555-555555555555",
       runId: task.run_id,
       taskId: task.task_id,
@@ -165,16 +167,42 @@ describe("lease-aware engineering queue consumer core", () => {
       baseHeadSha: "a".repeat(40),
       patchSha256: "b".repeat(64),
       command: "pnpm test",
-      exitCode: 0 as const,
+      exitCode: 0,
       evidenceSha256: "c".repeat(64),
-      issuedAt,
-      expiresAt,
+      issuedAt: new Date(Date.now() - 60_000).toISOString(),
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
     };
+    const signature = await crypto.subtle.sign(
+      "Ed25519", pair.privateKey, new TextEncoder().encode(JSON.stringify(payload)),
+    );
+    const attestation = {
+      payload,
+      signature: btoa(Array.from(new Uint8Array(signature), (byte) => String.fromCharCode(byte)).join("")),
+    };
+    const trustedKey = btoa(Array.from(publicKey, (byte) => String.fromCharCode(byte)).join(""));
     const executor = vi.fn(async (_claimed: any, context: EngineeringExecutionContext) => {
-      await expect(context.recordRunnerAttestation(evidence)).resolves.toEqual({ recorded: true });
+      await expect(context.verifyAndRecordRunnerAttestation(attestation, {
+        baseHeadSha: payload.baseHeadSha,
+        patchSha256: payload.patchSha256,
+      })).resolves.toEqual({
+        recorded: true,
+        evidence: {
+          attestationId: payload.attestationId,
+          runId: payload.runId,
+          taskId: payload.taskId,
+          ownerUserId: payload.ownerUserId,
+          baseHeadSha: payload.baseHeadSha,
+          patchSha256: payload.patchSha256,
+          command: payload.command,
+          exitCode: 0,
+          evidenceSha256: payload.evidenceSha256,
+          issuedAt: payload.issuedAt,
+          expiresAt: payload.expiresAt,
+        },
+      });
       return { result: { summary: "attestation consumed" } };
     });
-    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor))
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor, 300, trustedKey))
       .resolves.toEqual({ status: "completed" });
     const query = (sql.mock.calls[1][0] as TemplateStringsArray).join(" ");
     expect(query).toContain("engineering_runner_attestations");
