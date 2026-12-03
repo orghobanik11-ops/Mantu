@@ -88,6 +88,7 @@ export async function commitEngineeringPatchesToBranch(
   const trustedTestEvidence: EngineeringReviewEvidence[] = [];
   const attestationIds = new Set<string>();
   const attestedCommands = new Set<string>();
+  const evidenceDigests = new Set<string>();
   for (const attestation of input.runnerAttestations) {
     const consumed = await input.verifyAndRecordRunnerAttestation(attestation, {
       baseHeadSha: input.expectedHeadSha,
@@ -110,6 +111,11 @@ export async function commitEngineeringPatchesToBranch(
       throw new Error("engineering_runner_command_duplicate");
     }
     attestedCommands.add(verified.command);
+    const evidenceDigest = verified.evidenceSha256.toLowerCase();
+    if (evidenceDigests.has(evidenceDigest)) {
+      throw new Error("engineering_runner_evidence_duplicate");
+    }
+    evidenceDigests.add(evidenceDigest);
     if (!consumed.recorded) throw new Error("engineering_runner_attestation_replay_or_lease_invalid");
     trustedTestEvidence.push({
       runId: verified.runId,
