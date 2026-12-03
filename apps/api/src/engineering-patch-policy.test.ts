@@ -131,7 +131,12 @@ describe("engineering repository patch policy", () => {
 
     expect(() => validateEngineeringPatchTreeTargets(
       validateEngineeringPatchSet([{ path: "apps/api/src/new.ts", operation: "add", content: "" }]),
-      [{ path: "apps/api/src/new.ts", mode: "100644", type: "blob" }],
+      [
+        { path: "apps", mode: "040000", type: "tree" },
+        { path: "apps/api", mode: "040000", type: "tree" },
+        { path: "apps/api/src", mode: "040000", type: "tree" },
+        { path: "apps/api/src/new.ts", mode: "100644", type: "blob" },
+      ],
     )).toThrow("engineering_patch_add_target_exists");
 
     expect(() => validateEngineeringPatchTreeTargets(
