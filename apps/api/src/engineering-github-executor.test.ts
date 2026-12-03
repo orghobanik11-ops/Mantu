@@ -107,6 +107,23 @@ describe("engineering GitHub branch executor", () => {
     });
   });
 
+  it("rejects missing or stale independent review before reading the repository", async () => {
+    const adapter = makeAdapter();
+    await expect(commitEngineeringPatchesToBranch(adapter, validInput as never))
+      .rejects.toThrow("engineering_repository_review_not_approved");
+    const reviewed = await withIndependentReviews();
+    const tampered = {
+      ...reviewed,
+      patches: reviewed.patches.map((patch, index) => index === 0
+        ? { ...patch, content: "changed after review" }
+        : patch),
+    };
+    await expect(commitEngineeringPatchesToBranch(adapter, tampered))
+      .rejects.toThrow("engineering_repository_review_not_approved");
+    expect(adapter.readBranchHead).not.toHaveBeenCalled();
+    expect(adapter.createBlob).not.toHaveBeenCalled();
+  });
+
   it("never writes to the default branch or a non-engineering branch", async () => {
     const adapter = makeAdapter();
     await expect(commitEngineeringPatchesToBranch(adapter, await withIndependentReviews({
@@ -161,7 +178,7 @@ describe("engineering GitHub branch executor", () => {
         ],
       })),
     });
-    await expect(commitEngineeringPatchesToBranch(adapter, validInput))
+    await expect(commitEngineeringPatchesToBranch(adapter, await withIndependentReviews()))
       .rejects.toThrow("engineering_patch_symlink_ancestor");
     expect(adapter.createBlob).not.toHaveBeenCalled();
   });
@@ -170,7 +187,7 @@ describe("engineering GitHub branch executor", () => {
     const adapter = makeAdapter({
       createCommit: vi.fn(async () => { throw new Error("commit_write_failed"); }),
     });
-    await expect(commitEngineeringPatchesToBranch(adapter, validInput))
+    await expect(commitEngineeringPatchesToBranch(adapter, await withIndependentReviews()))
       .rejects.toThrow("commit_write_failed");
     expect(adapter.updateBranchRef).not.toHaveBeenCalled();
   });
@@ -179,7 +196,7 @@ describe("engineering GitHub branch executor", () => {
     const adapter = makeAdapter({
       updateBranchRef: vi.fn(async () => { throw new Error("branch_update_rejected"); }),
     });
-    await expect(commitEngineeringPatchesToBranch(adapter, validInput))
+    await expect(commitEngineeringPatchesToBranch(adapter, await withIndependentReviews()))
       .rejects.toThrow("branch_update_rejected");
   });
 });
