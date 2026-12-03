@@ -39,7 +39,7 @@ The deploy workflow stops safely if either required GitHub secret is missing. Th
 - **Deploy Mantu Worker** is manual until the repository deploy token is configured; run it after backend changes and once the secret is present.
 - **Deploy Mantu Web** is a manual workflow. Run it after the API Worker is healthy.
 
-The API deployment performs a readiness check against Neon and verifies that the Platform and Learning Master Queue producers, consumers, dead-letter consumers, Learning Master database, provider-health KV binding, and all 11 provider key names are present.
+The API deployment performs a readiness check against Neon and verifies that the Platform and Learning Master Queue producers, consumers, dead-letter consumers, Learning Master database, provider-health KV binding, and all 11 provider key names are present. The Engineering Queue is provisioned and its producer binding is checked, but it intentionally has no consumer binding yet: the Worker retries Engineering deliveries fail-closed until a reviewed isolated runner is deployed. Keep `ENGINEERING_DISPATCH_ENABLED=false`; do not enable dispatch or add an Engineering Queue consumer until runner isolation, trusted signing-key configuration, migration 005/006 application, and end-to-end replay/lease tests are complete.
 
 The web deployment builds and deploys the vinext Worker, then checks the public homepage.
 
