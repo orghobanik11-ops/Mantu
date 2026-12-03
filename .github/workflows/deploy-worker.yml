@@ -43,7 +43,8 @@ jobs:
               -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
               -H "Content-Type: application/json" \
               --data @create-queue.json \
-              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/queues"
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/queues" -o created-queue.json
+            node -e 'const data = require("./created-queue.json"); if (!data.success || data.result?.queue_name !== "mantu-engineering") throw new Error("Engineering Queue creation failed");'
           fi
       - name: Checkout
         uses: actions/checkout@v4
@@ -86,12 +87,15 @@ jobs:
             const dlq = queues.get("mantu-tasks-dlq");
             const learning = queues.get("mantu-learning");
             const learningDlq = queues.get("mantu-learning-dlq");
+            const engineering = queues.get("mantu-engineering");
             if (!tasks || !dlq) throw new Error("Task or dead-letter queue is missing");
             if (!learning || !learningDlq) throw new Error("Learning Master queue or dead-letter queue is missing");
+            if (!engineering) throw new Error("Engineering queue is missing");
             const hasProducer = queue => (queue.producers || []).some(p => p.type === "worker" && p.script === "mantu");
             const hasConsumer = queue => (queue.consumers || []).some(c => c.type === "worker" && c.script_name === "mantu");
             if (!hasProducer(tasks) || !hasConsumer(tasks) || !hasConsumer(dlq)) throw new Error("Mantu task queue producer/consumer is not bound");
             if (!hasProducer(learning) || !hasConsumer(learning) || !hasConsumer(learningDlq)) throw new Error("Mantu Learning Master queue producer/consumer is not bound");
+            if (!hasProducer(engineering)) throw new Error("Mantu Engineering queue producer is not bound");
             console.log("Platform and Learning Master queue producers, consumers, and dead-letter queues are connected.");
           '
       - name: Smoke test deployed Worker
