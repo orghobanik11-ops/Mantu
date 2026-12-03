@@ -216,13 +216,13 @@ describe("engineering GitHub branch executor", () => {
         : patch),
     };
     await expect(commitEngineeringPatchesToBranch(adapter, tampered))
-      .rejects.toThrow("engineering_repository_review_not_approved");
+      .rejects.toThrow("engineering_runner_attestation_context_mismatch");
     const changedBase = {
       ...reviewed,
       expectedHeadSha: "9".repeat(40),
     };
     await expect(commitEngineeringPatchesToBranch(adapter, changedBase))
-      .rejects.toThrow("engineering_repository_review_not_approved");
+      .rejects.toThrow("engineering_runner_attestation_context_mismatch");
     expect(adapter.readBranchHead).not.toHaveBeenCalled();
     expect(adapter.createBlob).not.toHaveBeenCalled();
   });
