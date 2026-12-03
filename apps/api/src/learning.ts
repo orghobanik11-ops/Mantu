@@ -127,7 +127,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         priority: "normal" as const,
       }));
       if (rawTasks.some(task => task.depends_on !== undefined
-        && (!Array.isArray(task.depends_on) || task.depends_on.some(item => typeof item !== "string)))
+        && (!Array.isArray(task.depends_on) || task.depends_on.some(item => typeof item !== "string"))))
         || planTasks.some(task => !/^[a-zA-Z0-9_-]{1,64}$/.test(task.id))) {
         return json({ error: "engineering_task_ids_or_dependencies_invalid" }, 400);
       }
