@@ -11,7 +11,7 @@ const eligibleRow = {
 };
 
 function setup(results: unknown[][], send = vi.fn(async () => undefined)) {
-  const sql = vi.fn(async () => results.shift() ?? []);
+  const sql = vi.fn(async (..._args: any[]) => results.shift() ?? []);
   vi.mocked(createDatabase).mockReturnValue({ sql } as any);
   return { sql, send, env: { LEARNING_DATABASE_URL: "postgres://test-only", ENGINEERING_QUEUE: { send } } };
 }
@@ -22,12 +22,12 @@ describe("engineering outbox dispatcher", () => {
   it("fails tasks and reconciles run counters when dispatch attempts are exhausted", async () => {
     const { sql, env } = setup([[], []]);
     await expect(processEngineeringOutbox(env)).resolves.toEqual({ sent: 0, deferred: 0 });
-    const exhaustion = sql.mock.calls[0][0].join(" ");
-    expect(exhaustion).toContain("with exhausted_outbox as");
-    expect(exhaustion).toContain("engineering_dispatch_attempts_exhausted");
-    expect(exhaustion).toContain("status = 'failed'");
-    expect(exhaustion).toContain("tasks_failed = run.tasks_failed + counts.failed_count");
-    expect(exhaustion).toContain("engineering_task.dispatch_exhausted");
+    const exhaustion = sql.mock.calls[0]?.[0] as TemplateStringsArray | undefined;
+    expect(exhaustion?.join(" ")).toContain("with exhausted_outbox as");
+    expect(exhaustion?.join(" ")).toContain("engineering_dispatch_attempts_exhausted");
+    expect(exhaustion?.join(" ")).toContain("status = 'failed'");
+    expect(exhaustion?.join(" ")).toContain("tasks_failed = run.tasks_failed + counts.failed_count");
+    expect(exhaustion?.join(" ")).toContain("engineering_task.dispatch_exhausted");
   });
 
   it("fails closed when required bindings are missing", async () => {
