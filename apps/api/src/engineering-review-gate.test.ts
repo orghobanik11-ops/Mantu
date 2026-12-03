@@ -63,7 +63,7 @@ describe("fail-closed engineering independent review gate", () => {
       reviewA,
       { ...reviewB, acceptanceCriteriaCovered: false, testEvidence: [] },
     ], patchSha, testEvidence);
-    expect(result.status).toBe("revision_required");
+    expect(result.status).toBe("blocked");
     expect(result.reasons).toContain("acceptance_criteria_not_covered");
     expect(result.reasons).toContain("test_evidence_missing");
   });
