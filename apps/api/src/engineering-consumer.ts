@@ -125,3 +125,28 @@ export async function consumeEngineeringQueueMessage(
     return { status: "infrastructure_error" };
   }
 }
+
+
+const MAX_ENGINEERING_CONSUMER_BATCH = 10;
+
+/** Processes queue deliveries sequentially with a hard per-invocation work cap. */
+export async function consumeEngineeringQueueBatch(
+  sql: EngineeringSql,
+  messages: readonly EngineeringQueueMessage[],
+  workerId: string,
+  executor: EngineeringTaskExecutor | undefined,
+  leaseSeconds = 300,
+): Promise<EngineeringConsumeResult[]> {
+  const results: EngineeringConsumeResult[] = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    if (index >= MAX_ENGINEERING_CONSUMER_BATCH) {
+      messages[index].retry({ delaySeconds: 60 });
+      results.push({ status: "deferred" });
+      continue;
+    }
+    results.push(await consumeEngineeringQueueMessage(
+      sql, messages[index], workerId, executor, leaseSeconds,
+    ));
+  }
+  return results;
+}
