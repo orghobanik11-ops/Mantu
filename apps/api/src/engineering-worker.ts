@@ -185,14 +185,18 @@ export async function retryEngineeringTask(
     ),
     run_update as (
       update learning.engineering_runs r set status = case
-        when exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.status in ('claimed','implementing','testing','reviewing')) then 'running'
+        when exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_update) and t.status in ('claimed','implementing','testing','reviewing')) then 'running'
         when exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.status = 'queued' and t.next_run_at <= now()
           and not exists (select 1 from unnest(t.depends_on) dep(dependency_id)
             left join learning.engineering_tasks dependency on dependency.id = dep.dependency_id and dependency.run_id = t.run_id
             where dependency.id is null or dependency.status <> 'completed')) then 'queued'
-        when exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.status = 'retry_wait') then 'queued'
+        when (select status from task_update) = 'retry_wait'
+          or exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.status = 'retry_wait') then 'queued'
+        when not exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_update) and t.status not in ('completed','failed','cancelled'))
+          then case when (select status from task_update) = 'failed' or exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.status = 'failed') then 'failed' else 'completed' end
         else 'blocked' end,
         tasks_failed = r.tasks_failed + case when (select status from task_update) = 'failed' then 1 else 0 end,
+        completed_at = case when (select status from task_update) = 'failed' and not exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_update) and t.status not in ('completed','failed','cancelled')) then now() else r.completed_at end,
         updated_at = now()
       from task_update t where r.id = t.run_id and r.owner_user_id = t.owner_user_id returning r.id
     ),
