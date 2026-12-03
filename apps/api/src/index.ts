@@ -17,6 +17,7 @@ type Env = {
   TASK_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   ENGINEERING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
+  ENGINEERING_DISPATCH_ENABLED?: string;
   LEARNING_AUTORUN_ENABLED?: string;
   LEARNING_SOURCE_HOSTS?: string;
   XAI_API_ENABLED?: string;
@@ -1065,7 +1066,7 @@ export default {
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     const learningDatabaseUrl = env.LEARNING_DATABASE_URL;
-    if (learningDatabaseUrl && env.ENGINEERING_QUEUE) await processEngineeringOutbox(env);
+    if (env.ENGINEERING_DISPATCH_ENABLED === "true" && learningDatabaseUrl && env.ENGINEERING_QUEUE) await processEngineeringOutbox(env);
     if (env.LEARNING_AUTORUN_ENABLED !== "true" || !learningDatabaseUrl || !env.LEARNING_QUEUE) return;
     const { sql } = createDatabase(learningDatabaseUrl);
     const dayKey = new Date().toISOString().slice(0, 10);
