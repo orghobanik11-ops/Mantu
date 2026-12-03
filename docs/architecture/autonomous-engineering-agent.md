@@ -232,3 +232,18 @@ Therefore:
 - If the hosted conditional-write test fails or remains inconclusive, choose a storage primitive with documented atomic create-only semantics or a dedicated append-only artifact service. Do not substitute a check-then-PUT sequence, because it has a race.
 
 This is an architecture gate, not an implementation claim. No artifact endpoint, runner upload credential, bucket policy, or live consumer is enabled by this decision.
+
+
+#### Confirmed S3 compatibility constraints
+
+The Neon S3 compatibility reference was checked on 2026-12-04. It lists `PutObject`, `GetObject`, and `HeadObject`, but does not list conditional `PutObject` preconditions such as `If-None-Match: *`. It also states that bucket versioning is not enforced and Object Lock enforcement is limited. Therefore Neon Object Storage alone is not currently approved as the immutability boundary for runner evidence.
+
+The private bucket remains useful as a private artifact transport/storage location, but integrity and immutability must be enforced above it:
+- Keep an append-only Postgres artifact manifest keyed by `(run_id, task_id, attestation_id)`, with a unique constraint and immutable digest/size metadata.
+- Serialize first-writer registration transactionally; a conflicting second registration must fail and must never replace the original manifest.
+- Upload under a fresh, unguessable object key derived from the attestation ID. Do not accept a caller-supplied arbitrary key.
+- On a retry, read and hash the already-registered object; accept only an exact byte-for-byte digest match. Never overwrite it.
+- The consumer must retrieve by the manifest's canonical object key, enforce the 10 MiB limit, recompute SHA-256, and compare both manifest and signed attestation digests before recording evidence.
+- Treat deletion or replacement by a storage administrator as an operational threat: restrict credentials, audit access, and retain the independent manifest/digest evidence. This does not equal provider-enforced WORM storage.
+
+A dedicated object-lock/WORM-capable store remains preferable if strict provider-enforced immutability is required. No runner storage credential or production route is enabled by this note.
