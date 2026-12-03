@@ -35,7 +35,7 @@ export async function recordEngineeringProviderUsage(
       throw new Error(`engineering_usage_${name}_invalid`);
     }
   }
-  const cost = usage.costUsd.toFixed(4);
+  const cost = usage.costUsd.toFixed(8);
   const rows = await sql`
     with valid_lease as (
       select t.id, t.run_id, t.owner_user_id
