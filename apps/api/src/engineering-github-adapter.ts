@@ -112,17 +112,23 @@ export function createEngineeringGitHubAdapter(
 
   return {
     async readBranchHead(branch) {
+      if (!ENGINEERING_BRANCH_PATTERN.test(branch)) {
+        throw new Error("engineering_repository_branch_not_allowed");
+      }
       const data = await request<GitHubBranchResponse>(
         "GET",
         `/branches/${encodeURIComponent(branch)}`,
       );
       const commitSha = data.commit?.sha;
       const treeSha = data.commit?.commit?.tree?.sha;
-      if (!commitSha || !treeSha) throw new Error("engineering_repository_head_invalid");
+      if (!commitSha || !treeSha || !SHA_PATTERN.test(commitSha) || !SHA_PATTERN.test(treeSha)) {
+        throw new Error("engineering_repository_head_invalid");
+      }
       return { commitSha, treeSha };
     },
 
     async readRecursiveTree(treeSha): Promise<EngineeringGitHubTreeSnapshot> {
+      if (!SHA_PATTERN.test(treeSha)) throw new Error("engineering_repository_tree_sha_invalid");
       const data = await request<GitHubTreeResponse>(
         "GET",
         `/git/trees/${encodeURIComponent(treeSha)}?recursive=1`,
@@ -143,6 +149,9 @@ export function createEngineeringGitHubAdapter(
     },
 
     async createBlob(content) {
+      if (typeof content !== "string" || new TextEncoder().encode(content).byteLength > 128 * 1024) {
+        throw new Error("engineering_repository_blob_content_invalid");
+      }
       const data = await request<{ sha?: string }>("POST", "/git/blobs", {
         content,
         encoding: "utf-8",
@@ -152,6 +161,13 @@ export function createEngineeringGitHubAdapter(
     },
 
     async createTree(baseTreeSha, changes: readonly EngineeringGitHubTreeChange[]) {
+      if (!SHA_PATTERN.test(baseTreeSha) || changes.length < 1 || changes.length > 20
+        || changes.some((change) => !change || typeof change.path !== "string"
+          || change.path.length < 1 || change.path.length > 400
+          || !["100644", "100755"].includes(change.mode) || change.type !== "blob"
+          || change.sha !== null && !SHA_PATTERN.test(change.sha))) {
+        throw new Error("engineering_repository_tree_changes_invalid");
+      }
       const data = await request<{ sha?: string }>("POST", "/git/trees", {
         base_tree: baseTreeSha,
         tree: changes,
@@ -161,6 +177,11 @@ export function createEngineeringGitHubAdapter(
     },
 
     async createCommit(input) {
+      if (!SHA_PATTERN.test(input.treeSha) || !SHA_PATTERN.test(input.parentSha)
+        || typeof input.message !== "string" || !input.message.trim()
+        || input.message.length > 120 || /[\\u0000-\\u001f\\u007f]/.test(input.message)) {
+        throw new Error("engineering_repository_commit_input_invalid");
+      }
       const data = await request<{ sha?: string }>("POST", "/git/commits", {
         message: input.message,
         tree: input.treeSha,
