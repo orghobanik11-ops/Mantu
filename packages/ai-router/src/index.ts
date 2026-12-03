@@ -170,15 +170,22 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       const rawUsage = payload.usage ?? payload.usageMetadata ?? {};
       const actualModel = typeof payload.model === "string" ? payload.model
         : typeof payload.modelVersion === "string" ? payload.modelVersion : route.model;
-      const providerRequestId = typeof payload.id === "string" && payload.id.trim()
-        ? payload.id.trim()
-        : response.headers.get("x-request-id")?.trim() || crypto.randomUUID();
-      const reportedCost = Number(rawUsage.cost_usd ?? rawUsage.cost);
+      const providerRequestId = (typeof payload.id === "string" && payload.id.trim())
+        || response.headers.get("x-request-id")?.trim()
+        || response.headers.get("x-goog-request-id")?.trim()
+        || crypto.randomUUID();
+      const normalizeTokens = (value: unknown): number => {
+        const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+        return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
+      };
+      const costValue = rawUsage.cost_usd !== undefined ? rawUsage.cost_usd : rawUsage.cost;
+      const reportedCost = typeof costValue === "number" ? costValue
+        : typeof costValue === "string" && costValue.trim() ? Number(costValue) : NaN;
       return {
         provider: route.provider, model: actualModel, content, request_id: providerRequestId,
         usage: {
-          input_tokens: Number(rawUsage.prompt_tokens ?? rawUsage.promptTokenCount ?? 0),
-          output_tokens: Number(rawUsage.completion_tokens ?? rawUsage.candidatesTokenCount ?? 0),
+          input_tokens: normalizeTokens(rawUsage.prompt_tokens ?? rawUsage.promptTokenCount),
+          output_tokens: normalizeTokens(rawUsage.completion_tokens ?? rawUsage.candidatesTokenCount),
           cost_usd: Number.isFinite(reportedCost) && reportedCost >= 0 ? reportedCost : null,
         },
         fallback_count: failures.length,
