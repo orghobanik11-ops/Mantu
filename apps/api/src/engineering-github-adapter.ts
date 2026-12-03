@@ -31,7 +31,7 @@ type GitHubTreeResponse = {
 };
 
 function assertSlug(value: string): void {
-  if (!/^[A-Za-z0-9-]+$/.test(value)) throw new Error("engineering_github_repository_invalid");
+  if (value === "." || value === ".." || !/^[A-Za-z0-9._-]+$/.test(value)) throw new Error("engineering_github_repository_invalid");
 }
 
 export function createEngineeringGitHubAdapter(
