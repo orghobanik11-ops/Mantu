@@ -54,7 +54,7 @@ describe("Ed25519 engineering runner attestation", () => {
       ownerUserId: expected.ownerUserId,
       baseHeadSha: expected.baseHeadSha,
       patchSha256: expected.patchSha256,
-      command: "pnpm test --filter @mantu/api",
+      command: "npm test",
       exitCode: 0,
       evidenceSha256: "c".repeat(64),
       issuedAt: "2026-12-03T11:59:00.000Z",
@@ -74,7 +74,7 @@ describe("Ed25519 engineering runner attestation", () => {
     const fixture = await signedAttestation();
     const altered = {
       ...fixture.value,
-      payload: { ...fixture.value.payload, command: "npm test -- --dangerously-skip" },
+      payload: { ...fixture.value.payload, evidenceSha256: "d".repeat(64) },
     };
     await expect(verifyEngineeringRunnerAttestation(
       altered, expected, fixture.publicKey, now,
