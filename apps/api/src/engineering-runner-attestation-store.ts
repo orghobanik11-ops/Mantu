@@ -20,7 +20,13 @@ export async function recordVerifiedEngineeringRunnerAttestation(
     || !evidence.command.trim() || evidence.command.length > 500
     || /[\\u0000-\\u001f\\u007f]/.test(evidence.command)
     || !Number.isFinite(Date.parse(evidence.issuedAt))
-    || !Number.isFinite(Date.parse(evidence.expiresAt))) {
+    || !Number.isFinite(Date.parse(evidence.expiresAt))
+    || new Date(Date.parse(evidence.issuedAt)).toISOString() !== evidence.issuedAt
+    || new Date(Date.parse(evidence.expiresAt)).toISOString() !== evidence.expiresAt
+    || Date.parse(evidence.issuedAt) > Date.now() + 60_000
+    || Date.parse(evidence.expiresAt) <= Date.now()
+    || Date.parse(evidence.expiresAt) <= Date.parse(evidence.issuedAt)
+    || Date.parse(evidence.expiresAt) - Date.parse(evidence.issuedAt) > 15 * 60_000) {
     throw new Error("engineering_runner_attestation_context_invalid");
   }
   const rows = await sql`
