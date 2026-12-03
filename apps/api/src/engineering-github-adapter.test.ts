@@ -81,6 +81,12 @@ describe("engineering GitHub REST adapter", () => {
     });
     const commitBody = JSON.parse(fetcher.mock.calls[2][1]?.body as string);
     expect(commitBody.parents).toEqual([SHA]);
+    expect(fetcher.mock.calls[3][0]).toBe(
+      "https://api.github.com/repos/owner/repo/git/ref/heads/mantu%2Fengineering%2Frun-1",
+    );
+    expect(fetcher.mock.calls[4][0]).toBe(
+      "https://api.github.com/repos/owner/repo/git/refs/heads/mantu%2Fengineering%2Frun-1",
+    );
     const refBody = JSON.parse(fetcher.mock.calls[4][1]?.body as string);
     expect(refBody).toEqual({ sha: "d".repeat(40), force: false });
   });
