@@ -39,7 +39,7 @@ create table if not exists learning.engineering_reviews (
     references learning.engineering_tasks(id, run_id, owner_user_id) on delete cascade,
   foreign key (run_id, request_id, provider)
     references learning.engineering_provider_usage(run_id, request_id, provider)
-    on delete restrict
+    on delete cascade
 );
 
 create index if not exists learning_engineering_reviews_task_digest_idx
