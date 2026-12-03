@@ -50,15 +50,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function evaluateEngineeringIndependentReview(
   value: unknown,
   expectedPatchSha256: string,
+  trustedTestEvidence: readonly EngineeringReviewEvidence[],
 ): EngineeringReviewDecision {
   const reasons: string[] = [];
   if (!SHA256.test(expectedPatchSha256)) {
     return { status: "blocked", reasons: ["expected_patch_digest_invalid"], reviewers: 0, evidenceCount: 0 };
   }
+  if (!Array.isArray(trustedTestEvidence) || trustedTestEvidence.length === 0
+    || !trustedTestEvidence.every((item) => isRecord(item)
+      && typeof item.runId === "string" && REVIEW_ID.test(item.runId)
+      && typeof item.command === "string" && item.command.trim().length > 0 && item.command.length <= 500
+      && item.exitCode === 0
+      && typeof item.evidenceSha256 === "string" && SHA256.test(item.evidenceSha256))) {
+    return { status: "blocked", reasons: ["trusted_test_evidence_missing_or_invalid"], reviewers: 0, evidenceCount: 0 };
+  }
   if (!Array.isArray(value) || value.length !== 2) {
     return { status: "blocked", reasons: ["exactly_two_independent_reviews_required"], reviewers: 0, evidenceCount: 0 };
   }
 
+  const trustedEvidenceKeys = new Set(trustedTestEvidence.map((item) =>
+    [item.runId, item.command, item.exitCode, item.evidenceSha256.toLowerCase()].join("\\u0000")));
   const reviews: EngineeringIndependentReview[] = [];
   for (const candidate of value) {
     if (!isRecord(candidate)
@@ -76,8 +87,9 @@ export function evaluateEngineeringIndependentReview(
       && typeof item.runId === "string" && REVIEW_ID.test(item.runId)
       && typeof item.command === "string" && item.command.trim().length > 0 && item.command.length <= 500
       && item.exitCode === 0
-      && typeof item.evidenceSha256 === "string" && SHA256.test(item.evidenceSha256))) {
-      reasons.push("test_evidence_missing_or_invalid");
+      && typeof item.evidenceSha256 === "string" && SHA256.test(item.evidenceSha256)
+      && trustedEvidenceKeys.has([item.runId, item.command, item.exitCode, item.evidenceSha256.toLowerCase()].join("\\u0000")))) {
+      reasons.push("test_evidence_missing_or_untrusted");
     }
     if (!candidate.findings.every((item) => isRecord(item)
       && (item.severity === "info" || item.severity === "low" || item.severity === "major" || item.severity === "critical")
@@ -117,7 +129,7 @@ export function evaluateEngineeringIndependentReview(
       "reviewer_blocked",
       "unsupported_claims_present",
       "unresolved_major_or_critical_findings",
-      "test_evidence_missing_or_invalid",
+      "test_evidence_missing_or_untrusted",
       "test_evidence_missing",
     ].includes(reason));
     return {
