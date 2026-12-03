@@ -105,6 +105,9 @@ describe("engineering GitHub REST adapter", () => {
       owner: "owner", repository: "repo", token: "",
     })).toThrow("engineering_github_token_missing");
     expect(() => createEngineeringGitHubAdapter({
+      owner: "owner", repository: "repo", token: " token ",
+    })).toThrow("engineering_github_token_missing");
+    expect(() => createEngineeringGitHubAdapter({
       owner: "../owner", repository: "repo", token: "token",
     })).toThrow("engineering_github_repository_invalid");
 
