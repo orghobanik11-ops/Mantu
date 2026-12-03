@@ -110,8 +110,8 @@ export async function commitEngineeringPatchesToBranch(
   });
   if (!SHA_PATTERN.test(commit.sha)) throw new Error("engineering_repository_commit_invalid");
 
-  // A stale branch head must never be overwritten. The adapter must enforce this
-  // expected-SHA check atomically at ref update time.
+  // The adapter must verify expectedSha and perform a non-force ref update;
+  // GitHub rejects a non-fast-forward race instead of overwriting the branch.
   await adapter.updateBranchRef({
     branch: input.branch,
     newSha: commit.sha,
