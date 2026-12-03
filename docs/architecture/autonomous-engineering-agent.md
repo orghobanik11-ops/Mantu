@@ -120,6 +120,9 @@ Implemented in the current feature branch:
 - Authenticated owner-scoped APIs to create/list/get runs and pause/resume/cancel them. Plan validation rejects unknown dependencies and cycles; run creation writes tasks and initial ready-task outbox records in one SQL statement.
 - Next.js Engineering Agent page for saving plans and managing run lifecycle.
 - Scheduled transactional-outbox dispatcher: claims up to 10 eligible ready-task events per five-minute tick using `FOR UPDATE SKIP LOCKED`, publishes idempotency metadata to the dedicated `mantu-engineering` queue, uses a 120-second dispatch lease, bounded exponential retry, and skips paused/cancelled/completed tasks. Dispatch is feature-flagged off by default until a dedicated consumer is deployed; queue delivery remains at-least-once.
+- Lease-fenced worker primitives: strict queue-envelope validation, atomic owner/run/task/outbox/dependency/budget checks before claim, unique lease tokens, bounded lease renewal, and checkpoint writes that require the same unexpired lease. These primitives are not yet wired to a repository executor or live queue consumer.
+- Dispatcher and lease primitive unit tests cover publication, send failure, stale leases, bounded retries, message validation, duplicate/ineligible claims, and checkpoint size/ownership gates.
+- `/ready` reports whether the Engineering Queue binding is configured and whether dispatch is disabled/enabled; the dispatch feature flag remains off by default.
 
 Not implemented yet:
 - Dedicated queue consumer and lease-aware engineering worker.
