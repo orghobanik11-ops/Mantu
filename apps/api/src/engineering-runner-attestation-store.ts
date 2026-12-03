@@ -1,0 +1,59 @@
+import type { ClaimedEngineeringTask, LearningSql } from "./engineering-worker.js";
+import type { VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
+
+export type RecordRunnerAttestationResult = { recorded: boolean };
+
+/**
+ * Consumes a verified attestation exactly once, fenced by the current task lease.
+ * A duplicate ID, stale lease, or context mismatch fails closed.
+ */
+export async function recordVerifiedEngineeringRunnerAttestation(
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
+  evidence: VerifiedEngineeringRunnerEvidence,
+): Promise<RecordRunnerAttestationResult> {
+  if (evidence.runId !== task.run_id || evidence.taskId !== task.task_id
+    || evidence.ownerUserId !== task.owner_user_id || evidence.exitCode !== 0
+    || !/^[a-f0-9]{40}$/i.test(evidence.baseHeadSha)
+    || !/^[a-f0-9]{64}$/i.test(evidence.patchSha256)
+    || !/^[a-f0-9]{64}$/i.test(evidence.evidenceSha256)
+    || !evidence.command.trim() || evidence.command.length > 500
+    || /[\\u0000-\\u001f\\u007f]/.test(evidence.command)
+    || !Number.isFinite(Date.parse(evidence.issuedAt))
+    || !Number.isFinite(Date.parse(evidence.expiresAt))) {
+    throw new Error("engineering_runner_attestation_context_invalid");
+  }
+  const rows = await sql`
+    with live_lease as (
+      select t.id, t.run_id, t.owner_user_id
+      from learning.engineering_tasks t
+      inner join learning.engineering_runs r
+        on r.id = t.run_id and r.owner_user_id = t.owner_user_id
+      where t.id = ${task.task_id}::uuid and t.run_id = ${task.run_id}::uuid
+        and t.owner_user_id = ${task.owner_user_id}::uuid
+        and t.lease_token = ${task.lease_token}::uuid
+        and t.lease_expires_at > now()
+        and t.status in ('claimed','implementing','testing','reviewing')
+        and r.status = 'running'
+        and t.id = ${evidence.taskId}::uuid
+        and t.run_id = ${evidence.runId}::uuid
+        and t.owner_user_id = ${evidence.ownerUserId}::uuid
+    ),
+    inserted as (
+      insert into learning.engineering_runner_attestations (
+        attestation_id, owner_user_id, run_id, task_id, base_head_sha,
+        patch_sha256, command, exit_code, evidence_sha256, issued_at, expires_at
+      )
+      select ${evidence.attestationId}::uuid, l.owner_user_id, l.run_id, l.id,
+        ${evidence.baseHeadSha.toLowerCase()}, ${evidence.patchSha256.toLowerCase()},
+        ${evidence.command}, ${evidence.exitCode}, ${evidence.evidenceSha256.toLowerCase()},
+        ${evidence.issuedAt}::timestamptz, ${evidence.expiresAt}::timestamptz
+      from live_lease l
+      where ${evidence.expiresAt}::timestamptz > now()
+      on conflict (attestation_id) do nothing
+      returning attestation_id
+    )
+    select attestation_id from inserted
+  `;
+  return { recorded: rows.length === 1 };
+}
