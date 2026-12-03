@@ -23,6 +23,10 @@ create table if not exists learning.engineering_runner_attestations (
     references learning.engineering_tasks(id, run_id, owner_user_id) on delete cascade
 );
 
+-- One evidence digest may back only one required command per task, even across retries.
+create unique index if not exists learning_engineering_runner_attestations_task_evidence_uidx
+  on learning.engineering_runner_attestations(task_id, evidence_sha256);
+
 create index if not exists learning_engineering_runner_attestations_task_idx
   on learning.engineering_runner_attestations(owner_user_id, task_id, consumed_at desc);
 
