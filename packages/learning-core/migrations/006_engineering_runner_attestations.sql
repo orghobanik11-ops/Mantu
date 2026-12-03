@@ -9,7 +9,14 @@ create table if not exists learning.engineering_runner_attestations (
   task_id uuid not null,
   base_head_sha text not null check (base_head_sha ~ '^[a-fA-F0-9]{40}$'),
   patch_sha256 text not null check (patch_sha256 ~ '^[a-fA-F0-9]{64}$'),
-  command text not null check (length(command) between 1 and 500),
+  command text not null check (command in (
+    'node --check apps/storage-function/src/index.mjs',
+    'npm run typecheck --workspace @mantu/api',
+    'npm run build --workspace @mantu/api',
+    'npm run build --workspace @mantu/web',
+    'npm run typecheck --workspace @mantu/learning-core',
+    'npm test'
+  )),
   exit_code integer not null check (exit_code = 0),
   evidence_sha256 text not null check (evidence_sha256 ~ '^[a-fA-F0-9]{64}$'),
   issued_at timestamptz not null,
