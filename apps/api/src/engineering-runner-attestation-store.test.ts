@@ -48,8 +48,9 @@ describe("durable runner attestation consumption", () => {
 
   it("treats a duplicate evidence digest as an unrecorded replay", async () => {
     const sql = vi.fn(async () => []) as any;
-    await expect(recordVerifiedEngineeringRunnerAttestation(sql, task, evidence()))
-      .resolves.toEqual({ recorded: false });
+    await expect(recordVerifiedEngineeringRunnerAttestation(sql, task, {
+      ...evidence(), attestationId: "66666666-6666-4666-8666-666666666666",
+    })).resolves.toEqual({ recorded: false });
   });
 
   it("rejects malformed attestation IDs before touching the database", async () => {
