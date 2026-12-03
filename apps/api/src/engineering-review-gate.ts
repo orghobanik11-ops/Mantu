@@ -120,6 +120,12 @@ export function evaluateEngineeringIndependentReview(
   if (reviews.some((review) => review.verdict === "revise")) reasons.push("revision_requested");
   if (reviews.some((review) => !review.acceptanceCriteriaCovered)) reasons.push("acceptance_criteria_not_covered");
   if (reviews.some((review) => review.testEvidence.length === 0)) reasons.push("test_evidence_missing");
+  if (reviews.some((review) => {
+    const cited = new Set(review.testEvidence.map((item) =>
+      [item.runId, item.command, item.exitCode, item.evidenceSha256.toLowerCase()].join("\\u0000")));
+    return cited.size !== trustedEvidenceKeys.size
+      || [...trustedEvidenceKeys].some((evidenceKey) => !cited.has(evidenceKey));
+  })) reasons.push("test_evidence_incomplete");
   if (reviews.some((review) => review.unsupportedClaims.length > 0)) reasons.push("unsupported_claims_present");
   if (reviews.some((review) => review.findings.some((finding) =>
     (finding.severity === "major" || finding.severity === "critical") && !finding.resolved))) {
@@ -137,6 +143,7 @@ export function evaluateEngineeringIndependentReview(
       "unresolved_major_or_critical_findings",
       "test_evidence_missing_or_untrusted",
       "test_evidence_missing",
+      "test_evidence_incomplete",
     ].includes(reason));
     return {
       status: blocked ? "blocked" : "revision_required",
