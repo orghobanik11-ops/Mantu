@@ -61,7 +61,7 @@ export async function commitEngineeringPatchesToBranch(
     throw new Error("engineering_repository_expected_head_invalid");
   }
   if (typeof input.commitMessage !== "string" || input.commitMessage.trim().length < 1
-    || input.commitMessage.length > 120 || /[\r\n\0]/.test(input.commitMessage)) {
+    || input.commitMessage.length > 120 || /[\u0000-\u001f\u007f]/.test(input.commitMessage)) {
     throw new Error("engineering_repository_commit_message_invalid");
   }
 
@@ -75,7 +75,8 @@ export async function commitEngineeringPatchesToBranch(
   }
 
   const snapshot = await adapter.readRecursiveTree(head.treeSha);
-  if (snapshot.truncated !== false || snapshot.sha !== head.treeSha || !Array.isArray(snapshot.entries)\n    || snapshot.entries.some((entry) => !entry || !SHA_PATTERN.test(entry.sha))) {
+  if (snapshot.truncated !== false || snapshot.sha !== head.treeSha || !Array.isArray(snapshot.entries)
+    || snapshot.entries.some((entry) => !entry || !SHA_PATTERN.test(entry.sha))) {
     throw new Error("engineering_repository_tree_incomplete");
   }
   validateEngineeringPatchTreeTargets(patches, snapshot.entries);
