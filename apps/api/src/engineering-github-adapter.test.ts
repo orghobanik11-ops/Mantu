@@ -44,6 +44,8 @@ describe("engineering GitHub REST adapter", () => {
     );
     expect((fetcher.mock.calls[0][1]?.headers as Record<string, string>).Authorization)
       .toBe("Bearer test-token");
+    expect(fetcher.mock.calls[0][1]?.redirect).toBe("error");
+    expect(fetcher.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("creates blobs, trees, commits, and updates refs without force", async () => {
