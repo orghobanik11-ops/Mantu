@@ -73,7 +73,7 @@ export async function commitEngineeringPatchesToBranch(
   }
 
   const patches = validateEngineeringPatchSet(input.patches);
-  const patchSha256 = await computeEngineeringPatchSha256(patches);
+  const patchSha256 = await computeEngineeringPatchSha256(patches, input.expectedHeadSha);
   const review = evaluateEngineeringIndependentReview(
     input.reviews,
     patchSha256,
