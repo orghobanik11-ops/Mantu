@@ -1,5 +1,6 @@
 import type { EngineeringIndependentReview } from "./engineering-review-gate.js";
 import { recordVerifiedEngineeringRunnerAttestation } from "./engineering-runner-attestation-store.js";
+import { readAndVerifyEngineeringRunnerArtifact, type EngineeringRunnerArtifactReader } from "./engineering-runner-artifact.js";
 import { verifyEngineeringRunnerAttestation, type VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
 import { loadEngineeringReviewsForCommit, persistEngineeringReview, type PersistEngineeringReviewResult } from "./engineering-review-store.js";
 import type { ClaimedEngineeringTask, EngineeringQueueEnvelope } from "./engineering-worker.js";
@@ -67,6 +68,7 @@ export async function consumeEngineeringQueueMessage(
   executor: EngineeringTaskExecutor | undefined,
   leaseSeconds = 300,
   trustedRunnerPublicKeyBase64?: string,
+  runnerArtifactReader?: EngineeringRunnerArtifactReader,
 ): Promise<EngineeringConsumeResult> {
   if (!executor || !workerId.trim() || workerId.length > 128
     || !Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) {
@@ -110,6 +112,11 @@ export async function consumeEngineeringQueueMessage(
         baseHeadSha: expected.baseHeadSha,
         patchSha256: expected.patchSha256,
       }, trustedRunnerPublicKeyBase64);
+      await readAndVerifyEngineeringRunnerArtifact(runnerArtifactReader, {
+        runId: evidence.runId,
+        taskId: evidence.taskId,
+        attestationId: evidence.attestationId,
+      }, evidence.evidenceSha256);
       const result = await recordVerifiedEngineeringRunnerAttestation(sql, task!, evidence);
       return { recorded: result.recorded, evidence };
     },
@@ -167,6 +174,7 @@ export async function consumeEngineeringQueueBatch(
   executor: EngineeringTaskExecutor | undefined,
   leaseSeconds = 300,
   trustedRunnerPublicKeyBase64?: string,
+  runnerArtifactReader?: EngineeringRunnerArtifactReader,
 ): Promise<EngineeringConsumeResult[]> {
   const results: EngineeringConsumeResult[] = [];
   for (let index = 0; index < messages.length; index += 1) {
@@ -176,7 +184,7 @@ export async function consumeEngineeringQueueBatch(
       continue;
     }
     results.push(await consumeEngineeringQueueMessage(
-      sql, messages[index], workerId, executor, leaseSeconds, trustedRunnerPublicKeyBase64,
+      sql, messages[index], workerId, executor, leaseSeconds, trustedRunnerPublicKeyBase64, runnerArtifactReader,
     ));
   }
   return results;

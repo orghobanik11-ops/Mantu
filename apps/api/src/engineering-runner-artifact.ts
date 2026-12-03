@@ -46,3 +46,29 @@ export async function verifyEngineeringRunnerArtifactBytes(
 
   return { sha256, sizeBytes: ownedBytes.byteLength };
 }
+
+
+export type EngineeringRunnerArtifactReadRequest = {
+  runId: string;
+  taskId: string;
+  attestationId: string;
+};
+
+export type EngineeringRunnerArtifactReader = {
+  /** Must resolve only task-scoped immutable objects through worker-controlled storage credentials. */
+  readArtifact(request: EngineeringRunnerArtifactReadRequest): Promise<Uint8Array | ArrayBuffer | null>;
+};
+
+/** Retrieves the attestation's task-scoped object and verifies its actual bytes. */
+export async function readAndVerifyEngineeringRunnerArtifact(
+  reader: EngineeringRunnerArtifactReader | undefined,
+  request: EngineeringRunnerArtifactReadRequest,
+  expectedSha256: string,
+): Promise<VerifiedEngineeringRunnerArtifact> {
+  if (!reader || typeof reader.readArtifact !== "function") {
+    throw new Error("engineering_runner_artifact_storage_unconfigured");
+  }
+  const bytes = await reader.readArtifact(request);
+  if (bytes === null) throw new Error("engineering_runner_artifact_missing");
+  return verifyEngineeringRunnerArtifactBytes(bytes, expectedSha256);
+}

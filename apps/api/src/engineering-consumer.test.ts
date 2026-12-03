@@ -202,9 +202,23 @@ describe("lease-aware engineering queue consumer core", () => {
       });
       return { result: { summary: "attestation consumed" } };
     });
-    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor, 300, trustedKey))
+    const artifactReader = { readArtifact: vi.fn(async () => new TextEncoder().encode("runner log bytes")) };
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("runner log bytes"));
+    const expectedDigest = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    payload.evidenceSha256 = expectedDigest;
+    const resign = await crypto.subtle.sign("Ed25519", pair.privateKey, new TextEncoder().encode(JSON.stringify(payload)));
+    attestation.signature = btoa(Array.from(new Uint8Array(resign), (byte) => String.fromCharCode(byte)).join(""));
+    const artifactExecutor = vi.fn(async (_claimed: any, context: EngineeringExecutionContext) => {
+      await expect(context.verifyAndRecordRunnerAttestation(attestation, {
+        baseHeadSha: payload.baseHeadSha,
+        patchSha256: payload.patchSha256,
+      })).resolves.toMatchObject({ recorded: true, evidence: { evidenceSha256: expectedDigest } });
+      return { result: { summary: "attestation consumed" } };
+    });
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", artifactExecutor, 300, trustedKey, artifactReader))
       .resolves.toEqual({ status: "completed" });
     const query = (sql.mock.calls[1][0] as TemplateStringsArray).join(" ");
+    expect(artifactReader.readArtifact).toHaveBeenCalledWith({ runId: payload.runId, taskId: payload.taskId, attestationId: payload.attestationId });
     expect(query).toContain("engineering_runner_attestations");
     expect(query).toContain("lease_expires_at > now()");
     expect(query).toContain("on conflict do nothing");
