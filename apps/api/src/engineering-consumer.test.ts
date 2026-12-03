@@ -196,7 +196,7 @@ describe("lease-aware engineering queue consumer core", () => {
     await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", artifactExecutor, 300, trustedKey, artifactReader))
       .resolves.toEqual({ status: "completed" });
     const query = (sql.mock.calls[1][0] as TemplateStringsArray).join(" ");
-    expect(artifactReader.readArtifact).toHaveBeenCalledWith({ runId: payload.runId, taskId: payload.taskId, attestationId: payload.attestationId });
+    expect(artifactReader.readArtifact).toHaveBeenCalledWith({ runId: payload.runId, taskId: payload.taskId, attestationId: payload.attestationId, ownerUserId: task.owner_user_id, leaseToken: task.lease_token });
     expect(query).toContain("engineering_runner_attestations");
     expect(query).toContain("lease_expires_at > now()");
     expect(query).toContain("on conflict do nothing");
