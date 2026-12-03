@@ -45,7 +45,7 @@ describe("engineering outbox dispatcher", () => {
     const send = vi.fn(async () => { throw new Error("queue unavailable"); });
     const { sql, env } = setup([[], [eligibleRow], []], send);
     await expect(processEngineeringOutbox(env)).resolves.toEqual({ sent: 0, deferred: 1 });
-    expect(sql).toHaveBeenCalledTimes(3);
+    expect(sql).toHaveBeenCalledTimes(4);
     expect(JSON.stringify(sql.mock.calls[2])).not.toContain("queue unavailable");
   });
 
