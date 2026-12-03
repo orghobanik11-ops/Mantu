@@ -55,6 +55,28 @@ describe("provider environment isolation", () => {
   });
 });
 
+describe("Engineering Queue fail-closed routing", () => {
+  it("retries engineering deliveries instead of routing them into platform task execution", async () => {
+    const retry = vi.fn();
+    const ack = vi.fn();
+    await worker.queue({
+      queue: "mantu-engineering",
+      messages: [{ body: { outbox_id: "1", task_id: "not-a-platform-task" }, ack, retry }],
+    } as any, {} as any);
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+    expect(ack).not.toHaveBeenCalled();
+  });
+
+  it("also defers engineering dead-letter deliveries until a dedicated consumer exists", async () => {
+    const retry = vi.fn();
+    await worker.queue({
+      queue: "mantu-engineering-dlq",
+      messages: [{ body: {}, ack: vi.fn(), retry }],
+    } as any, {} as any);
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+  });
+});
+
 describe("Mantu Worker readiness", () => {
   beforeEach(() => {
     vi.clearAllMocks();
