@@ -84,11 +84,14 @@ describe("independent engineering provider reviews", () => {
     const callModel = vi.fn();
     await expect(requestEngineeringIndependentReviews(
       {}, [{ path: "apps/api/.env", operation: "add", content: "secret" }],
-      "1".repeat(40), evidence, callModel as any,
+      "1".repeat(40), ["feature works"], evidence, callModel as any,
     )).rejects.toThrow();
     await expect(requestEngineeringIndependentReviews(
       {}, patches, "1".repeat(40), ["feature works"], [], callModel as any,
     )).rejects.toThrow("engineering_reviewer_trusted_evidence_invalid");
+    await expect(requestEngineeringIndependentReviews(
+      {}, patches, "1".repeat(40), [" "], evidence, callModel as any,
+    )).rejects.toThrow("engineering_reviewer_acceptance_criteria_invalid");
     expect(callModel).not.toHaveBeenCalled();
   });
 });
