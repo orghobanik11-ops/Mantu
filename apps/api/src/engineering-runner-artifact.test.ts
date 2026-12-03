@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  MAX_ENGINEERING_RUNNER_ARTIFACT_BYTES,
   readAndVerifyEngineeringRunnerArtifact,
   verifyEngineeringRunnerArtifactBytes,
 } from "./engineering-runner-artifact.js";
