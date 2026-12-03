@@ -188,4 +188,16 @@ describe("engineering GitHub REST adapter", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+
+  it("rejects unsafe tree paths before calling GitHub", async () => {
+    const fetcher = vi.fn();
+    const adapter = createEngineeringGitHubAdapter({
+      owner: "owner", repository: "repo", token: "token", fetcher,
+    });
+    await expect(adapter.createTree(SHA, [{
+      path: "apps/../secrets.ts", mode: "100644", type: "blob", sha: SHA,
+    }])).rejects.toThrow("engineering_repository_tree_changes_invalid");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
 });
