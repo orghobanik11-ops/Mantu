@@ -41,6 +41,10 @@ id = "6193e2f75fbf4e54af91259b8015ab5f"
 binding = "LEARNING_QUEUE"
 queue = "mantu-learning"
 
+[[queues.producers]]
+binding = "ENGINEERING_QUEUE"
+queue = "mantu-engineering"
+
 [[queues.consumers]]
 queue = "mantu-learning"
 max_batch_size = 1
@@ -59,7 +63,7 @@ max_concurrency = 1
 retry_delay = 60
 
 [triggers]
-crons = ["0 * * * *"]
+crons = ["*/5 * * * *"]
 
 [[worker_loaders]]
 binding = "LOADER"
