@@ -116,13 +116,24 @@ export function validateEngineeringPatchTreeTargets(
   patches: readonly ValidatedEngineeringPatch[],
   treeEntries: readonly EngineeringRepositoryTreeEntry[],
 ): void {
-  const entries = new Map(treeEntries.map((entry) => [entry.path, entry]));
+  const entries = new Map<string, EngineeringRepositoryTreeEntry>();
+  for (const entry of treeEntries) {
+    if (entries.has(entry.path)) throw new Error("engineering_patch_tree_snapshot_invalid");
+    entries.set(entry.path, entry);
+  }
+
   for (const patch of patches) {
     const segments = patch.path.split("/");
     for (let index = 1; index < segments.length; index += 1) {
       const ancestor = entries.get(segments.slice(0, index).join("/"));
       if (ancestor?.mode === "120000") {
         throw new Error("engineering_patch_symlink_ancestor");
+      }
+      // A recursive Git tree response must include every parent directory.
+      // Missing or non-tree ancestors indicate an incomplete/inconsistent snapshot;
+      // fail closed rather than attempting to write against it.
+      if (!ancestor || ancestor.type !== "tree" || ancestor.mode !== "040000") {
+        throw new Error("engineering_patch_tree_ancestor_invalid");
       }
     }
     const target = entries.get(patch.path);
