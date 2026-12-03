@@ -115,6 +115,19 @@ describe("fail-closed engineering independent review gate", () => {
     expect(result.reasons).toContain("test_evidence_missing_or_untrusted");
   });
 
+  it("requires reviewers to cover every trusted test result", () => {
+    const secondEvidence = {
+      runId: "ci-run-lint",
+      command: "npm run lint --workspace @mantu/api",
+      exitCode: 0,
+      evidenceSha256: "d".repeat(64),
+    };
+    const allEvidence = [...testEvidence, secondEvidence];
+    const result = evaluateEngineeringIndependentReview([reviewA, reviewB], patchSha, allEvidence);
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContain("test_evidence_incomplete");
+  });
+
   it("blocks when trusted runner evidence is absent", () => {
     const result = evaluateEngineeringIndependentReview([reviewA, reviewB], patchSha, []);
     expect(result.status).toBe("blocked");
