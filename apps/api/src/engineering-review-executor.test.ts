@@ -43,6 +43,7 @@ describe("Engineering independent review executor", () => {
       { provider: "openrouter", reviewId: "review-openrouter" },
     ]);
     expect(context.recordUsage).toHaveBeenCalledTimes(2);
+    expect(context.renewLease).toHaveBeenCalledTimes(4);
     expect(context.persistReview).toHaveBeenCalledTimes(2);
     expect(context.persistReview).toHaveBeenNthCalledWith(1, "a".repeat(40), expect.objectContaining({
       provider: "gemini", requestId: "request-gemini",
