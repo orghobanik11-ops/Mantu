@@ -132,4 +132,17 @@ describe("lease-aware engineering queue consumer core", () => {
       .resolves.toEqual({ status: "deferred" });
     expect(sql).not.toHaveBeenCalled();
   });
+
+  it("defers invalid worker configuration instead of hot-looping database retries", async () => {
+    const sql = mockSql([]);
+    const tooLongWorkerId = mockMessage();
+    await expect(consumeEngineeringQueueMessage(sql, tooLongWorkerId, "w".repeat(129), async () => ({ result: {} })))
+      .resolves.toEqual({ status: "deferred" });
+    const invalidLease = mockMessage();
+    await expect(consumeEngineeringQueueMessage(sql, invalidLease, "worker-a", async () => ({ result: {} }), 5))
+      .resolves.toEqual({ status: "deferred" });
+    expect(tooLongWorkerId.retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+    expect(invalidLease.retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+    expect(sql).not.toHaveBeenCalled();
+  });
 });
