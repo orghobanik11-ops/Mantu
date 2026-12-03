@@ -87,30 +87,44 @@ describe("engineering repository patch policy", () => {
       { path: "apps/api/src/module.ts", operation: "update", content: "safe" },
     ]);
     expect(() => validateEngineeringPatchTreeTargets(update, [
+      { path: "apps", mode: "040000", type: "tree" },
+      { path: "apps/api", mode: "040000", type: "tree" },
       { path: "apps/api/src", mode: "120000", type: "blob" },
       { path: "apps/api/src/module.ts", mode: "100644", type: "blob" },
     ])).toThrow("engineering_patch_symlink_ancestor");
 
     expect(() => validateEngineeringPatchTreeTargets(update, [
+      { path: "apps", mode: "040000", type: "tree" },
+      { path: "apps/api", mode: "040000", type: "tree" },
       { path: "apps/api/src", mode: "040000", type: "tree" },
       { path: "apps/api/src/module.ts", mode: "120000", type: "blob" },
     ])).toThrow("engineering_patch_symlink_target");
 
     expect(() => validateEngineeringPatchTreeTargets(update, [
+      { path: "apps", mode: "040000", type: "tree" },
+      { path: "apps/api", mode: "040000", type: "tree" },
       { path: "apps/api/src", mode: "040000", type: "tree" },
     ])).toThrow("engineering_patch_target_not_regular_file");
 
     expect(() => validateEngineeringPatchTreeTargets(update, [
+      { path: "apps", mode: "040000", type: "tree" },
+      { path: "apps/api", mode: "040000", type: "tree" },
       { path: "apps/api/src/module.ts", mode: "100644", type: "blob" },
     ])).toThrow("engineering_patch_tree_ancestor_invalid");
 
     expect(() => validateEngineeringPatchTreeTargets(update, [
+      { path: "apps", mode: "040000", type: "tree" },
+      { path: "apps/api", mode: "040000", type: "tree" },
       { path: "apps/api/src", mode: "100644", type: "blob" },
       { path: "apps/api/src/module.ts", mode: "100644", type: "blob" },
     ])).toThrow("engineering_patch_tree_ancestor_invalid");
 
     expect(() => validateEngineeringPatchTreeTargets(update, [
+      { path: "apps", mode: "040000", type: "tree" },
+      { path: "apps/api", mode: "040000", type: "tree" },
       { path: "apps/api/src", mode: "040000", type: "tree" },
+      { path: "apps", mode: "040000", type: "tree" },
+      { path: "apps/api", mode: "040000", type: "tree" },
       { path: "apps/api/src", mode: "040000", type: "tree" },
       { path: "apps/api/src/module.ts", mode: "100644", type: "blob" },
     ])).toThrow("engineering_patch_tree_snapshot_invalid");
@@ -122,7 +136,9 @@ describe("engineering repository patch policy", () => {
 
     expect(() => validateEngineeringPatchTreeTargets(
       validateEngineeringPatchSet([{ path: "apps/api/src/new.ts", operation: "add", content: "" }]),
-      [{ path: "apps/api/src", mode: "040000", type: "tree" }],
+      [{ path: "apps", mode: "040000", type: "tree" },
+      { path: "apps/api", mode: "040000", type: "tree" },
+      { path: "apps/api/src", mode: "040000", type: "tree" }],
     )).not.toThrow();
   });
 
