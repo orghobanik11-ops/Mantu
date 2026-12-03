@@ -133,7 +133,7 @@ Implemented in the current feature branch:
 - `/ready` reports whether the Engineering Queue binding is configured and whether dispatch is disabled/enabled; the dispatch feature flag remains off by default.
 
 Not implemented yet:
-- Live Cloudflare Queue handler wired to the lease-aware consumer core, plus a reviewed isolated executor. `engineering-consumer.ts` is a framework-neutral core only; readiness correctly reports `engineering_consumer: not_wired`.
+- Live Cloudflare Queue handler wired to the lease-aware consumer core, plus a reviewed isolated executor. `engineering-consumer.ts` is a framework-neutral core only; readiness correctly reports `engineering_consumer: not_wired`. The Worker now explicitly retries `mantu-engineering` and its DLQ before the generic platform-task handler, so accidental consumer binding cannot misroute engineering envelopes; regression tests cover both queue names. This is a fail-closed guard, not a live consumer.
 - Scoped GitHub App credentials, a real isolated build/test runner, and a live Cloudflare Queue handler. The framework-neutral GitHub commit primitive now verifies signed runner attestations against the exact run/task/owner/base/patch context and consumes each attestation through the lease-fenced durable one-time store before repository reads or writes. The primitive is still not wired into a live worker; a worker-controlled public key and private-key-isolated runner are still required.
 - Live run notifications and automatic reconciliation.
 
