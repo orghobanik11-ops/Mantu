@@ -1,3 +1,4 @@
+import { verifyEngineeringRunnerAttestation, type EngineeringRunnerAttestationExpectation, type VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
 import {
   computeEngineeringPatchSha256,
   evaluateEngineeringIndependentReview,
@@ -57,7 +58,10 @@ export async function commitEngineeringPatchesToBranch(
     patches: unknown;
     commitMessage: string;
     reviews: unknown;
-    trustedTestEvidence: readonly EngineeringReviewEvidence[];
+    runnerAttestations: readonly unknown[];
+    runnerExpectation: Pick<EngineeringRunnerAttestationExpectation, "runId" | "taskId" | "ownerUserId">;
+    trustedRunnerPublicKeyBase64: string;
+    recordRunnerAttestation(evidence: VerifiedEngineeringRunnerEvidence): Promise<{ recorded: boolean }>;
   },
 ): Promise<EngineeringGitHubCommitResult> {
   if (!input.branch || input.branch === input.defaultBranch
@@ -74,10 +78,37 @@ export async function commitEngineeringPatchesToBranch(
 
   const patches = validateEngineeringPatchSet(input.patches);
   const patchSha256 = await computeEngineeringPatchSha256(patches, input.expectedHeadSha);
+  if (!Array.isArray(input.runnerAttestations) || input.runnerAttestations.length < 1
+    || input.runnerAttestations.length > 20
+    || typeof input.trustedRunnerPublicKeyBase64 !== "string"
+    || typeof input.recordRunnerAttestation !== "function") {
+    throw new Error("engineering_runner_attestation_required");
+  }
+  const trustedTestEvidence: EngineeringReviewEvidence[] = [];
+  const consumedAttestationIds = new Set<string>();
+  for (const attestation of input.runnerAttestations) {
+    const verified = await verifyEngineeringRunnerAttestation(attestation, {
+      ...input.runnerExpectation,
+      baseHeadSha: input.expectedHeadSha,
+      patchSha256,
+    }, input.trustedRunnerPublicKeyBase64);
+    if (consumedAttestationIds.has(verified.attestationId)) {
+      throw new Error("engineering_runner_attestation_duplicate");
+    }
+    consumedAttestationIds.add(verified.attestationId);
+    const consumed = await input.recordRunnerAttestation(verified);
+    if (!consumed.recorded) throw new Error("engineering_runner_attestation_replay_or_lease_invalid");
+    trustedTestEvidence.push({
+      runId: verified.runId,
+      command: verified.command,
+      exitCode: verified.exitCode,
+      evidenceSha256: verified.evidenceSha256,
+    });
+  }
   const review = evaluateEngineeringIndependentReview(
     input.reviews,
     patchSha256,
-    input.trustedTestEvidence,
+    trustedTestEvidence,
   );
   if (review.status !== "approved") {
     throw new Error("engineering_repository_review_not_approved");
