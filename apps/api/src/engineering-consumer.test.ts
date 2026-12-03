@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   consumeEngineeringQueueMessage,
   type EngineeringQueueMessage,
+  type EngineeringExecutionContext,
 } from "./engineering-consumer.js";
 
 const envelope = {
