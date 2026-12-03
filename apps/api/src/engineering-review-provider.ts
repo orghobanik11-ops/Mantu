@@ -192,8 +192,8 @@ export async function requestEngineeringIndependentReviews(
     }
     const inputTokens = usage?.input_tokens;
     const outputTokens = usage?.output_tokens;
-    if ((inputTokens !== undefined && (!Number.isSafeInteger(inputTokens) || Number(inputTokens) < 0))
-      || (outputTokens !== undefined && (!Number.isSafeInteger(outputTokens) || Number(outputTokens) < 0))) {
+    if ((inputTokens !== undefined && (typeof inputTokens !== "number" || !Number.isSafeInteger(inputTokens) || inputTokens < 0))
+      || (outputTokens !== undefined && (typeof outputTokens !== "number" || !Number.isSafeInteger(outputTokens) || outputTokens < 0))) {
       throw new Error("engineering_reviewer_token_usage_invalid");
     }
     try {
