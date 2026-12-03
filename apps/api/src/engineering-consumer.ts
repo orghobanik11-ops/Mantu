@@ -118,6 +118,7 @@ export async function consumeEngineeringQueueMessage(
         attestationId: evidence.attestationId,
         ownerUserId: task!.owner_user_id,
         leaseToken: task!.lease_token,
+        expectedSha256: evidence.evidenceSha256,
       }, evidence.evidenceSha256);
       const result = await recordVerifiedEngineeringRunnerAttestation(sql, task!, evidence);
       return { recorded: result.recorded, evidence };
