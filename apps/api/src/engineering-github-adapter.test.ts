@@ -153,4 +153,19 @@ describe("engineering GitHub REST adapter", () => {
       .rejects.toThrow("engineering_github_response_too_large");
   });
 
+
+  it("enforces feature-branch and SHA boundaries inside the adapter", async () => {
+    const fetcher = vi.fn();
+    const adapter = createEngineeringGitHubAdapter({
+      owner: "owner", repository: "repo", token: "token", fetcher,
+    });
+    await expect(adapter.updateBranchRef({
+      branch: "main", newSha: "d".repeat(40), expectedSha: SHA,
+    })).rejects.toThrow("engineering_repository_branch_not_allowed");
+    await expect(adapter.updateBranchRef({
+      branch: "mantu/engineering/run-1", newSha: "not-a-sha", expectedSha: SHA,
+    })).rejects.toThrow("engineering_repository_ref_sha_invalid");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
 });
