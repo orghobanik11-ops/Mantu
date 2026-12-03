@@ -136,3 +136,12 @@ Not implemented yet:
 - Live run notifications and automatic reconciliation.
 
 Until those components are deployed and verified, the dashboard is a durable planning/control surface only. A saved run is not an executing engineering agent.
+
+
+## Repository patch policy foundation
+
+- Added a pure, fail-closed patch-set validator at `apps/api/src/engineering-patch-policy.ts` as groundwork for the future repository executor.
+- It currently permits only source/documentation roots (`apps/`, `packages/`, `docs/`) and a narrow text-source extension set. It rejects traversal/absolute paths, hidden and protected directories, migrations, generated output, dependency/deployment manifests, secret-like files, duplicate paths, unknown fields, binary NUL content, and oversized patch sets.
+- Limits are 20 files per patch set, 128 KiB per file, and 512 KiB aggregate content. Delete operations cannot carry replacement content.
+- Added regression tests for accepted edits, traversal, protected paths/files, invalid operations, duplicates, and size limits.
+- This validator is **not yet connected to a live executor** and is not a substitute for an isolated workspace, GitHub branch permissions, test execution, or independent review. The Engineering Queue consumer remains disabled/deferred.
