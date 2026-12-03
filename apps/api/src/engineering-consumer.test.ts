@@ -67,13 +67,21 @@ describe("lease-aware engineering queue consumer core", () => {
     const sql = mockSql([
       [{ ...task }],
       [{ id: task.task_id }],
-      [{ id: task.task_id }],
+      [{ recorded: true, budget_used: "0.00125000" }],
       [{ id: task.task_id }],
     ]);
     const message = mockMessage();
     const executor = vi.fn(async (_claimed: import("./engineering-worker.js").ClaimedEngineeringTask, context: EngineeringExecutionContext) => {
       await expect(context.renewLease()).resolves.toBe(true);
       await expect(context.saveCheckpoint({ phase: "testing" })).resolves.toBe(true);
+      await expect(context.recordUsage({
+        provider: "gemini",
+        modelId: "gemini-test",
+        requestId: "request-123",
+        costUsd: 0.00125,
+        inputTokens: 100,
+        outputTokens: 50,
+      })).resolves.toEqual({ recorded: true, budgetUsed: 0.00125 });
       return { result: { summary: "validated" }, commitSha: "a".repeat(40) };
     });
 
@@ -82,7 +90,7 @@ describe("lease-aware engineering queue consumer core", () => {
     expect(executor).toHaveBeenCalledOnce();
     expect(message.ack).toHaveBeenCalledOnce();
     expect(message.retry).not.toHaveBeenCalled();
-    expect(sql).toHaveBeenCalledTimes(4);
+    expect(sql).toHaveBeenCalledTimes(5);
   });
 
   it("uses lease-fenced retry transitions for executor failures", async () => {
