@@ -45,7 +45,10 @@ create table if not exists learning.engineering_reviews (
 create index if not exists learning_engineering_reviews_task_digest_idx
   on learning.engineering_reviews(owner_user_id, task_id, patch_sha256, created_at desc);
 
-grant select, insert, update, delete on learning.engineering_reviews to mantu_app;
+-- Reviewer evidence is append-only for the application role. Ownership deletion
+-- still cascades through the foreign keys, but normal app requests cannot rewrite
+-- or erase an already persisted independent review.
+grant select, insert on learning.engineering_reviews to mantu_app;
 
 -- A durable review is not an approval by itself. The application must still
 -- recompute the independent-review gate for this exact patch/base pair and
