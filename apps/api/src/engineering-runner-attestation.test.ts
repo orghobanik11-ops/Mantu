@@ -48,11 +48,17 @@ describe("Ed25519 engineering runner attestation", () => {
     await expect(verifyEngineeringRunnerAttestation(
       fixture.value, expected, fixture.publicKey, now,
     )).resolves.toEqual({
+      attestationId: "44444444-4444-4444-8444-444444444444",
       runId: expected.runId,
+      taskId: expected.taskId,
+      ownerUserId: expected.ownerUserId,
+      baseHeadSha: expected.baseHeadSha,
+      patchSha256: expected.patchSha256,
       command: "pnpm test --filter @mantu/api",
       exitCode: 0,
       evidenceSha256: "c".repeat(64),
-      attestationId: "44444444-4444-4444-8444-444444444444",
+      issuedAt: "2026-12-03T11:59:00.000Z",
+      expiresAt: "2026-12-03T12:09:00.000Z",
     });
   });
 
