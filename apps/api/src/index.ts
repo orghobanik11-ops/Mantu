@@ -733,6 +733,13 @@ export default {
       await processLearningQueue(batch as QueueBatch<LearningQueueMessage>, env);
       return;
     }
+    // Fail closed until an isolated runner-backed Engineering Queue consumer is
+    // deployed. Never let engineering envelopes fall through to the platform
+    // agent-task handler, which expects a different schema and trust boundary.
+    if (batch.queue === "mantu-engineering" || batch.queue === "mantu-engineering-dlq") {
+      for (const message of batch.messages) message.retry({ delaySeconds: 60 });
+      return;
+    }
     if (!env.DATABASE_URL) {
       for (const message of batch.messages) message.retry({ delaySeconds: 60 });
       return;
