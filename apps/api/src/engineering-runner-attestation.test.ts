@@ -24,7 +24,7 @@ async function signedAttestation(overrides: Partial<EngineeringRunnerAttestation
     version: 1,
     attestationId: "44444444-4444-4444-8444-444444444444",
     ...expected,
-    command: "pnpm test --filter @mantu/api",
+    command: "npm test",
     exitCode: 0,
     evidenceSha256: "c".repeat(64),
     issuedAt: "2026-12-03T11:59:00.000Z",
@@ -102,6 +102,13 @@ describe("Ed25519 engineering runner attestation", () => {
     await expect(verifyEngineeringRunnerAttestation(
       failed.value, expected, failed.publicKey, now,
     )).rejects.toThrow("engineering_runner_attestation_payload_invalid");
+  });
+
+  it("rejects arbitrary commands even when signed by the trusted runner key", async () => {
+    const fixture = await signedAttestation({ command: "true" });
+    await expect(verifyEngineeringRunnerAttestation(
+      fixture.value, expected, fixture.publicKey, now,
+    )).rejects.toThrow("engineering_runner_command_not_allowed");
   });
 
   it("rejects caller-supplied extra payload fields and malformed trust keys", async () => {

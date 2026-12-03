@@ -166,7 +166,7 @@ describe("lease-aware engineering queue consumer core", () => {
       ownerUserId: task.owner_user_id,
       baseHeadSha: "a".repeat(40),
       patchSha256: "b".repeat(64),
-      command: "pnpm test",
+      command: "npm test",
       exitCode: 0,
       evidenceSha256: "c".repeat(64),
       issuedAt: new Date(Date.now() - 60_000).toISOString(),

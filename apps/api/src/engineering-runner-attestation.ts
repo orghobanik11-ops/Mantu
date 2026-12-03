@@ -5,6 +5,15 @@ const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$
 const MAX_ATTESTATION_LIFETIME_MS = 15 * 60 * 1000;
 const MAX_CLOCK_SKEW_MS = 60 * 1000;
 
+export const ENGINEERING_REQUIRED_RUNNER_COMMANDS = [
+  "node --check apps/storage-function/src/index.mjs",
+  "npm run typecheck --workspace @mantu/api",
+  "npm run build --workspace @mantu/api",
+  "npm run build --workspace @mantu/web",
+  "npm run typecheck --workspace @mantu/learning-core",
+  "npm test",
+] as const;
+
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
@@ -102,6 +111,9 @@ export async function verifyEngineeringRunnerAttestation(
     || payload.baseHeadSha.toLowerCase() !== expected.baseHeadSha.toLowerCase()
     || payload.patchSha256.toLowerCase() !== expected.patchSha256.toLowerCase()) {
     throw new Error("engineering_runner_attestation_context_mismatch");
+  }
+  if (!(ENGINEERING_REQUIRED_RUNNER_COMMANDS as readonly string[]).includes(payload.command as string)) {
+    throw new Error("engineering_runner_command_not_allowed");
   }
   const issuedAt = Date.parse(payload.issuedAt);
   const expiresAt = Date.parse(payload.expiresAt);

@@ -1,4 +1,4 @@
-import type { VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
+import { ENGINEERING_REQUIRED_RUNNER_COMMANDS, type VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
 import {
   computeEngineeringPatchSha256,
   evaluateEngineeringIndependentReview,
@@ -87,6 +87,7 @@ export async function commitEngineeringPatchesToBranch(
   }
   const trustedTestEvidence: EngineeringReviewEvidence[] = [];
   const attestationIds = new Set<string>();
+  const attestedCommands = new Set<string>();
   for (const attestation of input.runnerAttestations) {
     const consumed = await input.verifyAndRecordRunnerAttestation(attestation, {
       baseHeadSha: input.expectedHeadSha,
@@ -102,6 +103,13 @@ export async function commitEngineeringPatchesToBranch(
       throw new Error("engineering_runner_attestation_duplicate");
     }
     attestationIds.add(verified.attestationId);
+    if (!(ENGINEERING_REQUIRED_RUNNER_COMMANDS as readonly string[]).includes(verified.command)) {
+      throw new Error("engineering_runner_command_not_allowed");
+    }
+    if (attestedCommands.has(verified.command)) {
+      throw new Error("engineering_runner_command_duplicate");
+    }
+    attestedCommands.add(verified.command);
     if (!consumed.recorded) throw new Error("engineering_runner_attestation_replay_or_lease_invalid");
     trustedTestEvidence.push({
       runId: verified.runId,
@@ -109,6 +117,10 @@ export async function commitEngineeringPatchesToBranch(
       exitCode: verified.exitCode,
       evidenceSha256: verified.evidenceSha256,
     });
+  }
+  if (attestedCommands.size !== ENGINEERING_REQUIRED_RUNNER_COMMANDS.length
+    || ENGINEERING_REQUIRED_RUNNER_COMMANDS.some((command) => !attestedCommands.has(command))) {
+    throw new Error("engineering_runner_required_test_suite_incomplete");
   }
   const persistedReviews = await input.loadPersistedReviews(input.expectedHeadSha, patchSha256);
   const review = evaluateEngineeringIndependentReview(

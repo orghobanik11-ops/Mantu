@@ -4,7 +4,7 @@ import {
   type EngineeringGitHubRepositoryAdapter,
 } from "./engineering-github-executor.js";
 import { computeEngineeringPatchSha256 } from "./engineering-review-gate.js";
-import { verifyEngineeringRunnerAttestation, type EngineeringRunnerAttestationPayload } from "./engineering-runner-attestation.js";
+import { ENGINEERING_REQUIRED_RUNNER_COMMANDS, verifyEngineeringRunnerAttestation, type EngineeringRunnerAttestationPayload } from "./engineering-runner-attestation.js";
 
 const HEAD = "1".repeat(40);
 const TREE = "2".repeat(40);
@@ -63,27 +63,35 @@ async function withIndependentReviews(input: typeof validInput = validInput) {
   const publicKey = toBase64(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
   const issuedAt = new Date(Date.now() - 30_000).toISOString();
   const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
-  const payload: EngineeringRunnerAttestationPayload = {
-    version: 1,
-    attestationId: "99999999-9999-4999-8999-999999999999",
-    ...runnerExpectation,
-    baseHeadSha: input.expectedHeadSha,
-    patchSha256,
-    command: "npm test --workspace @mantu/api",
-    exitCode: 0,
-    evidenceSha256: "b".repeat(64),
-    issuedAt,
-    expiresAt,
-  };
-  const signature = await crypto.subtle.sign(
-    "Ed25519", pair.privateKey, new TextEncoder().encode(JSON.stringify(payload)),
-  );
-  const trustedTestEvidence = [{
-    runId: runnerExpectation.runId,
-    command: payload.command,
-    exitCode: 0,
-    evidenceSha256: payload.evidenceSha256,
-  }];
+  const runnerAttestations: Array<{ payload: EngineeringRunnerAttestationPayload; signature: string }> = [];
+  const trustedTestEvidence: Array<{ runId: string; command: string; exitCode: 0; evidenceSha256: string }> = [];
+
+  for (let index = 0; index < ENGINEERING_REQUIRED_RUNNER_COMMANDS.length; index += 1) {
+    const command = ENGINEERING_REQUIRED_RUNNER_COMMANDS[index];
+    const payload: EngineeringRunnerAttestationPayload = {
+      version: 1,
+      attestationId: `99999999-9999-4999-8999-${String(index + 1).padStart(12, "0")}`,
+      ...runnerExpectation,
+      baseHeadSha: input.expectedHeadSha,
+      patchSha256,
+      command,
+      exitCode: 0,
+      evidenceSha256: String(index + 1).repeat(64),
+      issuedAt,
+      expiresAt,
+    };
+    const signature = await crypto.subtle.sign(
+      "Ed25519", pair.privateKey, new TextEncoder().encode(JSON.stringify(payload)),
+    );
+    runnerAttestations.push({ payload, signature: toBase64(new Uint8Array(signature)) });
+    trustedTestEvidence.push({
+      runId: runnerExpectation.runId,
+      command,
+      exitCode: 0,
+      evidenceSha256: payload.evidenceSha256,
+    });
+  }
+
   const review = {
     reviewerId: "reviewer-gemini-1",
     provider: "gemini",
@@ -106,7 +114,7 @@ async function withIndependentReviews(input: typeof validInput = validInput) {
   return {
     ...input,
     loadPersistedReviews: vi.fn(async () => durableReviews),
-    runnerAttestations: [{ payload, signature: toBase64(new Uint8Array(signature)) }],
+    runnerAttestations,
     verifyAndRecordRunnerAttestation: vi.fn(async (
       attestation: unknown, expected: { baseHeadSha: string; patchSha256: string },
     ) => {
