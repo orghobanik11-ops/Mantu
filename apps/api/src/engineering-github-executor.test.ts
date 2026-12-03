@@ -120,6 +120,12 @@ describe("engineering GitHub branch executor", () => {
     };
     await expect(commitEngineeringPatchesToBranch(adapter, tampered))
       .rejects.toThrow("engineering_repository_review_not_approved");
+    const changedBase = {
+      ...reviewed,
+      expectedHeadSha: "9".repeat(40),
+    };
+    await expect(commitEngineeringPatchesToBranch(adapter, changedBase))
+      .rejects.toThrow("engineering_repository_review_not_approved");
     expect(adapter.readBranchHead).not.toHaveBeenCalled();
     expect(adapter.createBlob).not.toHaveBeenCalled();
   });
