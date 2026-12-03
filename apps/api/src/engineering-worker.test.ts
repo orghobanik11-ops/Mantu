@@ -42,7 +42,11 @@ describe("engineering task lease fencing", () => {
     await expect(renewEngineeringTaskLease(mockSql([[]]), lease)).resolves.toBe(false);
   });
   it("completes only under the current lease and rejects unsafe commit metadata", async () => {
-    await expect(completeEngineeringTask(mockSql([[{ id: lease.task_id }]]), lease, { summary: "done" }, "abcdef1234567")).resolves.toBe(true);
+    const sql = mockSql([[{ id: lease.task_id }]]);
+    await expect(completeEngineeringTask(sql, lease, { summary: "done" }, "abcdef1234567")).resolves.toBe(true);
+    const query = (sql.mock.calls[0]?.[0] as TemplateStringsArray | undefined)?.join(" ") ?? "";
+    expect(query).toContain("then case when exists");
+    expect(query).toContain("t.status = 'failed'");
     await expect(completeEngineeringTask(mockSql([[]]), lease, { summary: "done" })).resolves.toBe(false);
     await expect(completeEngineeringTask(mockSql([]), lease, { summary: "done" }, "not-a-commit")).rejects.toThrow("engineering_commit_sha_invalid");
     await expect(completeEngineeringTask(mockSql([]), lease, { data: "x".repeat(30_001) })).rejects.toThrow("engineering_result_too_large");
