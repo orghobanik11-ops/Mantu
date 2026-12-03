@@ -28,7 +28,7 @@ const reviewB = {
 
 describe("fail-closed engineering independent review gate", () => {
   it("approves only two independent reviewers with matching patch and passing evidence", () => {
-    expect(evaluateEngineeringIndependentReview([reviewA, reviewB], patchSha)).toEqual({
+    expect(evaluateEngineeringIndependentReview([reviewA, reviewB], patchSha, testEvidence)).toEqual({
       status: "approved",
       reasons: [],
       reviewers: 2,
@@ -37,14 +37,14 @@ describe("fail-closed engineering independent review gate", () => {
   });
 
   it("blocks a single reviewer or an arbitrary number of reviewers", () => {
-    expect(evaluateEngineeringIndependentReview([reviewA], patchSha).status).toBe("blocked");
-    expect(evaluateEngineeringIndependentReview([reviewA, reviewB, reviewA], patchSha).status).toBe("blocked");
+    expect(evaluateEngineeringIndependentReview([reviewA], patchSha, testEvidence).status).toBe("blocked");
+    expect(evaluateEngineeringIndependentReview([reviewA, reviewB, reviewA], patchSha, testEvidence).status).toBe("blocked");
   });
 
   it("blocks duplicate reviewer identities or providers", () => {
-    expect(evaluateEngineeringIndependentReview([reviewA, { ...reviewB, reviewerId: reviewA.reviewerId }], patchSha).reasons)
+    expect(evaluateEngineeringIndependentReview([reviewA, { ...reviewB, reviewerId: reviewA.reviewerId }], patchSha, testEvidence).reasons)
       .toContain("reviewers_not_independent");
-    expect(evaluateEngineeringIndependentReview([reviewA, { ...reviewB, provider: "gemini" }], patchSha).reasons)
+    expect(evaluateEngineeringIndependentReview([reviewA, { ...reviewB, provider: "gemini" }], patchSha, testEvidence).reasons)
       .toContain("reviewers_not_independent");
   });
 
@@ -61,7 +61,7 @@ describe("fail-closed engineering independent review gate", () => {
     const result = evaluateEngineeringIndependentReview([
       reviewA,
       { ...reviewB, acceptanceCriteriaCovered: false, testEvidence: [] },
-    ], patchSha);
+    ], patchSha, testEvidence);
     expect(result.status).toBe("revision_required");
     expect(result.reasons).toContain("acceptance_criteria_not_covered");
     expect(result.reasons).toContain("test_evidence_missing");
@@ -71,7 +71,7 @@ describe("fail-closed engineering independent review gate", () => {
     const result = evaluateEngineeringIndependentReview([
       reviewA,
       { ...reviewB, testEvidence: [{ ...testEvidence[0], exitCode: 1 }] },
-    ], patchSha);
+    ], patchSha, testEvidence);
     expect(result.status).toBe("blocked");
     expect(result.reasons).toContain("test_evidence_missing_or_invalid");
   });
@@ -80,20 +80,20 @@ describe("fail-closed engineering independent review gate", () => {
     const result = evaluateEngineeringIndependentReview([
       { ...reviewA, findings: [{ severity: "critical", resolved: false, summary: "Unsafe path write" }] },
       { ...reviewB, unsupportedClaims: ["Tests were run but no test log exists"] },
-    ], patchSha);
+    ], patchSha, testEvidence);
     expect(result.status).toBe("blocked");
     expect(result.reasons).toContain("unresolved_major_or_critical_findings");
     expect(result.reasons).toContain("unsupported_claims_present");
   });
 
   it("requires reviewer approval and treats revise/block as non-approval", () => {
-    const revise = evaluateEngineeringIndependentReview([reviewA, { ...reviewB, verdict: "revise" }], patchSha);
+    const revise = evaluateEngineeringIndependentReview([reviewA, { ...reviewB, verdict: "revise" }], patchSha, testEvidence);
     expect(revise.status).toBe("revision_required");
-    const block = evaluateEngineeringIndependentReview([reviewA, { ...reviewB, verdict: "block" }], patchSha);
+    const block = evaluateEngineeringIndependentReview([reviewA, { ...reviewB, verdict: "block" }], patchSha, testEvidence);
     expect(block.status).toBe("blocked");
   });
 
   it("rejects an invalid expected patch digest", () => {
-    expect(evaluateEngineeringIndependentReview([reviewA, reviewB], "bad").status).toBe("blocked");
+    expect(evaluateEngineeringIndependentReview([reviewA, reviewB], "bad", testEvidence).status).toBe("blocked");
   });
 });
