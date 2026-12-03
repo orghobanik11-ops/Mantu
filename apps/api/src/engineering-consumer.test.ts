@@ -94,6 +94,39 @@ describe("lease-aware engineering queue consumer core", () => {
     expect(sql).toHaveBeenCalledTimes(5);
   });
 
+  it("exposes durable review persistence fenced by the claimed lease", async () => {
+    const sql = mockSql([
+      [{ ...task }],
+      [{ id: "review-row", recorded: true }],
+      [{ id: task.task_id }],
+    ]);
+    const message = mockMessage();
+    const review = {
+      reviewerId: "gemini:review-1",
+      provider: "gemini" as const,
+      modelId: "gemini-review",
+      requestId: "request-1",
+      verdict: "approve" as const,
+      acceptanceCriteriaCovered: true,
+      patchSha256: "a".repeat(64),
+      testEvidence: [{ runId: "ci-1", command: "npm test", exitCode: 0, evidenceSha256: "b".repeat(64) }],
+      findings: [],
+      unsupportedClaims: [],
+    };
+    const executor = vi.fn(async (_claimed: any, context: EngineeringExecutionContext) => {
+      await expect(context.persistReview("c".repeat(40), review))
+        .resolves.toEqual({ recorded: true, reviewId: "review-row" });
+      return { result: { summary: "review persisted" } };
+    });
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor))
+      .resolves.toEqual({ status: "completed" });
+    const query = (sql.mock.calls[1][0] as TemplateStringsArray).join(" ");
+    expect(query).toContain("engineering_reviews");
+    expect(query).toContain("engineering_provider_usage");
+    expect(query).toContain("lease_expires_at > now()");
+    expect(sql).toHaveBeenCalledTimes(3);
+  });
+
   it("uses lease-fenced retry transitions for executor failures", async () => {
     const sql = mockSql([
       [{ ...task }],
