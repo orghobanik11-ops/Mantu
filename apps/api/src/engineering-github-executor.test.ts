@@ -3,6 +3,7 @@ import {
   commitEngineeringPatchesToBranch,
   type EngineeringGitHubRepositoryAdapter,
 } from "./engineering-github-executor.js";
+import { computeEngineeringPatchSha256 } from "./engineering-review-gate.js";
 
 const HEAD = "1".repeat(40);
 const TREE = "2".repeat(40);
@@ -45,10 +46,42 @@ const validInput = {
   ],
 };
 
+const trustedTestEvidence = [{
+  runId: "ci-run-123",
+  command: "npm test --workspace @mantu/api",
+  exitCode: 0,
+  evidenceSha256: "b".repeat(64),
+}];
+
+async function withIndependentReviews(input: typeof validInput = validInput) {
+  const patchSha256 = await computeEngineeringPatchSha256(input.patches);
+  const review = {
+    reviewerId: "reviewer-gemini-1",
+    provider: "gemini",
+    modelId: "gemini-review",
+    verdict: "approve",
+    acceptanceCriteriaCovered: true,
+    patchSha256,
+    testEvidence: trustedTestEvidence,
+    findings: [],
+    unsupportedClaims: [],
+  };
+  return {
+    ...input,
+    reviews: [review, {
+      ...review,
+      reviewerId: "reviewer-openrouter-1",
+      provider: "openrouter",
+      modelId: "openrouter-review",
+    }],
+    trustedTestEvidence,
+  };
+}
+
 describe("engineering GitHub branch executor", () => {
   it("writes bounded patches as one commit on a dedicated engineering branch", async () => {
     const adapter = makeAdapter();
-    const result = await commitEngineeringPatchesToBranch(adapter, validInput);
+    const result = await commitEngineeringPatchesToBranch(adapter, await withIndependentReviews());
 
     expect(result).toEqual({
       branch: validInput.branch,
@@ -76,12 +109,12 @@ describe("engineering GitHub branch executor", () => {
 
   it("never writes to the default branch or a non-engineering branch", async () => {
     const adapter = makeAdapter();
-    await expect(commitEngineeringPatchesToBranch(adapter, {
+    await expect(commitEngineeringPatchesToBranch(adapter, await withIndependentReviews({
       ...validInput, branch: "main",
-    })).rejects.toThrow("engineering_repository_branch_not_allowed");
-    await expect(commitEngineeringPatchesToBranch(adapter, {
+    }))).rejects.toThrow("engineering_repository_branch_not_allowed");
+    await expect(commitEngineeringPatchesToBranch(adapter, await withIndependentReviews({
       ...validInput, branch: "architecture/two-brain-foundation",
-    })).rejects.toThrow("engineering_repository_branch_not_allowed");
+    }))).rejects.toThrow("engineering_repository_branch_not_allowed");
     expect(adapter.readBranchHead).not.toHaveBeenCalled();
   });
 
@@ -89,7 +122,7 @@ describe("engineering GitHub branch executor", () => {
     const adapter = makeAdapter({
       readBranchHead: vi.fn(async () => ({ commitSha: "9".repeat(40), treeSha: TREE })),
     });
-    await expect(commitEngineeringPatchesToBranch(adapter, validInput))
+    await expect(commitEngineeringPatchesToBranch(adapter, await withIndependentReviews()))
       .rejects.toThrow("engineering_repository_head_mismatch");
     expect(adapter.readRecursiveTree).not.toHaveBeenCalled();
     expect(adapter.createBlob).not.toHaveBeenCalled();
@@ -101,7 +134,7 @@ describe("engineering GitHub branch executor", () => {
         sha: TREE, truncated: true, entries: [],
       })),
     });
-    await expect(commitEngineeringPatchesToBranch(truncated, validInput))
+    await expect(commitEngineeringPatchesToBranch(truncated, await withIndependentReviews()))
       .rejects.toThrow("engineering_repository_tree_incomplete");
     expect(truncated.createBlob).not.toHaveBeenCalled();
 
@@ -110,7 +143,7 @@ describe("engineering GitHub branch executor", () => {
         sha: "8".repeat(40), truncated: false, entries: [],
       })),
     });
-    await expect(commitEngineeringPatchesToBranch(mismatched, validInput))
+    await expect(commitEngineeringPatchesToBranch(mismatched, await withIndependentReviews()))
       .rejects.toThrow("engineering_repository_tree_incomplete");
   });
 
