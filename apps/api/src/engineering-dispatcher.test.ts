@@ -6,7 +6,7 @@ describe("engineering outbox retry policy", () => {
     expect([1, 2, 3, 4].map(calculateEngineeringOutboxRetryDelay)).toEqual([15, 30, 60, 120]);
     expect(calculateEngineeringOutboxRetryDelay(1)).toBe(15);
     expect(calculateEngineeringOutboxRetryDelay(2)).toBe(30);
-    expect(calculateEngineeringOutboxRetryDelay(8)).toBe(1920 > 1800 ? 1800 : 1920);
+    expect(calculateEngineeringOutboxRetryDelay(8)).toBe(1800);
     expect(calculateEngineeringOutboxRetryDelay(100)).toBe(1800);
   });
   it("rejects invalid attempt counts", () => {
