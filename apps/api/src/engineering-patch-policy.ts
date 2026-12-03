@@ -121,7 +121,7 @@ export function validateEngineeringPatchTreeTargets(
     if (!entry || typeof entry.path !== "string" || typeof entry.mode !== "string"
       || typeof entry.type !== "string" || entry.path.length === 0
       || entry.path.startsWith("/") || entry.path.endsWith("/")
-      || entry.path.includes("\\\\") || entry.path.includes("\\0")
+      || entry.path.includes("\\") || entry.path.includes("\0")
       || entry.path.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
       throw new Error("engineering_patch_tree_snapshot_invalid");
     }
