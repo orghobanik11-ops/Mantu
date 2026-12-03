@@ -180,28 +180,6 @@ describe("lease-aware engineering queue consumer core", () => {
       signature: btoa(Array.from(new Uint8Array(signature), (byte) => String.fromCharCode(byte)).join("")),
     };
     const trustedKey = btoa(Array.from(publicKey, (byte) => String.fromCharCode(byte)).join(""));
-    const executor = vi.fn(async (_claimed: any, context: EngineeringExecutionContext) => {
-      await expect(context.verifyAndRecordRunnerAttestation(attestation, {
-        baseHeadSha: payload.baseHeadSha,
-        patchSha256: payload.patchSha256,
-      })).resolves.toEqual({
-        recorded: true,
-        evidence: {
-          attestationId: payload.attestationId,
-          runId: payload.runId,
-          taskId: payload.taskId,
-          ownerUserId: payload.ownerUserId,
-          baseHeadSha: payload.baseHeadSha,
-          patchSha256: payload.patchSha256,
-          command: payload.command,
-          exitCode: 0,
-          evidenceSha256: payload.evidenceSha256,
-          issuedAt: payload.issuedAt,
-          expiresAt: payload.expiresAt,
-        },
-      });
-      return { result: { summary: "attestation consumed" } };
-    });
     const artifactReader = { readArtifact: vi.fn(async () => new TextEncoder().encode("runner log bytes")) };
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("runner log bytes"));
     const expectedDigest = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");

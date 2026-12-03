@@ -4,6 +4,46 @@ import {
   verifyEngineeringRunnerArtifactBytes,
 } from "./engineering-runner-artifact.js";
 
+
+describe("runner artifact byte verification", () => {
+  const helloDigest = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+
+  it("recomputes SHA-256 for a Uint8Array", async () => {
+    const bytes = new TextEncoder().encode("hello");
+    await expect(verifyEngineeringRunnerArtifactBytes(bytes, helloDigest))
+      .resolves.toEqual({ sha256: helloDigest, sizeBytes: 5 });
+  });
+
+  it("hashes only the supplied view range, not its backing buffer", async () => {
+    const backing = new TextEncoder().encode("prefixhellosuffix");
+    await expect(verifyEngineeringRunnerArtifactBytes(backing.subarray(6, 11), helloDigest))
+      .resolves.toEqual({ sha256: helloDigest, sizeBytes: 5 });
+  });
+
+  it("accepts an ArrayBuffer and case-insensitive expected digest", async () => {
+    const bytes = new TextEncoder().encode("hello");
+    await expect(verifyEngineeringRunnerArtifactBytes(bytes.buffer, helloDigest.toUpperCase()))
+      .resolves.toEqual({ sha256: helloDigest, sizeBytes: 5 });
+  });
+
+  it("rejects altered bytes, empty content, oversized content, and malformed inputs", async () => {
+    await expect(verifyEngineeringRunnerArtifactBytes(new TextEncoder().encode("hell0"), helloDigest))
+      .rejects.toThrow("engineering_runner_artifact_digest_mismatch");
+    await expect(verifyEngineeringRunnerArtifactBytes(new Uint8Array(), helloDigest))
+      .rejects.toThrow("engineering_runner_artifact_size_invalid");
+    await expect(verifyEngineeringRunnerArtifactBytes(new Uint8Array(6), helloDigest, 5))
+      .rejects.toThrow("engineering_runner_artifact_size_invalid");
+    await expect(verifyEngineeringRunnerArtifactBytes(new Uint8Array(1), "not-a-digest"))
+      .rejects.toThrow("engineering_runner_artifact_digest_invalid");
+    await expect(verifyEngineeringRunnerArtifactBytes(
+      new Uint8Array(1), "a".repeat(64), MAX_ENGINEERING_RUNNER_ARTIFACT_BYTES + 1,
+    )).rejects.toThrow("engineering_runner_artifact_limit_invalid");
+    await expect(verifyEngineeringRunnerArtifactBytes(
+      {} as unknown as Uint8Array, "a".repeat(64),
+    )).rejects.toThrow("engineering_runner_artifact_bytes_invalid");
+  });
+});
+
 const digestOf = async (value: string) => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
