@@ -69,7 +69,7 @@ describe("lease-aware engineering queue consumer core", () => {
       [{ id: task.task_id }],
     ]);
     const message = mockMessage();
-    const executor = vi.fn(async (_claimed, context) => {
+    const executor = vi.fn(async (_claimed: import("./engineering-worker.js").ClaimedEngineeringTask, context: EngineeringExecutionContext) => {
       await expect(context.renewLease()).resolves.toBe(true);
       await expect(context.saveCheckpoint({ phase: "testing" })).resolves.toBe(true);
       return { result: { summary: "validated" }, commitSha: "a".repeat(40) };
