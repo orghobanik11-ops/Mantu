@@ -57,6 +57,7 @@ describe("task-scoped runner artifact retrieval", () => {
     attestationId: "33333333-3333-4333-8333-333333333333",
     ownerUserId: "44444444-4444-4444-8444-444444444444",
     leaseToken: "55555555-5555-4555-8555-555555555555",
+    expectedSha256: "a".repeat(64),
   };
 
   it("retrieves bytes by trusted task identity and verifies the signed digest", async () => {
