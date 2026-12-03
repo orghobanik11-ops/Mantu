@@ -1,0 +1,131 @@
+export type EngineeringReviewerProvider = "gemini" | "xai" | "openrouter";
+export type EngineeringReviewVerdict = "approve" | "revise" | "block";
+export type EngineeringFindingSeverity = "info" | "low" | "major" | "critical";
+
+export type EngineeringReviewEvidence = {
+  runId: string;
+  command: string;
+  exitCode: number;
+  evidenceSha256: string;
+};
+
+export type EngineeringReviewFinding = {
+  severity: EngineeringFindingSeverity;
+  resolved: boolean;
+  summary: string;
+};
+
+export type EngineeringIndependentReview = {
+  reviewerId: string;
+  provider: EngineeringReviewerProvider;
+  modelId: string;
+  verdict: EngineeringReviewVerdict;
+  acceptanceCriteriaCovered: boolean;
+  patchSha256: string;
+  testEvidence: readonly EngineeringReviewEvidence[];
+  findings: readonly EngineeringReviewFinding[];
+  unsupportedClaims: readonly string[];
+};
+
+export type EngineeringReviewDecision = {
+  status: "approved" | "revision_required" | "blocked";
+  reasons: string[];
+  reviewers: number;
+  evidenceCount: number;
+};
+
+const SHA256 = /^[a-f0-9]{64}$/i;
+const REVIEW_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Fail-closed independent review gate. Model verdicts are not trusted alone:
+ * approval requires two distinct providers, identical patch digests, complete
+ * acceptance coverage, successful hashed test evidence, and no unresolved
+ * major/critical findings or unsupported claims.
+ */
+export function evaluateEngineeringIndependentReview(
+  value: unknown,
+  expectedPatchSha256: string,
+): EngineeringReviewDecision {
+  const reasons: string[] = [];
+  if (!SHA256.test(expectedPatchSha256)) {
+    return { status: "blocked", reasons: ["expected_patch_digest_invalid"], reviewers: 0, evidenceCount: 0 };
+  }
+  if (!Array.isArray(value) || value.length !== 2) {
+    return { status: "blocked", reasons: ["exactly_two_independent_reviews_required"], reviewers: 0, evidenceCount: 0 };
+  }
+
+  const reviews: EngineeringIndependentReview[] = [];
+  for (const candidate of value) {
+    if (!isRecord(candidate)
+      || typeof candidate.reviewerId !== "string" || !REVIEW_ID.test(candidate.reviewerId)
+      || (candidate.provider !== "gemini" && candidate.provider !== "xai" && candidate.provider !== "openrouter")
+      || typeof candidate.modelId !== "string" || !candidate.modelId.trim() || candidate.modelId.length > 160
+      || (candidate.verdict !== "approve" && candidate.verdict !== "revise" && candidate.verdict !== "block")
+      || typeof candidate.acceptanceCriteriaCovered !== "boolean"
+      || typeof candidate.patchSha256 !== "string" || !SHA256.test(candidate.patchSha256)
+      || !Array.isArray(candidate.testEvidence) || !Array.isArray(candidate.findings)
+      || !Array.isArray(candidate.unsupportedClaims)) {
+      return { status: "blocked", reasons: ["review_record_invalid"], reviewers: reviews.length, evidenceCount: 0 };
+    }
+    if (!candidate.testEvidence.every((item) => isRecord(item)
+      && typeof item.runId === "string" && REVIEW_ID.test(item.runId)
+      && typeof item.command === "string" && item.command.trim().length > 0 && item.command.length <= 500
+      && item.exitCode === 0
+      && typeof item.evidenceSha256 === "string" && SHA256.test(item.evidenceSha256))) {
+      reasons.push("test_evidence_missing_or_invalid");
+    }
+    if (!candidate.findings.every((item) => isRecord(item)
+      && (item.severity === "info" || item.severity === "low" || item.severity === "major" || item.severity === "critical")
+      && typeof item.resolved === "boolean"
+      && typeof item.summary === "string" && item.summary.trim().length > 0 && item.summary.length <= 1000)) {
+      return { status: "blocked", reasons: ["review_findings_invalid"], reviewers: reviews.length, evidenceCount: 0 };
+    }
+    if (!candidate.unsupportedClaims.every((claim) => typeof claim === "string" && claim.trim().length > 0 && claim.length <= 500)) {
+      return { status: "blocked", reasons: ["unsupported_claim_record_invalid"], reviewers: reviews.length, evidenceCount: 0 };
+    }
+    reviews.push(candidate as unknown as EngineeringIndependentReview);
+  }
+
+  if (new Set(reviews.map((review) => review.reviewerId)).size !== 2
+    || new Set(reviews.map((review) => review.provider)).size !== 2) {
+    reasons.push("reviewers_not_independent");
+  }
+  if (reviews.some((review) => review.patchSha256.toLowerCase() !== expectedPatchSha256.toLowerCase())) {
+    reasons.push("review_patch_digest_mismatch");
+  }
+  if (reviews.some((review) => review.verdict === "block")) reasons.push("reviewer_blocked");
+  if (reviews.some((review) => review.verdict === "revise")) reasons.push("revision_requested");
+  if (reviews.some((review) => !review.acceptanceCriteriaCovered)) reasons.push("acceptance_criteria_not_covered");
+  if (reviews.some((review) => review.testEvidence.length === 0)) reasons.push("test_evidence_missing");
+  if (reviews.some((review) => review.unsupportedClaims.length > 0)) reasons.push("unsupported_claims_present");
+  if (reviews.some((review) => review.findings.some((finding) =>
+    (finding.severity === "major" || finding.severity === "critical") && !finding.resolved))) {
+    reasons.push("unresolved_major_or_critical_findings");
+  }
+
+  const evidenceCount = reviews.reduce((sum, review) => sum + review.testEvidence.length, 0);
+  const uniqueReasons = [...new Set(reasons)];
+  if (uniqueReasons.length > 0) {
+    const blocked = uniqueReasons.some((reason) => [
+      "reviewers_not_independent",
+      "review_patch_digest_mismatch",
+      "reviewer_blocked",
+      "unsupported_claims_present",
+      "unresolved_major_or_critical_findings",
+      "test_evidence_missing_or_invalid",
+      "test_evidence_missing",
+    ].includes(reason));
+    return {
+      status: blocked ? "blocked" : "revision_required",
+      reasons: uniqueReasons,
+      reviewers: reviews.length,
+      evidenceCount,
+    };
+  }
+  return { status: "approved", reasons: [], reviewers: 2, evidenceCount };
+}
