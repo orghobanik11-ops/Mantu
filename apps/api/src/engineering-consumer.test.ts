@@ -127,6 +127,27 @@ describe("lease-aware engineering queue consumer core", () => {
     expect(sql).toHaveBeenCalledTimes(3);
   });
 
+  it("loads only durable reviews for the exact base and patch under the active lease", async () => {
+    const rows = [
+      { reviewerId: "reviewer-a", provider: "gemini", modelId: "gemini-review", requestId: "req-a" },
+      { reviewerId: "reviewer-b", provider: "openrouter", modelId: "openrouter-review", requestId: "req-b" },
+    ];
+    const sql = mockSql([[{ ...task }], rows, [{ id: task.task_id }]]);
+    const message = mockMessage();
+    const executor = vi.fn(async (_claimed: any, context: EngineeringExecutionContext) => {
+      await expect(context.loadPersistedReviews("a".repeat(40), "b".repeat(64)))
+        .resolves.toEqual(rows);
+      return { result: { summary: "durable reviews loaded" } };
+    });
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor))
+      .resolves.toEqual({ status: "completed" });
+    const query = (sql.mock.calls[1][0] as TemplateStringsArray).join(" ");
+    expect(query).toContain("engineering_reviews");
+    expect(query).toContain("lease_expires_at > now()");
+    expect(query).toContain("base_head_sha");
+    expect(query).toContain("patch_sha256");
+  });
+
   it("exposes one-time runner attestation consumption through the active lease", async () => {
     const sql = mockSql([
       [{ ...task }],
