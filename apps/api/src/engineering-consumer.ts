@@ -54,7 +54,8 @@ export async function consumeEngineeringQueueMessage(
   executor: EngineeringTaskExecutor | undefined,
   leaseSeconds = 300,
 ): Promise<EngineeringConsumeResult> {
-  if (!executor || !workerId.trim() || workerId.length > 128\n    || !Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) {
+  if (!executor || !workerId.trim() || workerId.length > 128
+    || !Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) {
     message.retry({ delaySeconds: 60 });
     return { status: "deferred" };
   }
