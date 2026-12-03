@@ -73,14 +73,19 @@ export function evaluateEngineeringIndependentReview(
   const reviews: EngineeringIndependentReview[] = [];
   for (const candidate of value) {
     if (!isRecord(candidate)
+      || Object.keys(candidate).some((key) => ![
+        "reviewerId", "provider", "modelId", "verdict", "acceptanceCriteriaCovered",
+        "patchSha256", "testEvidence", "findings", "unsupportedClaims",
+      ].includes(key))
       || typeof candidate.reviewerId !== "string" || !REVIEW_ID.test(candidate.reviewerId)
       || (candidate.provider !== "gemini" && candidate.provider !== "xai" && candidate.provider !== "openrouter")
       || typeof candidate.modelId !== "string" || !candidate.modelId.trim() || candidate.modelId.length > 160
       || (candidate.verdict !== "approve" && candidate.verdict !== "revise" && candidate.verdict !== "block")
       || typeof candidate.acceptanceCriteriaCovered !== "boolean"
       || typeof candidate.patchSha256 !== "string" || !SHA256.test(candidate.patchSha256)
-      || !Array.isArray(candidate.testEvidence) || !Array.isArray(candidate.findings)
-      || !Array.isArray(candidate.unsupportedClaims)) {
+      || !Array.isArray(candidate.testEvidence) || candidate.testEvidence.length > 50
+      || !Array.isArray(candidate.findings) || candidate.findings.length > 50
+      || !Array.isArray(candidate.unsupportedClaims) || candidate.unsupportedClaims.length > 50) {
       return { status: "blocked", reasons: ["review_record_invalid"], reviewers: reviews.length, evidenceCount: 0 };
     }
     if (!candidate.testEvidence.every((item) => isRecord(item)
@@ -104,7 +109,8 @@ export function evaluateEngineeringIndependentReview(
   }
 
   if (new Set(reviews.map((review) => review.reviewerId)).size !== 2
-    || new Set(reviews.map((review) => review.provider)).size !== 2) {
+    || new Set(reviews.map((review) => review.provider)).size !== 2
+    || new Set(reviews.map((review) => review.modelId.trim().toLowerCase())).size !== 2) {
     reasons.push("reviewers_not_independent");
   }
   if (reviews.some((review) => review.patchSha256.toLowerCase() !== expectedPatchSha256.toLowerCase())) {
