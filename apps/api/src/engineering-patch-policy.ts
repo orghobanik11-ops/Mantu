@@ -118,11 +118,28 @@ export function validateEngineeringPatchTreeTargets(
 ): void {
   const entries = new Map<string, EngineeringRepositoryTreeEntry>();
   for (const entry of treeEntries) {
-    if (entries.has(entry.path)) throw new Error("engineering_patch_tree_snapshot_invalid");
+    if (!entry || typeof entry.path !== "string" || typeof entry.mode !== "string"
+      || typeof entry.type !== "string" || entry.path.length === 0
+      || entry.path.startsWith("/") || entry.path.endsWith("/")
+      || entry.path.includes("\\\\") || entry.path.includes("\\0")
+      || entry.path.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
+      throw new Error("engineering_patch_tree_snapshot_invalid");
+    }
+    const validModeType = (entry.mode === "040000" && entry.type === "tree")
+      || ((entry.mode === "100644" || entry.mode === "100755" || entry.mode === "120000")
+        && entry.type === "blob")
+      || (entry.mode === "160000" && entry.type === "commit");
+    if (!validModeType || entries.has(entry.path)) {
+      throw new Error("engineering_patch_tree_snapshot_invalid");
+    }
     entries.set(entry.path, entry);
   }
 
   for (const patch of patches) {
+    validatePath(patch.path);
+    if (patch.operation !== "add" && patch.operation !== "update" && patch.operation !== "delete") {
+      throw new Error("engineering_patch_operation_invalid");
+    }
     const segments = patch.path.split("/");
     for (let index = 1; index < segments.length; index += 1) {
       const ancestor = entries.get(segments.slice(0, index).join("/"));
