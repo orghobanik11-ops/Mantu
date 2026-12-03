@@ -54,6 +54,7 @@ export type EngineeringRunnerArtifactReadRequest = {
   attestationId: string;
   ownerUserId: string;
   leaseToken: string;
+  expectedSha256: string;
 };
 
 export type EngineeringRunnerArtifactReader = {
