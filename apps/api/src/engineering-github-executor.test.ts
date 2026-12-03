@@ -170,7 +170,23 @@ describe("engineering GitHub branch executor", () => {
   it("rejects an attestation replay or stale lease before any repository read", async () => {
     const adapter = makeAdapter();
     const reviewed = await withIndependentReviews();
-    reviewed.verifyAndRecordRunnerAttestation.mockResolvedValue({ recorded: false, evidence: null });
+    const payload = (reviewed.runnerAttestations[0] as { payload: EngineeringRunnerAttestationPayload }).payload;
+    reviewed.verifyAndRecordRunnerAttestation.mockResolvedValue({
+      recorded: false,
+      evidence: {
+        attestationId: payload.attestationId,
+        runId: payload.runId,
+        taskId: payload.taskId,
+        ownerUserId: payload.ownerUserId,
+        baseHeadSha: payload.baseHeadSha,
+        patchSha256: payload.patchSha256,
+        command: payload.command,
+        exitCode: 0,
+        evidenceSha256: payload.evidenceSha256,
+        issuedAt: payload.issuedAt,
+        expiresAt: payload.expiresAt,
+      },
+    });
     await expect(commitEngineeringPatchesToBranch(adapter, reviewed))
       .rejects.toThrow("engineering_runner_attestation_replay_or_lease_invalid");
     expect(adapter.readBranchHead).not.toHaveBeenCalled();
