@@ -1,4 +1,4 @@
-import { verifyEngineeringRunnerAttestation, type EngineeringRunnerAttestationExpectation, type VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
+import type { VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
 import {
   computeEngineeringPatchSha256,
   evaluateEngineeringIndependentReview,
@@ -59,9 +59,10 @@ export async function commitEngineeringPatchesToBranch(
     commitMessage: string;
     loadPersistedReviews(baseHeadSha: string, patchSha256: string): Promise<unknown>;
     runnerAttestations: readonly unknown[];
-    runnerExpectation: Pick<EngineeringRunnerAttestationExpectation, "runId" | "taskId" | "ownerUserId">;
-    trustedRunnerPublicKeyBase64: string;
-    recordRunnerAttestation(evidence: VerifiedEngineeringRunnerEvidence): Promise<{ recorded: boolean }>;
+    verifyAndRecordRunnerAttestation(
+      attestation: unknown,
+      expected: { baseHeadSha: string; patchSha256: string },
+    ): Promise<{ recorded: boolean; evidence: VerifiedEngineeringRunnerEvidence | null }>;
   },
 ): Promise<EngineeringGitHubCommitResult> {
   if (!input.branch || input.branch === input.defaultBranch
@@ -80,29 +81,29 @@ export async function commitEngineeringPatchesToBranch(
   const patchSha256 = await computeEngineeringPatchSha256(patches, input.expectedHeadSha);
   if (!Array.isArray(input.runnerAttestations) || input.runnerAttestations.length < 1
     || input.runnerAttestations.length > 20
-    || typeof input.trustedRunnerPublicKeyBase64 !== "string"
-    || typeof input.recordRunnerAttestation !== "function"
+    || typeof input.verifyAndRecordRunnerAttestation !== "function"
     || typeof input.loadPersistedReviews !== "function") {
     throw new Error("engineering_runner_attestation_required");
   }
-  const verifiedEvidence: VerifiedEngineeringRunnerEvidence[] = [];
+  const trustedTestEvidence: EngineeringReviewEvidence[] = [];
   const attestationIds = new Set<string>();
   for (const attestation of input.runnerAttestations) {
-    const verified = await verifyEngineeringRunnerAttestation(attestation, {
-      ...input.runnerExpectation,
+    const consumed = await input.verifyAndRecordRunnerAttestation(attestation, {
       baseHeadSha: input.expectedHeadSha,
       patchSha256,
-    }, input.trustedRunnerPublicKeyBase64);
+    });
+    if (!consumed.recorded || !consumed.evidence) {
+      throw new Error("engineering_runner_attestation_replay_or_lease_invalid");
+    }
+    const verified = consumed.evidence;
+    if (verified.baseHeadSha.toLowerCase() !== input.expectedHeadSha.toLowerCase()
+      || verified.patchSha256.toLowerCase() !== patchSha256.toLowerCase()) {
+      throw new Error("engineering_runner_attestation_context_mismatch");
+    }
     if (attestationIds.has(verified.attestationId)) {
       throw new Error("engineering_runner_attestation_duplicate");
     }
     attestationIds.add(verified.attestationId);
-    verifiedEvidence.push(verified);
-  }
-  const trustedTestEvidence: EngineeringReviewEvidence[] = [];
-  for (const verified of verifiedEvidence) {
-    const consumed = await input.recordRunnerAttestation(verified);
-    if (!consumed.recorded) throw new Error("engineering_runner_attestation_replay_or_lease_invalid");
     trustedTestEvidence.push({
       runId: verified.runId,
       command: verified.command,
