@@ -102,6 +102,8 @@ export default {
         database: env.DATABASE_URL ? "configured" : "not_configured",
         bindings: {
           task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
+          engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
+          engineering_dispatch: env.ENGINEERING_DISPATCH_ENABLED === "true" ? "enabled" : "disabled",
           provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
         },
         provider_key_counts: providerStatus(providerEnv(env)),
@@ -134,6 +136,8 @@ export default {
       const bindings = {
         task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
         learning_queue: env.LEARNING_QUEUE ? "configured" : "not_configured",
+        engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
+        engineering_dispatch: env.ENGINEERING_DISPATCH_ENABLED === "true" ? "enabled" : "disabled",
         learning_database: env.LEARNING_DATABASE_URL ? "configured" : "not_configured",
         learning_source_allowlist: env.LEARNING_SOURCE_HOSTS?.trim() ? "configured" : "not_configured",
         provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
