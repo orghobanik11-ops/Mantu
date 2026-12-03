@@ -75,7 +75,7 @@ export async function commitEngineeringPatchesToBranch(
   }
 
   const snapshot = await adapter.readRecursiveTree(head.treeSha);
-  if (snapshot.truncated || snapshot.sha !== head.treeSha) {
+  if (snapshot.truncated !== false || snapshot.sha !== head.treeSha || !Array.isArray(snapshot.entries)\n    || snapshot.entries.some((entry) => !entry || !SHA_PATTERN.test(entry.sha))) {
     throw new Error("engineering_repository_tree_incomplete");
   }
   validateEngineeringPatchTreeTargets(patches, snapshot.entries);
