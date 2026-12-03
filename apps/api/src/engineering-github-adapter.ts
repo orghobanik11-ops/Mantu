@@ -10,6 +10,34 @@ const MAX_SMALL_RESPONSE_BYTES = 128 * 1024;
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
+async function readBoundedBody(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new Error("engineering_github_response_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 type GitHubAdapterOptions = {
   owner: string;
   repository: string;
@@ -54,6 +82,8 @@ export function createEngineeringGitHubAdapter(
   ): Promise<T> {
     const response = await fetcher(`${base}${path}`, {
       method,
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
       headers: {
         Accept: "application/vnd.github+json",
         Authorization: `Bearer ${options.token}`,
@@ -66,10 +96,7 @@ export function createEngineeringGitHubAdapter(
     if (Number.isFinite(contentLength) && contentLength > maxBytes) {
       throw new Error("engineering_github_response_too_large");
     }
-    const raw = await response.text();
-    if (new TextEncoder().encode(raw).byteLength > maxBytes) {
-      throw new Error("engineering_github_response_too_large");
-    }
+    const raw = await readBoundedBody(response, maxBytes);
     if (!response.ok) {
       throw new Error(`engineering_github_api_http_${response.status}`);
     }
