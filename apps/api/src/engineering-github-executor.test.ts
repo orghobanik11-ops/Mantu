@@ -96,15 +96,16 @@ async function withIndependentReviews(input: typeof validInput = validInput) {
     findings: [],
     unsupportedClaims: [],
   };
+  const durableReviews = [review, {
+    ...review,
+    reviewerId: "reviewer-openrouter-1",
+    provider: "openrouter",
+    modelId: "openrouter-review",
+    requestId: "openrouter-request-456",
+  }];
   return {
     ...input,
-    reviews: [review, {
-      ...review,
-      reviewerId: "reviewer-openrouter-1",
-      provider: "openrouter",
-      modelId: "openrouter-review",
-      requestId: "openrouter-request-456",
-    }],
+    loadPersistedReviews: vi.fn(async () => durableReviews),
     runnerAttestations: [{ payload, signature: toBase64(new Uint8Array(signature)) }],
     runnerExpectation,
     trustedRunnerPublicKeyBase64: publicKey,
@@ -149,6 +150,16 @@ describe("engineering GitHub branch executor", () => {
       .rejects.toThrow("engineering_runner_attestation_duplicate");
     expect(reviewed.recordRunnerAttestation).not.toHaveBeenCalled();
     expect(adapter.readBranchHead).not.toHaveBeenCalled();
+  });
+
+  it("requires durable lease-bound review records before reading the repository", async () => {
+    const adapter = makeAdapter();
+    const reviewed = await withIndependentReviews();
+    reviewed.loadPersistedReviews.mockRejectedValue(new Error("engineering_durable_independent_reviews_missing"));
+    await expect(commitEngineeringPatchesToBranch(adapter, reviewed))
+      .rejects.toThrow("engineering_durable_independent_reviews_missing");
+    expect(adapter.readBranchHead).not.toHaveBeenCalled();
+    expect(adapter.createBlob).not.toHaveBeenCalled();
   });
 
   it("rejects an attestation replay or stale lease before any repository read", async () => {
