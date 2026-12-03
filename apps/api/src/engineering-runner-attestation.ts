@@ -40,11 +40,17 @@ export type EngineeringRunnerAttestationExpectation = {
 };
 
 export type VerifiedEngineeringRunnerEvidence = {
+  attestationId: string;
   runId: string;
+  taskId: string;
+  ownerUserId: string;
+  baseHeadSha: string;
+  patchSha256: string;
   command: string;
   exitCode: 0;
   evidenceSha256: string;
-  attestationId: string;
+  issuedAt: string;
+  expiresAt: string;
 };
 
 /**
@@ -148,10 +154,16 @@ export async function verifyEngineeringRunnerAttestation(
   const valid = await crypto.subtle.verify("Ed25519", publicKey, toArrayBuffer(signatureBytes), toArrayBuffer(signedBytes));
   if (!valid) throw new Error("engineering_runner_attestation_signature_invalid");
   return {
+    attestationId: canonicalPayload.attestationId,
     runId: canonicalPayload.runId,
+    taskId: canonicalPayload.taskId,
+    ownerUserId: canonicalPayload.ownerUserId,
+    baseHeadSha: canonicalPayload.baseHeadSha,
+    patchSha256: canonicalPayload.patchSha256,
     command: canonicalPayload.command,
     exitCode: 0,
     evidenceSha256: canonicalPayload.evidenceSha256,
-    attestationId: canonicalPayload.attestationId,
+    issuedAt: canonicalPayload.issuedAt,
+    expiresAt: canonicalPayload.expiresAt,
   };
 }
