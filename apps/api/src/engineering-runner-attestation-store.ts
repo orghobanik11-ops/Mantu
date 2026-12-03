@@ -14,6 +14,7 @@ export async function recordVerifiedEngineeringRunnerAttestation(
 ): Promise<RecordRunnerAttestationResult> {
   if (evidence.runId !== task.run_id || evidence.taskId !== task.task_id
     || evidence.ownerUserId !== task.owner_user_id || evidence.exitCode !== 0
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(evidence.attestationId)
     || !/^[a-f0-9]{40}$/i.test(evidence.baseHeadSha)
     || !/^[a-f0-9]{64}$/i.test(evidence.patchSha256)
     || !/^[a-f0-9]{64}$/i.test(evidence.evidenceSha256)
@@ -57,7 +58,7 @@ export async function recordVerifiedEngineeringRunnerAttestation(
         ${evidence.issuedAt}::timestamptz, ${evidence.expiresAt}::timestamptz
       from live_lease l
       where ${evidence.expiresAt}::timestamptz > now()
-      on conflict (attestation_id) do nothing
+      on conflict do nothing
       returning attestation_id
     )
     select attestation_id from inserted
