@@ -4,7 +4,7 @@ import {
   type EngineeringGitHubRepositoryAdapter,
 } from "./engineering-github-executor.js";
 import { computeEngineeringPatchSha256 } from "./engineering-review-gate.js";
-import type { EngineeringRunnerAttestationPayload } from "./engineering-runner-attestation.js";
+import { verifyEngineeringRunnerAttestation, type EngineeringRunnerAttestationPayload } from "./engineering-runner-attestation.js";
 
 const HEAD = "1".repeat(40);
 const TREE = "2".repeat(40);
@@ -107,9 +107,14 @@ async function withIndependentReviews(input: typeof validInput = validInput) {
     ...input,
     loadPersistedReviews: vi.fn(async () => durableReviews),
     runnerAttestations: [{ payload, signature: toBase64(new Uint8Array(signature)) }],
-    runnerExpectation,
-    trustedRunnerPublicKeyBase64: publicKey,
-    recordRunnerAttestation: vi.fn(async () => ({ recorded: true })),
+    verifyAndRecordRunnerAttestation: vi.fn(async (
+      attestation: unknown, expected: { baseHeadSha: string; patchSha256: string },
+    ) => {
+      const evidence = await verifyEngineeringRunnerAttestation(attestation, {
+        ...runnerExpectation, ...expected,
+      }, publicKey);
+      return { recorded: true, evidence };
+    }),
   };
 }
 
@@ -148,7 +153,7 @@ describe("engineering GitHub branch executor", () => {
     reviewed.runnerAttestations = [reviewed.runnerAttestations[0], reviewed.runnerAttestations[0]];
     await expect(commitEngineeringPatchesToBranch(adapter, reviewed))
       .rejects.toThrow("engineering_runner_attestation_duplicate");
-    expect(reviewed.recordRunnerAttestation).not.toHaveBeenCalled();
+    expect(reviewed.verifyAndRecordRunnerAttestation).toHaveBeenCalledTimes(2);
     expect(adapter.readBranchHead).not.toHaveBeenCalled();
   });
 
@@ -165,20 +170,21 @@ describe("engineering GitHub branch executor", () => {
   it("rejects an attestation replay or stale lease before any repository read", async () => {
     const adapter = makeAdapter();
     const reviewed = await withIndependentReviews();
-    reviewed.recordRunnerAttestation.mockResolvedValue({ recorded: false });
+    reviewed.verifyAndRecordRunnerAttestation.mockResolvedValue({ recorded: false, evidence: null });
     await expect(commitEngineeringPatchesToBranch(adapter, reviewed))
       .rejects.toThrow("engineering_runner_attestation_replay_or_lease_invalid");
     expect(adapter.readBranchHead).not.toHaveBeenCalled();
     expect(adapter.createBlob).not.toHaveBeenCalled();
   });
 
-  it("rejects signed evidence bound to a different task context", async () => {
+  it("rejects signed evidence when the worker verifier returns a context mismatch", async () => {
     const adapter = makeAdapter();
     const reviewed = await withIndependentReviews();
-    reviewed.runnerExpectation = { ...runnerExpectation, taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+    reviewed.verifyAndRecordRunnerAttestation.mockRejectedValue(
+      new Error("engineering_runner_attestation_context_mismatch"),
+    );
     await expect(commitEngineeringPatchesToBranch(adapter, reviewed))
       .rejects.toThrow("engineering_runner_attestation_context_mismatch");
-    expect(reviewed.recordRunnerAttestation).not.toHaveBeenCalled();
     expect(adapter.readBranchHead).not.toHaveBeenCalled();
   });
 
