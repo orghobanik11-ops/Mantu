@@ -36,7 +36,7 @@ describe("independent engineering provider reviews", () => {
     const callModel = vi.fn(async (_env: any, input: { provider?: "gemini" | "openrouter" }) =>
       modelResponse(input.provider!));
     const reviews = await requestEngineeringIndependentReviews(
-      {}, patches, "1".repeat(40), evidence, callModel as any,
+      {}, patches, "1".repeat(40), ["feature works", "tests pass"], evidence, callModel as any,
     );
     expect(callModel).toHaveBeenCalledTimes(2);
     expect(callModel.mock.calls.map((call) => call[1].provider)).toEqual(["gemini", "openrouter"]);
@@ -55,7 +55,7 @@ describe("independent engineering provider reviews", () => {
       return modelResponse("gemini");
     });
     await expect(requestEngineeringIndependentReviews(
-      {}, patches, "1".repeat(40), evidence, callModel as any,
+      {}, patches, "1".repeat(40), ["feature works", "tests pass"], evidence, callModel as any,
     )).rejects.toThrow("engineering_independent_reviewer_unavailable");
   });
 
@@ -63,7 +63,7 @@ describe("independent engineering provider reviews", () => {
     const malformed = vi.fn(async (_env: any, input: { provider?: "gemini" | "openrouter" }) =>
       modelResponse(input.provider!, JSON.stringify({ ...validOutput, reviewerId: "model-chosen-id" })));
     await expect(requestEngineeringIndependentReviews(
-      {}, patches, "1".repeat(40), evidence, malformed as any,
+      {}, patches, "1".repeat(40), ["feature works", "tests pass"], evidence, malformed as any,
     )).rejects.toThrow("engineering_reviewer_output_schema_invalid");
   });
 
@@ -71,12 +71,12 @@ describe("independent engineering provider reviews", () => {
     const nonJson = vi.fn(async (_env: any, input: { provider?: "gemini" | "openrouter" }) =>
       modelResponse(input.provider!, "I approve this patch."));
     await expect(requestEngineeringIndependentReviews(
-      {}, patches, "1".repeat(40), evidence, nonJson as any,
+      {}, patches, "1".repeat(40), ["feature works", "tests pass"], evidence, nonJson as any,
     )).rejects.toThrow("engineering_reviewer_output_not_json");
     const oversized = vi.fn(async (_env: any, input: { provider?: "gemini" | "openrouter" }) =>
       modelResponse(input.provider!, "x".repeat(24_001)));
     await expect(requestEngineeringIndependentReviews(
-      {}, patches, "1".repeat(40), evidence, oversized as any,
+      {}, patches, "1".repeat(40), ["feature works", "tests pass"], evidence, oversized as any,
     )).rejects.toThrow("engineering_reviewer_output_size_invalid");
   });
 
@@ -87,7 +87,7 @@ describe("independent engineering provider reviews", () => {
       "1".repeat(40), evidence, callModel as any,
     )).rejects.toThrow();
     await expect(requestEngineeringIndependentReviews(
-      {}, patches, "1".repeat(40), [], callModel as any,
+      {}, patches, "1".repeat(40), ["feature works"], [], callModel as any,
     )).rejects.toThrow("engineering_reviewer_trusted_evidence_invalid");
     expect(callModel).not.toHaveBeenCalled();
   });
