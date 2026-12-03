@@ -1,0 +1,99 @@
+export type EngineeringPatchOperation = "add" | "update" | "delete";
+
+export type EngineeringPatch = {
+  path: string;
+  operation: EngineeringPatchOperation;
+  content?: string;
+};
+
+export type ValidatedEngineeringPatch = {
+  path: string;
+  operation: EngineeringPatchOperation;
+  content?: string;
+};
+
+const MAX_PATCHES = 20;
+const MAX_FILE_BYTES = 128 * 1024;
+const MAX_TOTAL_BYTES = 512 * 1024;
+const ALLOWED_ROOTS = new Set(["apps", "packages", "docs"]);
+const ALLOWED_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".css", ".md"]);
+const DENIED_SEGMENTS = new Set([
+  ".git", ".github", "node_modules", "vendor", "dist", "build", "generated",
+  "migrations", "secrets", "credentials", "certificates",
+]);
+const DENIED_FILES = new Set([
+  "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb",
+  "wrangler.toml", "render.yaml", "dockerfile", "tsconfig.json",
+]);
+
+function utf8Bytes(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+function validatePath(path: unknown): asserts path is string {
+  if (typeof path !== "string" || path.length < 1 || path.length > 400) {
+    throw new Error("engineering_patch_path_invalid");
+  }
+  if (path.includes("\0") || path.includes("\\") || path.startsWith("/") || /^[a-z]:/i.test(path)) {
+    throw new Error("engineering_patch_path_invalid");
+  }
+  const segments = path.split("/");
+  if (segments.length < 2 || segments.some((segment) =>
+    !segment || segment === "." || segment === ".." || segment.startsWith(".")
+  )) {
+    throw new Error("engineering_patch_path_invalid");
+  }
+  if (!ALLOWED_ROOTS.has(segments[0])) throw new Error("engineering_patch_path_outside_workspace");
+  if (segments.some((segment) => DENIED_SEGMENTS.has(segment.toLowerCase()))) {
+    throw new Error("engineering_patch_path_protected");
+  }
+  const filename = segments.at(-1)!.toLowerCase();
+  if (DENIED_FILES.has(filename) || /(^|\.)env($|\.)/.test(filename)
+    || /\.(pem|key|p12|pfx|crt|cer|der)$/i.test(filename)
+    || filename.includes("secret") || filename.includes("credential")) {
+    throw new Error("engineering_patch_file_protected");
+  }
+  const extension = filename.slice(filename.lastIndexOf("."));
+  if (!ALLOWED_EXTENSIONS.has(extension)) throw new Error("engineering_patch_file_type_unsupported");
+}
+
+export function validateEngineeringPatchSet(value: unknown): ValidatedEngineeringPatch[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_PATCHES) {
+    throw new Error("engineering_patch_set_size_invalid");
+  }
+  const seen = new Set<string>();
+  let totalBytes = 0;
+  const validated: ValidatedEngineeringPatch[] = [];
+
+  for (const candidate of value) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+      throw new Error("engineering_patch_invalid");
+    }
+    const patch = candidate as Record<string, unknown>;
+    const keys = Object.keys(patch);
+    if (keys.some((key) => !["path", "operation", "content"].includes(key))) {
+      throw new Error("engineering_patch_fields_invalid");
+    }
+    validatePath(patch.path);
+    if (seen.has(patch.path)) throw new Error("engineering_patch_duplicate_path");
+    seen.add(patch.path);
+
+    if (patch.operation !== "add" && patch.operation !== "update" && patch.operation !== "delete") {
+      throw new Error("engineering_patch_operation_invalid");
+    }
+    if (patch.operation === "delete") {
+      if ("content" in patch) throw new Error("engineering_patch_delete_content_invalid");
+      validated.push({ path: patch.path, operation: "delete" });
+      continue;
+    }
+    if (typeof patch.content !== "string" || patch.content.includes("\0")) {
+      throw new Error("engineering_patch_content_invalid");
+    }
+    const bytes = utf8Bytes(patch.content);
+    if (bytes > MAX_FILE_BYTES) throw new Error("engineering_patch_file_too_large");
+    totalBytes += bytes;
+    if (totalBytes > MAX_TOTAL_BYTES) throw new Error("engineering_patch_set_too_large");
+    validated.push({ path: patch.path, operation: patch.operation, content: patch.content });
+  }
+  return validated;
+}
