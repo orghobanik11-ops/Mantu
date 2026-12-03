@@ -127,6 +127,41 @@ describe("lease-aware engineering queue consumer core", () => {
     expect(sql).toHaveBeenCalledTimes(3);
   });
 
+  it("exposes one-time runner attestation consumption through the active lease", async () => {
+    const sql = mockSql([
+      [{ ...task }],
+      [{ attestation_id: "55555555-5555-4555-8555-555555555555" }],
+      [{ id: task.task_id }],
+    ]);
+    const message = mockMessage();
+    const issuedAt = new Date(Date.now() - 60_000).toISOString();
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    const evidence = {
+      attestationId: "55555555-5555-4555-8555-555555555555",
+      runId: task.run_id,
+      taskId: task.task_id,
+      ownerUserId: task.owner_user_id,
+      baseHeadSha: "a".repeat(40),
+      patchSha256: "b".repeat(64),
+      command: "pnpm test",
+      exitCode: 0 as const,
+      evidenceSha256: "c".repeat(64),
+      issuedAt,
+      expiresAt,
+    };
+    const executor = vi.fn(async (_claimed: any, context: EngineeringExecutionContext) => {
+      await expect(context.recordRunnerAttestation(evidence)).resolves.toEqual({ recorded: true });
+      return { result: { summary: "attestation consumed" } };
+    });
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor))
+      .resolves.toEqual({ status: "completed" });
+    const query = (sql.mock.calls[1][0] as TemplateStringsArray).join(" ");
+    expect(query).toContain("engineering_runner_attestations");
+    expect(query).toContain("lease_expires_at > now()");
+    expect(query).toContain("on conflict (attestation_id) do nothing");
+    expect(sql).toHaveBeenCalledTimes(3);
+  });
+
   it("uses lease-fenced retry transitions for executor failures", async () => {
     const sql = mockSql([
       [{ ...task }],
