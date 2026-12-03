@@ -119,7 +119,7 @@ Implemented in the current feature branch:
 - Additive migration `002_autonomous_engineering.sql` for owner-scoped runs, dependency-aware tasks, and transactional outbox. Applied and catalog/privilege-verified on Neon branch `learning-master-dev` only.
 - Authenticated owner-scoped APIs to create/list/get runs and pause/resume/cancel them. Plan validation rejects unknown dependencies and cycles; run creation writes tasks and initial ready-task outbox records in one SQL statement.
 - Next.js Engineering Agent page for saving plans and managing run lifecycle.
-- Scheduled transactional-outbox dispatcher: claims up to 10 eligible ready-task events per five-minute tick using `FOR UPDATE SKIP LOCKED`, publishes idempotency metadata to the dedicated `mantu-engineering` queue, uses a 120-second dispatch lease, bounded exponential retry, and skips paused/cancelled/completed tasks. Queue delivery remains at-least-once.
+- Scheduled transactional-outbox dispatcher: claims up to 10 eligible ready-task events per five-minute tick using `FOR UPDATE SKIP LOCKED`, publishes idempotency metadata to the dedicated `mantu-engineering` queue, uses a 120-second dispatch lease, bounded exponential retry, and skips paused/cancelled/completed tasks. Dispatch is feature-flagged off by default until a dedicated consumer is deployed; queue delivery remains at-least-once.
 
 Not implemented yet:
 - Dedicated queue consumer and lease-aware engineering worker.
