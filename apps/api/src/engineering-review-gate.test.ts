@@ -35,6 +35,8 @@ describe("fail-closed engineering independent review gate", () => {
     const reordered = [...first].reverse();
     await expect(computeEngineeringPatchSha256(first)).resolves.toMatch(/^[a-f0-9]{64}$/);
     await expect(computeEngineeringPatchSha256(first)).resolves.toBe(await computeEngineeringPatchSha256(reordered));
+    await expect(computeEngineeringPatchSha256(first, "1".repeat(40)))
+      .resolves.not.toBe(await computeEngineeringPatchSha256(first, "2".repeat(40)));
     await expect(computeEngineeringPatchSha256([
       { ...first[0], content: "export const safe = false;" },
       first[1],
