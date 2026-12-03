@@ -59,6 +59,7 @@ async function withIndependentReviews(input: typeof validInput = validInput) {
     reviewerId: "reviewer-gemini-1",
     provider: "gemini",
     modelId: "gemini-review",
+    requestId: "gemini-request-123",
     verdict: "approve",
     acceptanceCriteriaCovered: true,
     patchSha256,
@@ -73,6 +74,7 @@ async function withIndependentReviews(input: typeof validInput = validInput) {
       reviewerId: "reviewer-openrouter-1",
       provider: "openrouter",
       modelId: "openrouter-review",
+      requestId: "openrouter-request-456",
     }],
     trustedTestEvidence,
   };
