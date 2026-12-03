@@ -164,8 +164,8 @@ export function createEngineeringGitHubAdapter(
       if (!SHA_PATTERN.test(baseTreeSha) || !Array.isArray(changes) || changes.length < 1 || changes.length > 20
         || changes.some((change) => {
           if (!change || typeof change.path !== "string" || change.path.length < 1 || change.path.length > 400
-            || change.path.startsWith("/") || change.path.endsWith("/") || change.path.includes("\\\\")
-            || change.path.includes("\\0") || !["apps", "packages", "docs"].includes(change.path.split("/")[0])
+            || change.path.startsWith("/") || change.path.endsWith("/") || change.path.includes("\\")
+            || change.path.includes("\0") || !["apps", "packages", "docs"].includes(change.path.split("/")[0])
             || change.path.split("/").some((part) => !part || part === "." || part === ".." || part.startsWith("."))
             || !["100644", "100755"].includes(change.mode) || change.type !== "blob") return true;
           return change.sha !== null && !SHA_PATTERN.test(change.sha);
