@@ -24,7 +24,7 @@ export async function reserveEngineeringRunnerArtifact(
   sizeBytes: number,
 ): Promise<EngineeringRunnerArtifactReservation> {
   if (!UUID.test(attestationId) || !/^runner-evidence\/[A-Za-z0-9/._-]{16,480}$/.test(objectKey)
-    || objectKey.includes("..") || objectKey.split("/").some((segment) => segment === ".") || !SHA256.test(sha256)
+    || objectKey.includes("..") || objectKey.split("/").some((segment) => segment === "." || segment === "") || !SHA256.test(sha256)
     || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_BYTES) {
     throw new Error("engineering_runner_artifact_manifest_input_invalid");
   }
