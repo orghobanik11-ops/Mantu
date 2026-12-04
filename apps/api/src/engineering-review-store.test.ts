@@ -29,8 +29,9 @@ describe("durable engineering reviewer persistence", () => {
       .resolves.toEqual({ recorded: true, reviewId: "review-id" });
     const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
     expect(query).toContain("engineering_provider_usage");
-    expect(query).toContain("lease_expires_at > now()");
+    expect(query).toContain("lease_expires_at > clock_timestamp()");
     expect(query).toContain("r.status = 'running'");
+    expect(query).toContain("for update of t, r");
     expect(query).toContain("on conflict do nothing");
     expect(query).toContain("response_sha256");
   });
