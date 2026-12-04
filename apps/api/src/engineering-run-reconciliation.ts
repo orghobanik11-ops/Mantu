@@ -19,7 +19,7 @@ export async function reconcileEngineeringRunBudgets(
   }
 
   const rows = await sql`
-    with eligible_runs as (
+    with candidate_runs as (
       select r.id, r.owner_user_id,
         case
           when r.started_at is not null
@@ -37,8 +37,29 @@ export async function reconcileEngineeringRunBudgets(
           or r.tasks_completed + r.tasks_failed >= r.max_tasks
         )
       order by r.updated_at, r.id
-      for update of r skip locked
       limit ${batchSize}
+    ),
+    locked_tasks as materialized (
+      select t.id, t.run_id, t.owner_user_id
+      from learning.engineering_tasks t
+      inner join candidate_runs c on c.id = t.run_id and c.owner_user_id = t.owner_user_id
+      order by t.run_id, t.id
+      for update of t
+    ),
+    eligible_runs as materialized (
+      select r.id, r.owner_user_id, c.block_reason
+      from candidate_runs c
+      inner join learning.engineering_runs r on r.id = c.id and r.owner_user_id = c.owner_user_id
+      where r.status in ('queued','running')
+        and (
+          (r.started_at is not null
+            and r.started_at <= now() - (r.max_runtime_seconds * interval '1 second'))
+          or r.budget_used >= r.max_provider_cost
+          or r.tasks_completed + r.tasks_failed >= r.max_tasks
+        )
+        and (select count(*) from locked_tasks) >= 0
+      order by r.updated_at, r.id
+      for update of r
     ),
     blocked_tasks as (
       update learning.engineering_tasks t
@@ -49,7 +70,8 @@ export async function reconcileEngineeringRunBudgets(
           worker_id = null,
           updated_at = now()
       from eligible_runs e
-      where t.run_id = e.id and t.owner_user_id = e.owner_user_id
+      inner join locked_tasks l on l.run_id = e.id and l.owner_user_id = e.owner_user_id
+      where t.id = l.id and t.run_id = e.id and t.owner_user_id = e.owner_user_id
         and t.status not in ('completed','failed','cancelled','blocked')
       returning t.run_id, t.owner_user_id
     ),
