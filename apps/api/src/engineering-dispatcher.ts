@@ -127,7 +127,7 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
       )
       update learning.engineering_task_outbox outbox
       set status = 'dispatching', attempts = attempts + 1,
-          lease_expires_at = now() + (${LEASE_SECONDS}::text || ' seconds')::interval, last_error = null
+          lease_expires_at = clock_timestamp() + (${LEASE_SECONDS}::text || ' seconds')::interval, last_error = null
       from candidate where outbox.id = candidate.id
       returning outbox.id, outbox.owner_user_id, outbox.run_id, outbox.task_id,
         outbox.idempotency_key, outbox.payload, outbox.attempts, outbox.lease_expires_at
