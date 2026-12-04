@@ -6,7 +6,7 @@ vi.mock("@mantu/db", () => ({ createDatabase: vi.fn() }));
 
 const eligibleRow = {
   id: 7, owner_user_id: "owner-1", run_id: "run-1", task_id: "task-1",
-  idempotency_key: "engineering:run-1:task-1:attempt:1",
+  idempotency_key: "engineering:run-1:task-1:attempt:1", lease_expires_at: "2026-12-04T18:45:00.000Z",
   payload: { owner_user_id: "owner-1", run_id: "run-1", task_id: "task-1" }, attempts: 1,
 };
 
@@ -53,6 +53,9 @@ describe("engineering outbox dispatcher", () => {
       idempotency_key: eligibleRow.idempotency_key,
     }), { contentType: "json" });
     expect(sql).toHaveBeenCalledTimes(4);
+    const sentUpdate = (sql.mock.calls[2]?.[0] as TemplateStringsArray | undefined)?.join(" ") ?? "";
+    expect(sentUpdate).toContain("lease_expires_at =");
+    expect(sentUpdate).toContain("clock_timestamp()");
   });
 
   it("records a bounded retry when queue publication fails", async () => {
