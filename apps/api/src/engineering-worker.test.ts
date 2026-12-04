@@ -25,7 +25,9 @@ describe("engineering task lease fencing", () => {
     const sql = mockSql([[{ ...lease, run_id: envelope.run_id, attempts: 1, lease_expires_at: "2026-12-03T00:05:00Z" }]]);
     const claimed = await claimEngineeringTask(sql, envelope, "worker-a");
     expect(claimed).toEqual({ ...lease, run_id: envelope.run_id, attempts: 1, lease_expires_at: "2026-12-03T00:05:00Z" });
-    expect(sql.mock.calls[0][0].join(" ")).toContain("for update of t skip locked");
+    const query = sql.mock.calls[0][0].join(" ");
+     expect(query).toContain("for update of t skip locked");
+     expect(query).toContain("lease_expires_at = clock_timestamp()");
   });
   it("returns null for duplicate, paused, expired, or otherwise ineligible deliveries", async () => {
     const sql = mockSql([[]]);
@@ -38,7 +40,9 @@ describe("engineering task lease fencing", () => {
     expect(sql).not.toHaveBeenCalled();
   });
   it("renews only when the database confirms the lease is still owned", async () => {
-    await expect(renewEngineeringTaskLease(mockSql([[{ id: lease.task_id }]]), lease)).resolves.toBe(true);
+    const renewSql = mockSql([[{ id: lease.task_id }]]);
+     await expect(renewEngineeringTaskLease(renewSql, lease)).resolves.toBe(true);
+     expect(renewSql.mock.calls[0][0].join(" ")).toContain("lease_expires_at = clock_timestamp()");
     await expect(renewEngineeringTaskLease(mockSql([[]]), lease)).resolves.toBe(false);
   });
   it("completes only under the current lease and rejects unsafe commit metadata", async () => {
