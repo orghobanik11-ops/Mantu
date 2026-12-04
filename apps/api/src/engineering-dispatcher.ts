@@ -51,7 +51,7 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
               select 1 from learning.engineering_tasks task
               where task.run_id = run.id and task.owner_user_id = run.owner_user_id
                 and task.status in ('claimed','implementing','testing','reviewing')
-                and task.lease_expires_at > now()
+                and task.lease_expires_at > clock_timestamp()
             ) then 'running'
             when exists (
               select 1 from learning.engineering_tasks task
