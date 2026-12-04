@@ -1,5 +1,9 @@
 -- Task-scoped manifest for signed runner evidence objects.
--- Depends on migrations 002 (engineering runs/tasks) and 006 (attestation contract).
+-- Depends on migration 002 (engineering runs/tasks).
+-- attestation_id intentionally has no FK to migration 006: the isolated runner
+-- must reserve/upload evidence before the consumer can verify the signed
+-- attestation and durably consume its ID. The consumer binds the exact signed
+-- ID to this task-scoped manifest, verifies the bytes, then persists it.
 -- Apply only to the isolated development branch after review; never auto-apply.
 
 create table if not exists learning.engineering_runner_artifacts (
@@ -12,7 +16,7 @@ create table if not exists learning.engineering_runner_artifacts (
     length(object_key) between 32 and 512
     and object_key like 'runner-evidence/%'
     and object_key !~ '[[:cntrl:]]'
-    and object_key !~ '(^|/)\.\.(/|$)'
+    and object_key !~ '(^|/)\\.\\.(/|$)'
   ),
   sha256 text not null check (sha256 ~ '^[a-fA-F0-9]{64}$'),
   size_bytes bigint not null check (size_bytes between 1 and 10485760),
@@ -24,10 +28,7 @@ create table if not exists learning.engineering_runner_artifacts (
   foreign key (run_id, owner_user_id)
     references learning.engineering_runs(id, owner_user_id) on delete cascade,
   foreign key (task_id, run_id, owner_user_id)
-    references learning.engineering_tasks(id, run_id, owner_user_id) on delete cascade,
-  foreign key (attestation_id, run_id, task_id, owner_user_id)
-    references learning.engineering_runner_attestations(attestation_id, run_id, task_id, owner_user_id)
-    on delete cascade
+    references learning.engineering_tasks(id, run_id, owner_user_id) on delete cascade
 );
 
 create index if not exists learning_engineering_runner_artifacts_task_idx
