@@ -9,7 +9,7 @@ const task = {
   task_id: "33333333-3333-4333-8333-333333333333",
   run_id: "22222222-2222-4222-8222-222222222222",
   owner_user_id: "11111111-1111-4111-8111-111111111111",
-  lease_token: "44444444-4444-4444-8444-444444444444",
+  lease_token: "44444444-4444-8444-8444-444444444444",
 };
 const attestationId = "55555555-5555-4555-8555-555555555555";
 const digest = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
@@ -57,7 +57,7 @@ describe("runner artifact manifest", () => {
     const sql = mockSql([[{ finalized: true }]]);
     await expect(finalizeEngineeringRunnerArtifact(sql, task, attestationId)).resolves.toBe(true);
     expect(sql.mock.calls[0][0].join(" ")).toContain("finalize_engineering_runner_artifact");
-    expect(sql.mock.calls[0][0].join(" ")).toContain("lease_token");
+    expect(sql.mock.calls[0]).toContain(task.lease_token);
   });
 
   it("reads only a ready manifest object and verifies its signed digest", async () => {
