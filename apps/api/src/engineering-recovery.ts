@@ -28,7 +28,7 @@ export async function recoverExpiredEngineeringLeases(
       inner join learning.engineering_runs r
         on r.id = t.run_id and r.owner_user_id = t.owner_user_id
       where t.status in ('claimed','implementing','testing','reviewing')
-        and t.lease_expires_at is not null and t.lease_expires_at <= now()
+        and t.lease_expires_at is not null and t.lease_expires_at <= clock_timestamp()
         and r.status = 'running'
       order by t.lease_expires_at, t.id
       for update of t skip locked
@@ -73,7 +73,7 @@ export async function recoverExpiredEngineeringLeases(
               select 1 from learning.engineering_tasks t
               where t.run_id = r.id and t.owner_user_id = r.owner_user_id
                 and t.status in ('claimed','implementing','testing','reviewing')
-                and t.lease_expires_at > now()
+                and t.lease_expires_at > clock_timestamp()
             ) then 'running'
             when c.retry_count > 0 then 'queued'
             when c.failed_count > 0 and not exists (
