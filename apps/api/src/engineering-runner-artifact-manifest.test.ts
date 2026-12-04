@@ -33,7 +33,7 @@ describe("runner artifact manifest", () => {
     await expect(reserveEngineeringRunnerArtifact(sql, task, attestationId, objectKey, digest, 5))
       .resolves.toEqual({ reserved: true, objectKey, status: "pending" });
     expect(sql).toHaveBeenCalledOnce();
-    expect(sql.mock.calls[0][0].join(" ")).toContain("lease_expires_at > now()");
+    expect(sql.mock.calls[0][0].join(" ")).toContain("lease_expires_at > clock_timestamp()");
     expect(sql.mock.calls[0][0].join(" ")).toContain("on conflict do nothing");
   });
 
@@ -77,7 +77,7 @@ describe("runner artifact manifest", () => {
     expect(bytes).toEqual(new TextEncoder().encode("hello"));
     expect(objectStore.readObject).toHaveBeenCalledWith(objectKey, 10 * 1024 * 1024);
     expect(sql.mock.calls[0][0].join(" ")).toContain("a.status = 'ready'");
-    expect(sql.mock.calls[0][0].join(" ")).toContain("lease_expires_at > now()");
+    expect(sql.mock.calls[0][0].join(" ")).toContain("lease_expires_at > clock_timestamp()");
   });
 
   it("fails closed when the manifest digest differs from the signed digest", async () => {
