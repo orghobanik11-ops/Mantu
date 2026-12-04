@@ -17,6 +17,7 @@ create table if not exists learning.engineering_runner_artifacts (
     and object_key like 'runner-evidence/%'
     and object_key !~ '[[:cntrl:]]'
     and object_key !~ '(^|/)\.\.(/|$)'
+    and object_key !~ '(^|/)\.(/|$)'
   ),
   sha256 text not null check (sha256 ~ '^[a-fA-F0-9]{64}$'),
   size_bytes bigint not null check (size_bytes between 1 and 10485760),
