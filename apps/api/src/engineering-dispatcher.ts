@@ -23,12 +23,14 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
     with candidate_tasks as materialized (
       select task.id, task.owner_user_id, task.run_id
       from learning.engineering_tasks task
-      inner join learning.engineering_task_outbox outbox
-        on outbox.task_id = task.id and outbox.run_id = task.run_id
+      where exists (
+        select 1 from learning.engineering_task_outbox outbox
+        where outbox.task_id = task.id and outbox.run_id = task.run_id
           and outbox.owner_user_id = task.owner_user_id
-      where outbox.attempts >= ${MAX_DISPATCH_ATTEMPTS}
-        and (outbox.status in ('pending','failed')
-          or (outbox.status = 'dispatching' and outbox.lease_expires_at < clock_timestamp()))
+          and outbox.attempts >= ${MAX_DISPATCH_ATTEMPTS}
+          and (outbox.status in ('pending','failed')
+            or (outbox.status = 'dispatching' and outbox.lease_expires_at < clock_timestamp()))
+      )
       order by task.id
       for update of task
     ),
