@@ -40,12 +40,13 @@ export async function recordVerifiedEngineeringRunnerAttestation(
       where t.id = ${task.task_id}::uuid and t.run_id = ${task.run_id}::uuid
         and t.owner_user_id = ${task.owner_user_id}::uuid
         and t.lease_token = ${task.lease_token}::uuid
-        and t.lease_expires_at > now()
+        and t.lease_expires_at > clock_timestamp()
         and t.status in ('claimed','implementing','testing','reviewing')
         and r.status = 'running'
         and t.id = ${evidence.taskId}::uuid
         and t.run_id = ${evidence.runId}::uuid
         and t.owner_user_id = ${evidence.ownerUserId}::uuid
+      for update of t, r
     ),
     inserted as (
       insert into learning.engineering_runner_attestations (
@@ -57,7 +58,7 @@ export async function recordVerifiedEngineeringRunnerAttestation(
         ${evidence.command}, ${evidence.exitCode}, ${evidence.evidenceSha256.toLowerCase()},
         ${evidence.issuedAt}::timestamptz, ${evidence.expiresAt}::timestamptz
       from live_lease l
-      where ${evidence.expiresAt}::timestamptz > now()
+      where ${evidence.expiresAt}::timestamptz > clock_timestamp()
       on conflict do nothing
       returning attestation_id
     )
