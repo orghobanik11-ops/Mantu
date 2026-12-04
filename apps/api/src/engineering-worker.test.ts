@@ -77,7 +77,7 @@ describe("engineering provider usage metering", () => {
     expect(query).toContain("engineering_provider_usage");
     expect(query).toContain("on conflict (run_id, request_id) do nothing");
     expect(query).toContain("budget_used = r.budget_used + u.cost_usd");
-    expect(query).toContain("t.lease_expires_at > now()");
+    expect(query).toContain("t.lease_expires_at > clock_timestamp()");
   });
 
   it("preserves sub-cent provider costs to eight decimal places", async () => {
