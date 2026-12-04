@@ -128,7 +128,7 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
     claimed as (
       update learning.engineering_tasks t
       set status = 'claimed', attempts = t.attempts + 1, worker_id = ${workerId}, lease_token = gen_random_uuid(),
-          lease_expires_at = now() + (${leaseSeconds}::text || ' seconds')::interval, updated_at = now(), last_error = null
+          lease_expires_at = clock_timestamp() + (${leaseSeconds}::text || ' seconds')::interval, updated_at = now(), last_error = null
       from candidate c where t.id = c.id and t.run_id = c.run_id and t.owner_user_id = c.owner_user_id
       returning t.id, t.run_id, t.owner_user_id, t.lease_token, t.attempts, t.lease_expires_at
     ),
