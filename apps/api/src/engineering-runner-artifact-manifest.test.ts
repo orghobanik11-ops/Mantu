@@ -25,6 +25,10 @@ describe("runner artifact manifest", () => {
     const sql = mockSql([]);
     await expect(reserveEngineeringRunnerArtifact(sql, task, attestationId, "../escape", digest, 5))
       .rejects.toThrow("engineering_runner_artifact_manifest_input_invalid");
+    await expect(reserveEngineeringRunnerArtifact(sql, task, attestationId, "runner-evidence/attestation-555555555555/./log.txt", digest, 5))
+      .rejects.toThrow("engineering_runner_artifact_manifest_input_invalid");
+    await expect(reserveEngineeringRunnerArtifact(sql, task, attestationId, "runner-evidence/attestation-555555555555//log.txt", digest, 5))
+      .rejects.toThrow("engineering_runner_artifact_manifest_input_invalid");
     expect(sql).not.toHaveBeenCalled();
   });
 
