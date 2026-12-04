@@ -128,7 +128,7 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
           lease_expires_at = now() + (${LEASE_SECONDS}::text || ' seconds')::interval, last_error = null
       from candidate where outbox.id = candidate.id
       returning outbox.id, outbox.owner_user_id, outbox.run_id, outbox.task_id,
-        outbox.idempotency_key, outbox.payload, outbox.attempts
+        outbox.idempotency_key, outbox.payload, outbox.attempts, outbox.lease_expires_at
     `;
     if (!claimed.length) break;
     const row = claimed[0];
@@ -139,7 +139,9 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
       const updated = await sql`
         update learning.engineering_task_outbox
         set status = 'sent', sent_at = now(), lease_expires_at = null, last_error = null
-        where id = ${row.id} and status = 'dispatching' and lease_expires_at > now()
+        where id = ${row.id} and status = 'dispatching'
+          and lease_expires_at = ${row.lease_expires_at}::timestamptz
+          and lease_expires_at > clock_timestamp()
         returning id
       `;
       if (updated.length) sent += 1; else deferred += 1;
@@ -152,6 +154,8 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
           next_attempt_at = now() + (${delaySeconds}::text || ' seconds')::interval,
           lease_expires_at = null, last_error = ${reason}
         where id = ${row.id} and status = 'dispatching'
+          and lease_expires_at = ${row.lease_expires_at}::timestamptz
+          and lease_expires_at > clock_timestamp()
       `;
       deferred += 1;
     }
