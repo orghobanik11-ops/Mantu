@@ -16,6 +16,8 @@ describe("engineering expired lease recovery", () => {
     await expect(recoverExpiredEngineeringLeases(sql)).resolves.toEqual({ retried: 2, failed: 1 });
     const statement = sql.mock.calls[0][0].join(" ");
     expect(statement).toContain("for update of t skip locked");
+    expect(statement).toContain("lease_expires_at <= clock_timestamp()");
+    expect(statement).toContain("lease_expires_at > clock_timestamp()");
     expect(statement).toContain("lease_token = null");
     expect(statement).toContain("on conflict (idempotency_key) do nothing");
     expect(statement).toContain("engineering_task.lease_recovered");
