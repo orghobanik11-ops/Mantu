@@ -38,7 +38,7 @@ export async function reserveEngineeringRunnerArtifact(
       where t.id = ${task.task_id}::uuid and t.run_id = ${task.run_id}::uuid
         and t.owner_user_id = ${task.owner_user_id}::uuid
         and t.lease_token = ${task.lease_token}::uuid
-        and t.lease_expires_at > now()
+        and t.lease_expires_at > clock_timestamp()
         and t.status in ('claimed','implementing','testing','reviewing')
         and r.status = 'running'
       for update of t, r
@@ -68,7 +68,7 @@ export async function reserveEngineeringRunnerArtifact(
       and a.owner_user_id = ${task.owner_user_id}::uuid
       and a.attestation_id = ${attestationId}::uuid
       and t.lease_token = ${task.lease_token}::uuid
-      and t.lease_expires_at > now()
+      and t.lease_expires_at > clock_timestamp()
       and t.status in ('claimed','implementing','testing','reviewing')
       and r.status = 'running'
     limit 1
@@ -135,7 +135,7 @@ export function createManifestBackedEngineeringRunnerArtifactReader(
           and a.status = 'ready'
           and a.size_bytes between 1 and ${MAX_BYTES}
           and t.lease_token = ${request.leaseToken}::uuid
-          and t.lease_expires_at > now()
+          and t.lease_expires_at > clock_timestamp()
           and t.status in ('claimed','implementing','testing','reviewing')
           and r.status = 'running'
         limit 1
