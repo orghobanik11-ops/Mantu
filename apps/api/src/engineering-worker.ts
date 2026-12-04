@@ -47,7 +47,7 @@ export async function recordEngineeringProviderUsage(
       inner join learning.engineering_runs r on r.id = t.run_id and r.owner_user_id = t.owner_user_id
       where t.id = ${task.task_id}::uuid and t.run_id = ${task.run_id}::uuid
         and t.owner_user_id = ${task.owner_user_id}::uuid
-        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > now()
+        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
         and t.status in ('claimed','implementing','testing','reviewing')
         and r.status = 'running'
       for update of t, r
@@ -152,7 +152,7 @@ export async function renewEngineeringTaskLease(sql: LearningSql, task: Pick<Cla
     from learning.engineering_runs r
     where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
       and t.run_id = r.id and r.owner_user_id = t.owner_user_id and r.status = 'running'
-      and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > now()
+      and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
       and t.status in ('claimed','implementing','testing','reviewing')
     returning t.id
   `;
@@ -169,7 +169,7 @@ export async function saveEngineeringCheckpoint(sql: LearningSql, task: Pick<Cla
     from learning.engineering_runs r
     where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
       and t.run_id = r.id and r.owner_user_id = t.owner_user_id and r.status = 'running'
-      and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > now()
+      and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
       and t.status in ('claimed','implementing','testing','reviewing')
     returning t.id
   `;
@@ -191,7 +191,7 @@ export async function completeEngineeringTask(
           lease_token = null, lease_expires_at = null, worker_id = null,
           completed_at = now(), updated_at = now(), last_error = null
       where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
-        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > now()
+        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
         and t.status in ('claimed','implementing','testing','reviewing')
         and exists (select 1 from learning.engineering_runs r where r.id = t.run_id and r.owner_user_id = t.owner_user_id and r.status = 'running')
       returning t.id, t.run_id, t.owner_user_id
@@ -253,7 +253,7 @@ export async function retryEngineeringTask(
           last_error = ${reason}, lease_token = null, lease_expires_at = null, worker_id = null,
           completed_at = case when t.attempts >= t.max_attempts then now() else null end, updated_at = now()
       where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
-        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > now()
+        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
         and t.status in ('claimed','implementing','testing','reviewing')
         and exists (select 1 from learning.engineering_runs r where r.id = t.run_id and r.owner_user_id = t.owner_user_id and r.status = 'running')
       returning t.id, t.run_id, t.owner_user_id, t.attempts, t.status
