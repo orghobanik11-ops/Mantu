@@ -13,7 +13,10 @@ describe("engineering run budget reconciliation", () => {
     expect(query).toContain("runtime_budget_exhausted");
     expect(query).toContain("provider_budget_exhausted");
     expect(query).toContain("task_budget_exhausted");
-    expect(query).toContain("for update of r skip locked");
+    expect(query).toContain("locked_tasks as materialized");
+    expect(query).toContain("for update of t");
+    expect(query).toContain("for update of r");
+    expect(query.indexOf("for update of t")).toBeLessThan(query.indexOf("for update of r"));
     expect(query).toContain("set status = 'blocked'");
     expect(query).toContain("lease_token = null");
     expect(query).toContain("engineering_run.budget_blocked");
