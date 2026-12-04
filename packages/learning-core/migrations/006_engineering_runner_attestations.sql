@@ -24,6 +24,7 @@ create table if not exists learning.engineering_runner_attestations (
   consumed_at timestamptz not null default now(),
   check (expires_at > issued_at),
   check (expires_at <= issued_at + interval '15 minutes'),
+  unique (attestation_id, run_id, task_id, owner_user_id),
   foreign key (run_id, owner_user_id)
     references learning.engineering_runs(id, owner_user_id) on delete cascade,
   foreign key (task_id, run_id, owner_user_id)
