@@ -25,7 +25,7 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
       set status = 'failed', lease_expires_at = null,
           last_error = coalesce(last_error, 'engineering_dispatch_attempts_exhausted')
       where attempts >= ${MAX_DISPATCH_ATTEMPTS}
-        and (status in ('pending','failed') or (status = 'dispatching' and lease_expires_at < now()))
+        and (status in ('pending','failed') or (status = 'dispatching' and lease_expires_at < clock_timestamp()))
       returning id, owner_user_id, run_id, task_id
     ),
     failed_tasks as (
@@ -103,7 +103,7 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
         where outbox.attempts < ${MAX_DISPATCH_ATTEMPTS}
           and task.status in ('queued','retry_wait') and task.next_run_at <= now() and eng_run.status in ('queued','running')
           and ((outbox.status in ('pending','failed') and outbox.next_attempt_at <= now())
-            or (outbox.status = 'dispatching' and outbox.lease_expires_at < now()))
+            or (outbox.status = 'dispatching' and outbox.lease_expires_at < clock_timestamp()))
         order by outbox.id for update of outbox skip locked limit 1
       )
       update learning.engineering_task_outbox outbox
