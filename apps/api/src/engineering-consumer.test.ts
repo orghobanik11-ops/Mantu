@@ -203,6 +203,52 @@ describe("lease-aware engineering queue consumer core", () => {
     expect(sql).toHaveBeenCalledTimes(3);
   });
 
+  it("does not persist an attestation when trusted artifact storage is unavailable", async () => {
+    const sql = mockSql([
+      [{ ...task }],
+      [{ status: "retry_wait" }],
+    ]);
+    const message = mockMessage();
+    const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+    const payload: EngineeringRunnerAttestationPayload = {
+      version: 1,
+      attestationId: "66666666-6666-4666-8666-666666666666",
+      runId: task.run_id,
+      taskId: task.task_id,
+      ownerUserId: task.owner_user_id,
+      baseHeadSha: "a".repeat(40),
+      patchSha256: "b".repeat(64),
+      command: "npm test",
+      exitCode: 0,
+      evidenceSha256: "c".repeat(64),
+      issuedAt: new Date(Date.now() - 30_000).toISOString(),
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    };
+    const signature = await crypto.subtle.sign(
+      "Ed25519", pair.privateKey, new TextEncoder().encode(JSON.stringify(payload)),
+    );
+    const attestation = {
+      payload,
+      signature: btoa(Array.from(new Uint8Array(signature), (byte) => String.fromCharCode(byte)).join("")),
+    };
+    const trustedKey = btoa(Array.from(publicKey, (byte) => String.fromCharCode(byte)).join(""));
+    const executor = async (_claimed: any, context: EngineeringExecutionContext) => {
+      await context.verifyAndRecordRunnerAttestation(attestation, {
+        baseHeadSha: payload.baseHeadSha,
+        patchSha256: payload.patchSha256,
+      });
+      return { result: { summary: "must not reach completion" } };
+    };
+
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor, 300, trustedKey))
+      .resolves.toEqual({ status: "retry_scheduled" });
+    expect(sql).toHaveBeenCalledTimes(2);
+    expect((sql.mock.calls[1][0] as TemplateStringsArray).join(" "))
+      .not.toContain("engineering_runner_attestations");
+    expect(message.ack).toHaveBeenCalledOnce();
+  });
+
   it("uses lease-fenced retry transitions for executor failures", async () => {
     const sql = mockSql([
       [{ ...task }],
