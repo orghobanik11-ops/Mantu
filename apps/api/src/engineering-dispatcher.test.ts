@@ -64,6 +64,9 @@ describe("engineering outbox dispatcher", () => {
     await expect(processEngineeringOutbox(env)).resolves.toEqual({ sent: 0, deferred: 1 });
     expect(sql).toHaveBeenCalledTimes(4);
     expect(JSON.stringify(sql.mock.calls[2])).not.toContain("queue unavailable");
+    const failedUpdate = (sql.mock.calls[2]?.[0] as TemplateStringsArray | undefined)?.join(" ") ?? "";
+    expect(failedUpdate).toContain("lease_expires_at =");
+    expect(failedUpdate).toContain("clock_timestamp()");
   });
 
   it("counts a sent message as deferred if its dispatch lease is no longer current", async () => {
