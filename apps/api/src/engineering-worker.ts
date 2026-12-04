@@ -148,7 +148,7 @@ export async function renewEngineeringTaskLease(sql: LearningSql, task: Pick<Cla
   if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) throw new Error("engineering_lease_duration_invalid");
   const rows = await sql`
     update learning.engineering_tasks t
-    set lease_expires_at = now() + (${leaseSeconds}::text || ' seconds')::interval, updated_at = now()
+    set lease_expires_at = clock_timestamp() + (${leaseSeconds}::text || ' seconds')::interval, updated_at = now()
     from learning.engineering_runs r
     where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
       and t.run_id = r.id and r.owner_user_id = t.owner_user_id and r.status = 'running'
