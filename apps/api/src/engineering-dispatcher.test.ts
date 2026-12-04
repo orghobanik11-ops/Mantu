@@ -54,6 +54,8 @@ describe("engineering outbox dispatcher", () => {
       idempotency_key: eligibleRow.idempotency_key,
     }), { contentType: "json" });
     expect(sql).toHaveBeenCalledTimes(4);
+    const claimQuery = (sql.mock.calls[1]?.[0] as TemplateStringsArray | undefined)?.join(" ") ?? "";
+    expect(claimQuery).toContain("lease_expires_at = clock_timestamp()");
     const sentUpdate = (sql.mock.calls[2]?.[0] as TemplateStringsArray | undefined)?.join(" ") ?? "";
     expect(sentUpdate).toContain("lease_expires_at =");
     expect(sentUpdate).toContain("clock_timestamp()");
