@@ -67,7 +67,7 @@ export async function persistEngineeringReview(
       where t.id = ${task.task_id}::uuid and t.run_id = ${task.run_id}::uuid
         and t.owner_user_id = ${task.owner_user_id}::uuid
         and t.lease_token = ${task.lease_token}::uuid
-        and t.lease_expires_at > now()
+        and t.lease_expires_at > clock_timestamp()
         and t.status in ('claimed','implementing','testing','reviewing')
         and r.status = 'running'
       for update of t, r
@@ -139,7 +139,7 @@ export async function loadEngineeringReviewsForCommit(
       where t.id = ${task.task_id}::uuid and t.run_id = ${task.run_id}::uuid
         and t.owner_user_id = ${task.owner_user_id}::uuid
         and t.lease_token = ${task.lease_token}::uuid
-        and t.lease_expires_at > now()
+        and t.lease_expires_at > clock_timestamp()
         and t.status in ('claimed','implementing','testing','reviewing')
         and r.status = 'running'
       for update of t, r
