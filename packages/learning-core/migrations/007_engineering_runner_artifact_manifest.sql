@@ -24,7 +24,10 @@ create table if not exists learning.engineering_runner_artifacts (
   foreign key (run_id, owner_user_id)
     references learning.engineering_runs(id, owner_user_id) on delete cascade,
   foreign key (task_id, run_id, owner_user_id)
-    references learning.engineering_tasks(id, run_id, owner_user_id) on delete cascade
+    references learning.engineering_tasks(id, run_id, owner_user_id) on delete cascade,
+  foreign key (attestation_id, run_id, task_id, owner_user_id)
+    references learning.engineering_runner_attestations(attestation_id, run_id, task_id, owner_user_id)
+    on delete cascade
 );
 
 create index if not exists learning_engineering_runner_artifacts_task_idx
