@@ -20,13 +20,30 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
   let sent = 0;
   let deferred = 0;
   await sql`
-    with exhausted_outbox as (
-      update learning.engineering_task_outbox
+    with candidate_tasks as materialized (
+      select task.id, task.owner_user_id, task.run_id
+      from learning.engineering_tasks task
+      inner join learning.engineering_task_outbox outbox
+        on outbox.task_id = task.id and outbox.run_id = task.run_id
+          and outbox.owner_user_id = task.owner_user_id
+      where outbox.attempts >= ${MAX_DISPATCH_ATTEMPTS}
+        and (outbox.status in ('pending','failed')
+          or (outbox.status = 'dispatching' and outbox.lease_expires_at < clock_timestamp()))
+      order by task.id
+      for update of task
+    ),
+    exhausted_outbox as (
+      update learning.engineering_task_outbox outbox
       set status = 'failed', lease_expires_at = null,
           last_error = coalesce(last_error, 'engineering_dispatch_attempts_exhausted')
-      where attempts >= ${MAX_DISPATCH_ATTEMPTS}
-        and (status in ('pending','failed') or (status = 'dispatching' and lease_expires_at < clock_timestamp()))
-      returning id, owner_user_id, run_id, task_id
+      from candidate_tasks candidate
+      where outbox.task_id = candidate.id
+        and outbox.run_id = candidate.run_id
+        and outbox.owner_user_id = candidate.owner_user_id
+        and outbox.attempts >= ${MAX_DISPATCH_ATTEMPTS}
+        and (outbox.status in ('pending','failed')
+          or (outbox.status = 'dispatching' and outbox.lease_expires_at < clock_timestamp()))
+      returning outbox.id, outbox.owner_user_id, outbox.run_id, outbox.task_id
     ),
     failed_tasks as (
       update learning.engineering_tasks task
