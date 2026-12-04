@@ -58,26 +58,47 @@ as $$
 declare
   changed integer;
 begin
+  -- Lock the task and run before checking the lease. Without this lock, a
+  -- concurrent lease recovery could replace the token after the EXISTS check
+  -- but before the manifest transition commits.
+  perform 1
+    from learning.engineering_tasks t
+    join learning.engineering_runs r
+      on r.id = t.run_id and r.owner_user_id = t.owner_user_id
+   where t.id = p_task_id
+     and t.run_id = p_run_id
+     and t.owner_user_id = p_owner_user_id
+   for update of t, r;
+
+  if not found then
+    return false;
+  end if;
+
+  -- Check the lease after acquiring the row locks, using wall-clock time
+  -- rather than the transaction-start timestamp.
+  if not exists (
+    select 1
+      from learning.engineering_tasks t
+      join learning.engineering_runs r
+        on r.id = t.run_id and r.owner_user_id = t.owner_user_id
+     where t.id = p_task_id
+       and t.run_id = p_run_id
+       and t.owner_user_id = p_owner_user_id
+       and t.lease_token = p_lease_token
+       and t.lease_expires_at > clock_timestamp()
+       and t.status in ('claimed','implementing','testing','reviewing')
+       and r.status = 'running'
+  ) then
+    return false;
+  end if;
+
   update learning.engineering_runner_artifacts a
-     set status = 'ready', ready_at = now()
+     set status = 'ready', ready_at = clock_timestamp()
    where a.run_id = p_run_id
      and a.task_id = p_task_id
      and a.owner_user_id = p_owner_user_id
      and a.attestation_id = p_attestation_id
-     and a.status = 'pending'
-     and exists (
-       select 1
-         from learning.engineering_tasks t
-         join learning.engineering_runs r
-           on r.id = t.run_id and r.owner_user_id = t.owner_user_id
-        where t.id = p_task_id
-          and t.run_id = p_run_id
-          and t.owner_user_id = p_owner_user_id
-          and t.lease_token = p_lease_token
-          and t.lease_expires_at > now()
-          and t.status in ('claimed','implementing','testing','reviewing')
-          and r.status = 'running'
-     );
+     and a.status = 'pending';
 
   get diagnostics changed = row_count;
   if changed = 1 then
@@ -85,23 +106,15 @@ begin
   end if;
 
   -- Exact idempotent retry: an already-ready row remains ready, but only while
-  -- the caller still owns the live lease for this exact task.
+  -- the caller still owns the same live lease under the held row locks.
   return exists (
     select 1
       from learning.engineering_runner_artifacts a
-      join learning.engineering_tasks t
-        on t.id = a.task_id and t.run_id = a.run_id and t.owner_user_id = a.owner_user_id
-      join learning.engineering_runs r
-        on r.id = t.run_id and r.owner_user_id = t.owner_user_id
      where a.run_id = p_run_id
        and a.task_id = p_task_id
        and a.owner_user_id = p_owner_user_id
        and a.attestation_id = p_attestation_id
        and a.status = 'ready'
-       and t.lease_token = p_lease_token
-       and t.lease_expires_at > now()
-       and t.status in ('claimed','implementing','testing','reviewing')
-       and r.status = 'running'
   );
 end;
 $$;
