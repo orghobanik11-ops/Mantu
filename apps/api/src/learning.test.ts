@@ -454,6 +454,12 @@ describe("Learning Master practical assessment API", () => {
     const body = await response!.json() as any;
     expect(body).toMatchObject({ reviewCount: 2, independentProviderCount: 2, eligibleForHumanApproval: false, practical_status: "review_needs_revision" });
     expect(vi.mocked(chat)).toHaveBeenCalledTimes(2);
+    const claim = calls.find(call => call.query.includes("review_claim_token"));
+    const save = calls.find(call => call.query.includes("with saved as"));
+    const token = claim?.values.find(value => typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value));
+    expect(token).toBeDefined();
+    expect(save?.query).toContain("evaluation->>'review_claim_token'");
+    expect(save?.values).toContain(token);
   });
 
   it("prevents concurrent duplicate review requests from calling teachers twice", async () => {
@@ -565,6 +571,12 @@ describe("Learning Master practical assessment API", () => {
     expect(calls.some(call => call.query.includes("practical_assessment.executed"))).toBe(true);
     expect(calls.some(call => call.query.includes("practical_assessment.execution_started"))).toBe(true);
     const claim = calls.find(call => call.query.includes("returning id, questions, answers, evaluation"));
+    const save = calls.find(call => call.query.includes("with updated as"));
+    const token = claim?.values.find(value => typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value));
+    expect(token).toBeDefined();
+    expect(claim?.query).toContain("'claim_token'");
+    expect(save?.query).toContain("evaluation->'runtime_execution'->>'claim_token'");
+    expect(save?.values).toContain(token);
     expect(claim?.query).toContain("previous_practical_status");
     expect(claim?.query).toContain("'practical_status', 'executing'");
     expect(calls.some(call => call.query.includes("set status = 'tested'"))).toBe(false);
