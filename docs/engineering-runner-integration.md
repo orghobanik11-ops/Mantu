@@ -8,10 +8,11 @@ The consumer core, Ed25519 attestation verifier, lease-fenced artifact manifest,
 
 ## Task-count budget invariant
 
-The `max_tasks` run field and the worker's terminal counters are not, by themselves, a database-level cap on the number of task rows or on concurrent task creation. Before any task-planning or run-enqueue endpoint is enabled, the planner must enforce `count(engineering_tasks for run) <= engineering_runs.max_tasks` atomically for each run. The check and inserts must be serialized against the run row (or enforced by an equivalent database trigger/constraint) so two planners cannot both pass a stale count and exceed the limit. Do not rely on the worker's `tasks_completed + tasks_failed` check to enforce plan size: it tracks terminal task outcomes, not the number of task rows accepted into a run.
+Migration `008_engineering_task_plan_invariants.sql` adds a database trigger that serializes task inserts by updating the parent run row, checks the current task-row count against `max_tasks`, and rejects inserts beyond the run budget. The parent-row version change is intentional: it prevents a stale `REPEATABLE READ` planner from relying on an old count snapshot; such a transaction must retry after a serialization failure.
 
-Before enabling task planning, add database-backed tests for: exactly-at-limit plans, over-limit plans, two concurrent planners racing for the final available slot, and retrying the same idempotent plan. Keep the Engineering dispatch gate closed until this invariant is implemented and verified.
+The trigger also requires stable task IDs and identical task content for an idempotent `(run_id, sequence)` retry, validates that dependencies already exist in the same run, rejects duplicate/self dependencies, and detects dependency cycles on edge updates. Plans must therefore insert tasks in topological order. A second trigger prevents reducing `max_tasks` below the number of already planned task rows.
 
+Migration 008 is source-only and has **not** been applied to any database. Before enabling task planning, apply it only to an isolated development branch and add database-backed tests for: exactly-at-limit plans; over-limit plans; two concurrent planners racing for the final slot under the supported transaction isolation levels; identical idempotent retry with stable IDs; conflicting retry content; cross-run/missing/self/duplicate dependencies; multi-node cycle rejection; and attempts to lower `max_tasks` below the existing task count. Keep the Engineering dispatch gate closed until these tests pass.
 
 ## Dependency-failure propagation invariant
 
