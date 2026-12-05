@@ -29,7 +29,7 @@ export async function recoverExpiredEngineeringLeases(
         on r.id = t.run_id and r.owner_user_id = t.owner_user_id
       where t.status in ('claimed','implementing','testing','reviewing')
         and t.lease_expires_at is not null and t.lease_expires_at <= clock_timestamp()
-        and r.status = 'running'
+        and r.status in ('running','queued')
       order by t.lease_expires_at, t.id
       for update of t skip locked
       limit ${batchSize}
