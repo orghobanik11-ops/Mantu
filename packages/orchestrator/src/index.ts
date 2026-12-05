@@ -10,6 +10,34 @@ export type TaskNode = {
 };
 export type WorkflowPlan = { title: string; complexity: "low" | "medium" | "high"; tasks: TaskNode[] };
 
+/**
+ * Returns a deterministic topological ordering while preserving input order
+ * among tasks that are ready at the same step.
+ */
+export function topologicallyOrderPlan(plan: WorkflowPlan): TaskNode[] {
+  validatePlan(plan);
+  const remaining = [...plan.tasks];
+  const emitted = new Set<string>();
+  const ordered: TaskNode[] = [];
+
+  while (remaining.length > 0) {
+    const readyIndexes = remaining
+      .map((task, index) => ({ task, index }))
+      .filter(({ task }) => task.dependsOn.every(id => emitted.has(id)));
+    if (readyIndexes.length === 0) throw new Error("Workflow plan contains a dependency cycle");
+
+    for (const { task } of readyIndexes) {
+      ordered.push(task);
+      emitted.add(task.id);
+    }
+    for (let i = readyIndexes.length - 1; i >= 0; i--) {
+      remaining.splice(readyIndexes[i].index, 1);
+    }
+  }
+
+  return ordered;
+}
+
 export function validatePlan(plan: WorkflowPlan): void {
   const ids = new Set(plan.tasks.map(task => task.id));
   if (ids.size !== plan.tasks.length) throw new Error("Plan contains duplicate task IDs");
