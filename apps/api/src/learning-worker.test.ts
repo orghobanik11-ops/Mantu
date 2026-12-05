@@ -1,0 +1,96 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createDatabase } from "@mantu/db";
+import { processLearningQueue } from "./learning-worker.js";
+
+vi.mock("@mantu/db", () => ({ createDatabase: vi.fn() }));
+
+const jobId = "00000000-0000-4000-8000-000000000001";
+const ownerId = "00000000-0000-4000-8000-000000000002";
+const workerId = "00000000-0000-4000-8000-000000000003";
+
+describe("Learning Master worker lease fencing", () => {
+  let sql: ReturnType<typeof vi.fn>;
+  let ack: ReturnType<typeof vi.fn>;
+  let retry: ReturnType<typeof vi.fn>;
+  let calls: Array<{ query: string; values: unknown[] }>;
+
+  beforeEach(() => {
+    calls = [];
+    ack = vi.fn();
+    retry = vi.fn();
+    vi.stubGlobal("crypto", { randomUUID: () => workerId });
+    sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) {
+        return [{ id: jobId, topic_id: jobId, job_type: "discover", attempts: 1, max_attempts: 5, input: {} }];
+      }
+      if (query.includes("from learning.curriculum_topics")) return [];
+      if (query.includes("select attempts, max_attempts")) {
+        return [{ attempts: 1, max_attempts: 5 }];
+      }
+      if (query.includes("set status = 'queued', last_error")) return [{ id: jobId }];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+  });
+
+  async function run() {
+    await processLearningQueue({
+      queue: "mantu-learning",
+      messages: [{ body: { job_id: jobId, owner_user_id: ownerId }, ack, retry }],
+    }, { LEARNING_DATABASE_URL: "postgres://learning" });
+  }
+
+  it("does not retry or mutate a job after its lease was reclaimed", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) {
+        return [{ id: jobId, topic_id: jobId, job_type: "discover", attempts: 1, max_attempts: 5, input: {} }];
+      }
+      if (query.includes("from learning.curriculum_topics")) return [];
+      if (query.includes("select attempts, max_attempts")) return [];
+      return [];
+    });
+
+    await run();
+
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    expect(calls.some(call => call.query.includes("set status = 'queued', last_error"))).toBe(false);
+  });
+
+  it("fences the retry update against worker changes and lease expiry", async () => {
+    await run();
+
+    const retryUpdate = calls.find(call => call.query.includes("set status = 'queued', last_error"));
+    expect(retryUpdate).toBeDefined();
+    expect(retryUpdate!.query).toContain("worker_id = ?");
+    expect(retryUpdate!.query).toContain("lease_expires_at > now()");
+    expect(retryUpdate!.query).toContain("returning id");
+    expect(retryUpdate!.values).toContain("learning_job_execution_failed");
+    expect(retryUpdate!.values).not.toContain("learning_topic_not_found");
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 30 });
+    expect(ack).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges instead of retrying if the lease expires before the fenced update", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) {
+        return [{ id: jobId, topic_id: jobId, job_type: "discover", attempts: 1, max_attempts: 5, input: {} }];
+      }
+      if (query.includes("from learning.curriculum_topics")) return [];
+      if (query.includes("select attempts, max_attempts")) return [{ attempts: 1, max_attempts: 5 }];
+      if (query.includes("set status = 'queued', last_error")) return [];
+      return [];
+    });
+
+    await run();
+
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+  });
+});
