@@ -3,7 +3,6 @@ import { createEngineeringRunnerR2UploadStore } from "./engineering-runner-r2-up
 
 const key = "runner-evidence/attestation-555555555555/evidence.json";
 const bytes = new TextEncoder().encode("immutable runner evidence");
-const digest = "6e5e3d6e4e8a5f9b6d5c3a1e8d7f0a6c4b2e1d9f8a7c6b5d4e3f2a1b0c9d8e7f";
 
 describe("Engineering runner R2 immutable upload adapter", () => {
   it("uses conditional create and verifies bytes before upload", async () => {
