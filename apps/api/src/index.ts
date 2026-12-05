@@ -384,8 +384,8 @@ export default {
               await env.TASK_QUEUE.send(message, { contentType: "json" });
             }
           } catch {
-            // Keep tasks/workflow non-terminal. A later queue delivery can still
-            // claim them; never mark a possibly delivered task failed here.
+            // Keep tasks/workflow non-terminal: an accepted message must remain
+            // claimable. If both sends fail before acceptance, dispatch recovery is needed.
             throw queueError;
           }
         }
