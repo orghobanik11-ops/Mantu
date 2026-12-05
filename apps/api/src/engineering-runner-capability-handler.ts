@@ -33,21 +33,30 @@ async function readBoundedJson(request: Request, expectedBytes: number): Promise
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let cancelled = false;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (!(value instanceof Uint8Array)) {
-        await reader.cancel("capability_request_chunk_invalid");
-        return null;
-      }
+      if (!(value instanceof Uint8Array)) return null;
       total += value.byteLength;
       if (total > MAX_BODY_BYTES || total > expectedBytes) {
+        cancelled = true;
         await reader.cancel("capability_request_too_large");
         return null;
       }
       if (value.byteLength) chunks.push(value);
     }
+  } catch (error) {
+    if (!cancelled) {
+      try {
+        cancelled = true;
+        await reader.cancel("capability_request_body_read_failed");
+      } catch {
+        // Preserve the original stream failure.
+      }
+    }
+    throw error;
   } finally {
     reader.releaseLock();
   }
