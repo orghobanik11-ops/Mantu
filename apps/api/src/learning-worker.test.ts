@@ -79,7 +79,7 @@ describe("Learning Master worker lease fencing", () => {
     expect(exhausted!.query).toContain("attempts >= max_attempts");
     expect(exhausted!.query).toContain("lease_expires_at is null or lease_expires_at <= now()");
     expect(exhausted!.query).toContain("from failed_job");
-    expect(exhausted!.values).toContain("learning_job_attempts_exhausted");
+    expect(exhausted!.query).toContain("learning_job_attempts_exhausted");
   });
 
   it("fences the retry update against worker changes and lease expiry", async () => {
