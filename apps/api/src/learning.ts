@@ -1353,14 +1353,16 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       ]);
       if (!locked.length) {
         const exists = await sql`
-          select verification_status from learning.knowledge_items
+          select id from learning.knowledge_items
           where id = ${body.knowledge_id}::uuid and owner_user_id = ${ownerId}::uuid limit 1
         `;
         return exists.length
           ? json({ error: "knowledge_item_not_pending_review" }, 409)
           : json({ error: "knowledge_item_not_found" }, 404);
       }
-      // The second transaction result is the inserted evidence row.
+      if (locked[0].verification_status !== "unverified" || !created.length) {
+        return json({ error: "knowledge_item_not_pending_review" }, 409);
+      }
       return json({ evidence_id: String(created[0].id), content_hash: contentHash, verification_status: "unverified" }, 201);
     }
 
