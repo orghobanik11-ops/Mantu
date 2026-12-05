@@ -1371,22 +1371,17 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       catch { return json({ error: "invalid_json" }, 400); }
       if (body.action !== "corroborate" && body.action !== "reject") return json({ error: "action_must_be_corroborate_or_reject" }, 400);
       const knowledgeId = reviewMatch[1];
-      // Lock the parent row before reading evidence or changing verification state.
-      // Evidence insertion takes the same lock, so no evidence can arrive after review.
-      const [owned] = await sql.transaction([
+      const status = body.action === "corroborate" ? "corroborated" : "rejected";
+      // Keep the row lock, evidence snapshot, state transition and audit in one transaction.
+      // Evidence admission takes the same parent-row lock.
+      const [owned, evidence, reviewed] = await sql.transaction([
         sql`
           select id from learning.knowledge_items
           where id = ${knowledgeId}::uuid and owner_user_id = ${ownerId}::uuid
             and verification_status = 'unverified'
           for update
         `,
-        sql`select 1`,
-      ]);
-      if (!owned.length) return json({ error: "pending_knowledge_item_not_found" }, 404);
-      let publisherCount = 0;
-      let evidenceCount = 0;
-      if (body.action === "corroborate") {
-        const evidence = await sql`
+        sql`
           select count(distinct lower(trim(es.publisher)))::int as publishers,
             count(distinct es.uri)::int as uris, count(distinct es.content_hash)::int as distinct_excerpts,
             count(*)::int as evidence_count
@@ -1395,34 +1390,53 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           where ke.knowledge_id = ${knowledgeId}::uuid and ke.relation = 'supports'
             and es.owner_user_id = ${ownerId}::uuid
             and es.source_kind <> 'teacher_model'
-        `;
-        publisherCount = Number(evidence[0]?.publishers ?? 0);
-        evidenceCount = Number(evidence[0]?.evidence_count ?? 0);
-        const uriCount = Number(evidence[0]?.uris ?? 0);
-        const distinctExcerpts = Number(evidence[0]?.distinct_excerpts ?? 0);
-        if (publisherCount < 2 || uriCount < 2 || evidenceCount < 2 || distinctExcerpts < 2) {
-          return json({ error: "independent_evidence_required", publishers: publisherCount, distinct_sources: uriCount, distinct_excerpts: distinctExcerpts, evidence_count: evidenceCount }, 409);
-        }
+        `,
+        sql`
+          with evidence_summary as (
+            select count(distinct lower(trim(es.publisher)))::int as publishers,
+              count(distinct es.uri)::int as uris, count(distinct es.content_hash)::int as distinct_excerpts,
+              count(*)::int as evidence_count
+            from learning.knowledge_evidence ke
+            join learning.evidence_sources es on es.id = ke.evidence_id
+            where ke.knowledge_id = ${knowledgeId}::uuid and ke.relation = 'supports'
+              and es.owner_user_id = ${ownerId}::uuid and es.source_kind <> 'teacher_model'
+          ), updated as (
+            update learning.knowledge_items
+            set verification_status = ${status},
+                confidence = case when ${status} = 'corroborated' then greatest(confidence, 0.700) else confidence end,
+                reviewed_at = now(), updated_at = now()
+            where id = ${knowledgeId}::uuid and owner_user_id = ${ownerId}::uuid
+              and verification_status = 'unverified'
+              and (${status} = 'rejected' or exists (
+                select 1 from evidence_summary
+                where publishers >= 2 and uris >= 2 and distinct_excerpts >= 2 and evidence_count >= 2
+              ))
+            returning id
+          ), audit_insert as (
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            select ${ownerId}::uuid, 'user', ${"knowledge." + status}, 'knowledge', updated.id::text,
+              jsonb_build_object('evidence_count', evidence_summary.evidence_count,
+                'distinct_publishers', evidence_summary.publishers,
+                'notes', ${typeof body.notes === "string" ? body.notes.slice(0, 1000) : null})
+            from updated cross join evidence_summary
+            returning id
+          )
+          select updated.id, evidence_summary.publishers as publishers,
+            evidence_summary.evidence_count as evidence_count,
+            evidence_summary.uris as uris, evidence_summary.distinct_excerpts as distinct_excerpts
+          from updated cross join evidence_summary inner join audit_insert on true
+        `,
+      ]);
+      if (!owned.length) return json({ error: "pending_knowledge_item_not_found" }, 404);
+      publisherCount = Number(evidence[0]?.publishers ?? 0);
+      evidenceCount = Number(evidence[0]?.evidence_count ?? 0);
+      if (body.action === "corroborate" && !reviewed.length) {
+        return json({ error: "independent_evidence_required",
+          publishers: Number(evidence[0]?.publishers ?? 0),
+          distinct_sources: Number(evidence[0]?.uris ?? 0),
+          distinct_excerpts: Number(evidence[0]?.distinct_excerpts ?? 0),
+          evidence_count: evidenceCount }, 409);
       }
-      const status = body.action === "corroborate" ? "corroborated" : "rejected";
-      const reviewed = await sql`
-        with updated as (
-          update learning.knowledge_items
-          set verification_status = ${status},
-              confidence = case when ${status} = 'corroborated' then greatest(confidence, 0.700) else confidence end,
-              reviewed_at = now(), updated_at = now()
-          where id = ${knowledgeId}::uuid and owner_user_id = ${ownerId}::uuid
-            and verification_status = 'unverified'
-          returning id
-        ), audit_insert as (
-          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-          select ${ownerId}::uuid, 'user', ${"knowledge." + status}, 'knowledge', updated.id::text,
-            ${JSON.stringify({ evidence_count: evidenceCount, distinct_publishers: publisherCount, notes: typeof body.notes === "string" ? body.notes.slice(0, 1000) : null })}::jsonb
-          from updated
-          returning id
-        )
-        select updated.id from updated inner join audit_insert on true
-      `;
       if (!reviewed.length) return json({ error: "pending_knowledge_item_not_found" }, 409);
       return json({ knowledge_id: knowledgeId, verification_status: status, evidence_count: evidenceCount, distinct_publishers: publisherCount });
     }
