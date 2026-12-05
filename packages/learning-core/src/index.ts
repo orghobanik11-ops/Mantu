@@ -76,7 +76,7 @@ export function calculateLearningRetryDelay(attempt: number, policy: LearningRet
       !Number.isFinite(policy.maxDelaySeconds) || policy.maxDelaySeconds < policy.baseDelaySeconds) {
     throw new Error("invalid_learning_retry_policy");
   }
-  if (attempt > policy.maxAttempts) return 0;
+  if (attempt >= policy.maxAttempts) return 0;
   return Math.min(policy.maxDelaySeconds, policy.baseDelaySeconds * (2 ** (attempt - 1)));
 }
 export function isLearningLeaseExpired(lease: WorkerLease, now = Date.now()): boolean {
