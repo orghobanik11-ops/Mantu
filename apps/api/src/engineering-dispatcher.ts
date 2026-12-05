@@ -34,11 +34,23 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
       order by task.id
       for update of task
     ),
+    locked_runs as materialized (
+      select run.id, run.owner_user_id
+      from learning.engineering_runs run
+      inner join (
+        select distinct run_id, owner_user_id from candidate_tasks
+      ) candidates on candidates.run_id = run.id and candidates.owner_user_id = run.owner_user_id
+      where run.status in ('queued','running')
+      order by run.id
+      for update of run
+    ),
     exhausted_outbox as (
       update learning.engineering_task_outbox outbox
       set status = 'failed', lease_expires_at = null,
           last_error = coalesce(last_error, 'engineering_dispatch_attempts_exhausted')
       from candidate_tasks candidate
+      inner join locked_runs run
+        on run.id = candidate.run_id and run.owner_user_id = candidate.owner_user_id
       where outbox.task_id = candidate.id
         and outbox.run_id = candidate.run_id
         and outbox.owner_user_id = candidate.owner_user_id
