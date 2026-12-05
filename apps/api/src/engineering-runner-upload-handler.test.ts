@@ -36,7 +36,7 @@ function mockSql(results: Record<string, unknown>[][]): LearningSql {
 function request(token: string, body = bytes) {
   return new Request("https://mantu.test/engineering/runner/artifacts", {
     method: "PUT",
-    headers: { authorization: "Bearer " + token, "content-length": String(body.byteLength) },
+    headers: { authorization: "Bearer " + token, "content-length": String(body.byteLength), "content-type": "application/octet-stream" },
     body,
   });
 }
