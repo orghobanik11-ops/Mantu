@@ -48,4 +48,33 @@ describe("engineering dependency failure propagation", () => {
       .rejects.toThrow("engineering_dependency_propagation_batch_invalid");
     expect(sql).not.toHaveBeenCalled();
   });
+  it("locks the run row before task rows to keep maintenance lock ordering stable", async () => {
+    const sql = mockSql([[{ tasks_blocked: 0 }]]);
+    await propagateEngineeringDependencyFailures(sql);
+    const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
+    expect(query.indexOf("locked_runs as materialized")).toBeGreaterThan(-1);
+    expect(query.indexOf("locked_runs as materialized")).toBeLessThan(query.indexOf("locked_tasks as materialized"));
+    expect(query).toContain("inner join locked_runs run");
+    expect(query).toContain("for update of run");
+    expect(query).toContain("for update of task");
+  });
+
+  it("rechecks that the run is non-terminal before creating propagation roots", async () => {
+    const sql = mockSql([[{ tasks_blocked: 0 }]]);
+    await propagateEngineeringDependencyFailures(sql);
+    const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
+    expect(query).toContain("where run.status in ('queued','running','blocked')");
+    expect(query).toContain("inner join locked_runs run");
+    expect(query).toContain("where run.status in ('queued','running','blocked') and exists");
+  });
+
+  it("does not treat a live task lease as runnable queued work during run reconciliation", async () => {
+    const sql = mockSql([[{ tasks_blocked: 0 }]]);
+    await propagateEngineeringDependencyFailures(sql);
+    const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
+    expect(query).toContain("task.status in ('claimed','implementing','testing','reviewing')");
+    expect(query).toContain("task.lease_expires_at > clock_timestamp()");
+    expect(query).toContain("task.status = 'queued' and task.next_run_at <= now()");
+  });
+
 });
