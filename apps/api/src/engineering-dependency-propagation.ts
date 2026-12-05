@@ -39,15 +39,6 @@ export async function propagateEngineeringDependencyFailures(
       order by run.updated_at, run.id
       limit ${batchSize}
     ),
-    locked_tasks as materialized (
-      select task.id, task.run_id, task.owner_user_id, task.status,
-        task.depends_on, task.next_run_at, task.lease_expires_at
-      from learning.engineering_tasks task
-      inner join candidate_runs candidate
-        on candidate.id = task.run_id and candidate.owner_user_id = task.owner_user_id
-      order by task.run_id, task.id
-      for update of task
-    ),
     locked_runs as materialized (
       select run.id, run.owner_user_id, run.status
       from learning.engineering_runs run
@@ -55,6 +46,15 @@ export async function propagateEngineeringDependencyFailures(
         on candidate.id = run.id and candidate.owner_user_id = run.owner_user_id
       order by run.id
       for update of run
+    ),
+    locked_tasks as materialized (
+      select task.id, task.run_id, task.owner_user_id, task.status,
+        task.depends_on, task.next_run_at, task.lease_expires_at
+      from learning.engineering_tasks task
+      inner join locked_runs run
+        on run.id = task.run_id and run.owner_user_id = task.owner_user_id
+      order by task.run_id, task.id
+      for update of task
     ),
     roots as materialized (
       select task.id, task.run_id, task.owner_user_id
