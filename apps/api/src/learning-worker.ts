@@ -325,6 +325,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
               lease_expires_at = null, completed_at = now(), updated_at = now(), last_error = null
           where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
             and worker_id = ${workerId} and lease_expires_at > now()
+            and status in ('claimed','collecting','verifying','assessing')
           returning id
         ),
         assessment_insert as (
@@ -418,6 +419,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         select attempts, max_attempts from learning.jobs
         where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
           and worker_id = ${workerId} and lease_expires_at > now()
+          and status in ('claimed','collecting','verifying','assessing')
         limit 1
       `;
       // A worker whose lease expired or was reclaimed must never overwrite
@@ -440,6 +442,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
               lease_expires_at = null, completed_at = now(), updated_at = now()
             where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
               and worker_id = ${workerId} and lease_expires_at > now()
+              and status in ('claimed','collecting','verifying','assessing')
             returning id
           ),
           audit_insert as (
@@ -464,6 +467,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
               lease_expires_at = null, updated_at = now()
             where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
               and worker_id = ${workerId} and lease_expires_at > now()
+              and status in ('claimed','collecting','verifying','assessing')
             returning id
           ),
           audit_insert as (
