@@ -32,6 +32,11 @@ describe("Learning Master assessment API", () => {
       return [];
     });
     vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    (sql as any).transaction = vi.fn(async (queries: Array<Promise<unknown>>) => {
+      const results: unknown[] = [];
+      for (const query of queries) results.push(await query);
+      return results;
+    });
   });
 
   it("creates an owner-scoped engineering run with dependency-aware outbox entries", async () => {
@@ -266,7 +271,9 @@ describe("Learning Master assessment API", () => {
     const body = await response!.json() as any;
     expect(response!.status).toBe(400);
     expect(body.error).toBe("assessment_answers_incomplete");
-    expect(calls.some(call => call.query.includes("update learning.assessments"))).toBe(false);
+    const claim = calls.find(call => call.query.includes("update learning.assessments"));
+    expect(claim?.query).toContain("practical_assessment.execution_started");
+    expect(claim?.query).toContain(") < 5");
   });
 
   it("does not allow practical assessments to be graded by the MCQ endpoint", async () => {
@@ -556,6 +563,7 @@ describe("Learning Master practical assessment API", () => {
     expect(loaderOptions.modules["guest.js"]).toContain("return input.trim()");
     expect(calls.some(call => call.query.includes("owner_user_id = ?"))).toBe(true);
     expect(calls.some(call => call.query.includes("practical_assessment.executed"))).toBe(true);
+    expect(calls.some(call => call.query.includes("practical_assessment.execution_started"))).toBe(true);
     const claim = calls.find(call => call.query.includes("returning id, questions, answers, evaluation"));
     expect(claim?.query).toContain("previous_practical_status");
     expect(claim?.query).toContain("'practical_status', 'executing'");
