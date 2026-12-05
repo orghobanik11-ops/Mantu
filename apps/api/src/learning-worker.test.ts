@@ -58,7 +58,7 @@ describe("Learning Master worker lease fencing", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("does not retry or mutate a job after its lease was reclaimed", async () => {
+  it("retries delivery without mutating a job after its lease was reclaimed", async () => {
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = strings.join(" ");
       calls.push({ query, values });
@@ -72,8 +72,8 @@ describe("Learning Master worker lease fencing", () => {
 
     await run();
 
-    expect(ack).toHaveBeenCalledOnce();
-    expect(retry).not.toHaveBeenCalled();
+    expect(ack).not.toHaveBeenCalled();
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
     expect(calls.some(call => call.query.includes("set status = 'queued', last_error"))).toBe(false);
   });
 
@@ -141,7 +141,7 @@ describe("Learning Master worker lease fencing", () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
-  it("acknowledges instead of retrying if the lease expires before the fenced update", async () => {
+  it("retries delivery if the lease expires before the fenced update", async () => {
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = strings.join(" ");
       calls.push({ query, values });
