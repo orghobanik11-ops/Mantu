@@ -79,15 +79,18 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
     try {
       if (batch.queue === "mantu-learning-dlq") {
         await sql`
-          update learning.jobs
-          set status = 'failed', last_error = coalesce(last_error, 'Moved to learning dead-letter queue'),
-              lease_expires_at = null, completed_at = now(), updated_at = now()
-          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
-            and status not in ('published','rejected','failed')
-        `;
-        await sql`
+          with dead_lettered as (
+            update learning.jobs
+            set status = 'failed', last_error = coalesce(last_error, 'Moved to learning dead-letter queue'),
+                lease_expires_at = null, completed_at = now(), updated_at = now()
+            where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+              and status not in ('published','rejected','failed')
+              and (lease_expires_at is null or lease_expires_at <= now())
+            returning id
+          )
           insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-          values (${ownerId}::uuid, 'worker', 'learning_job.dead_lettered', 'learning_job', ${jobId}, '{}'::jsonb)
+          select ${ownerId}::uuid, 'worker', 'learning_job.dead_lettered', 'learning_job', ${jobId}, '{}'::jsonb
+          from dead_lettered
         `;
         message.ack();
         continue;
