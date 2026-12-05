@@ -46,7 +46,7 @@ describe("Learning Master assessment API", () => {
       calls.push({ query, values });
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
       if (query.includes("with created as") && query.includes("audit_insert as")) {
-        return [{ id: curriculumId, topic_count: 6 }];
+        return [{ id: curriculumId, topic_count: 4 }];
       }
       return [];
     });
@@ -57,7 +57,7 @@ describe("Learning Master assessment API", () => {
     { subject: "auth-subject", name: null, email: null });
 
     expect(response!.status).toBe(201);
-    expect(await response!.json()).toMatchObject({ curriculum_id: curriculumId, topic_count: 6, status: "created" });
+    expect(await response!.json()).toMatchObject({ curriculum_id: curriculumId, topic_count: 4, status: "created" });
     const write = calls.find(call => call.query.includes("with created as"));
     expect(write?.query).toContain("insert into learning.curriculum_topics");
     expect(write?.query).toContain("insert into learning.audit_events");
