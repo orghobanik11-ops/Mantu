@@ -690,6 +690,36 @@ describe("Learning Master practical assessment API", () => {
     expect(chat).not.toHaveBeenCalled();
   });
 
+  it("does not allow a stale concurrent knowledge review to overwrite a completed review", async () => {
+    const knowledgeId = "00000000-0000-4000-8000-000000000077";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("from learning.knowledge_items") && query.includes("verification_status = 'unverified'")) {
+        return [{ id: knowledgeId }];
+      }
+      if (query.includes("with updated as") && query.includes("update learning.knowledge_items")) return [];
+      return [];
+    });
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/knowledge/" + knowledgeId + "/review", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "reject" }),
+      }), { LEARNING_DATABASE_URL: "postgres://learning" },
+      { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(409);
+    expect(await response!.json()).toMatchObject({ error: "pending_knowledge_item_not_found" });
+    const transition = calls.find(call => call.query.includes("with updated as"));
+    expect(transition).toBeDefined();
+    expect(transition!.query).toContain("verification_status = 'unverified'");
+    expect(transition!.query).toContain("insert into learning.audit_events");
+    expect(transition!.query).toContain("from updated");
+    expect(calls.filter(call => call.query.includes("insert into learning.audit_events"))).toHaveLength(0);
+  });
+
   it("does not overwrite a job claimed after an ambiguous queue-send failure", async () => {
     const jobId = "00000000-0000-4000-8000-000000000099";
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
