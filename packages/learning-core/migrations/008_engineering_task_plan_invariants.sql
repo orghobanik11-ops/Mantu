@@ -179,3 +179,8 @@ execute function learning.prevent_engineering_task_budget_reduction();
 
 comment on function learning.prevent_engineering_task_budget_reduction() is
   'Prevents lowering max_tasks below the number of already planned task rows.';
+
+-- Task rows are the durable accounting unit for max_tasks. The application role
+-- must not delete rows and then refill the budget. Parent-run deletion still
+-- cascades through the foreign key without granting direct task DELETE.
+revoke delete on table learning.engineering_tasks from mantu_app;
