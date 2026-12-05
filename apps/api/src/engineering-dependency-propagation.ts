@@ -5,9 +5,8 @@ const MAX_PROPAGATION_BATCH = 100;
 
 /**
  * Terminal dependency failures make queued descendants permanently un-runnable.
- * A bounded pass locks every task in each candidate run before deriving the
- * dependency closure, preventing a concurrently claimed task from being treated
- * as blocked. Independent branches remain eligible for dispatch.
+ * A bounded pass locks every task in each candidate run before locking its run
+ * row. This matches the task-then-run order used by worker and recovery writes.
  */
 export async function propagateEngineeringDependencyFailures(
   sql: LearningSql,
@@ -17,7 +16,7 @@ export async function propagateEngineeringDependencyFailures(
     throw new Error("engineering_dependency_propagation_batch_invalid");
   }
 
-  const rows = await sql`
+  const rows = await sql\`
     with recursive candidate_runs as materialized (
       select run.id, run.owner_user_id
       from learning.engineering_runs run
@@ -37,24 +36,25 @@ export async function propagateEngineeringDependencyFailures(
           )
       )
       order by run.updated_at, run.id
-      limit ${batchSize}
-    ),
-    locked_runs as materialized (
-      select run.id, run.owner_user_id, run.status
-      from learning.engineering_runs run
-      inner join candidate_runs candidate
-        on candidate.id = run.id and candidate.owner_user_id = run.owner_user_id
-      order by run.id
-      for update of run
+      limit \${batchSize}
     ),
     locked_tasks as materialized (
       select task.id, task.run_id, task.owner_user_id, task.status,
         task.depends_on, task.next_run_at, task.lease_expires_at
       from learning.engineering_tasks task
-      inner join locked_runs run
-        on run.id = task.run_id and run.owner_user_id = task.owner_user_id
+      inner join candidate_runs candidate
+        on candidate.id = task.run_id and candidate.owner_user_id = task.owner_user_id
       order by task.run_id, task.id
       for update of task
+    ),
+    locked_runs as materialized (
+      select run.id, run.owner_user_id, run.status
+      from learning.engineering_runs run
+      inner join (
+        select distinct run_id, owner_user_id from locked_tasks
+      ) task_runs on task_runs.run_id = run.id and task_runs.owner_user_id = run.owner_user_id
+      order by run.id
+      for update of run
     ),
     roots as materialized (
       select task.id, task.run_id, task.owner_user_id
@@ -206,7 +206,7 @@ export async function propagateEngineeringDependencyFailures(
     select count(*)::integer as tasks_blocked
     from blocked_tasks
     where exists (select 1 from audit)
-  `;
+  \`;
 
   return { tasksBlocked: Number(rows[0]?.tasks_blocked ?? 0) };
 }
