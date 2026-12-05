@@ -12,7 +12,8 @@ describe("engineering dependency failure propagation", () => {
     const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
     expect(query).toContain("with recursive candidate_runs");
     expect(query).toContain("locked_tasks as materialized");
-    expect(query).toContain("for update of task skip locked");
+    expect(query).toContain("for update of task");
+    expect(query).not.toContain("for update of task skip locked");
     expect(query).toContain("blocked_tree");
     expect(query).toContain("dependency.status in ('failed','cancelled','blocked')");
     expect(query).toContain("parent.id = any(child.depends_on)");
@@ -27,6 +28,7 @@ describe("engineering dependency failure propagation", () => {
     const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
     expect(query).toContain("then 'queued'");
     expect(query).toContain("task.next_run_at <= now()");
+    expect(query).toContain("self_blocked.id = task.id");
     expect(query).toContain("dependency.status <> 'completed'");
     expect(query).toContain("not exists ( select 1 from blocked_tree");
   });
