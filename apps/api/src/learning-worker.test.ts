@@ -91,10 +91,36 @@ describe("Learning Master worker lease fencing", () => {
     expect(retryUpdate!.values).toContain(workerId);
     expect(retryUpdate!.query).toContain("lease_expires_at > now()");
     expect(retryUpdate!.query).toContain("returning id");
+    expect(retryUpdate!.query).toContain("learning_job.retry_scheduled");
+    expect(retryUpdate!.query).toContain("insert into learning.audit_events");
     expect(retryUpdate!.values).toContain("learning_job_execution_failed");
     expect(retryUpdate!.values).not.toContain("learning_topic_not_found");
     expect(retry).toHaveBeenCalledWith({ delaySeconds: 30 });
     expect(ack).not.toHaveBeenCalled();
+  });
+
+  it("audits terminal failure when the final claimed attempt fails", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) {
+        return [{ id: jobId, topic_id: jobId, job_type: "discover", attempts: 5, max_attempts: 5, input: {} }];
+      }
+      if (query.includes("from learning.curriculum_topics")) return [];
+      if (query.includes("select attempts, max_attempts")) return [{ attempts: 5, max_attempts: 5 }];
+      if (query.includes("with failed_job as")) return [{ id: jobId }];
+      return [];
+    });
+
+    await run();
+
+    const failure = calls.find(call => call.query.includes("with failed_job as"));
+    expect(failure).toBeDefined();
+    expect(failure!.query).toContain("learning_job.failed");
+    expect(failure!.query).toContain("insert into learning.audit_events");
+    expect(failure!.query).toContain("and worker_id =");
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
   });
 
   it("acknowledges instead of retrying if the lease expires before the fenced update", async () => {
