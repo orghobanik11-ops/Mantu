@@ -1318,7 +1318,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(excerpt));
       const contentHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
       // Serialize evidence admission with review by locking the parent knowledge row.
-      const [locked] = await sql.transaction([
+      const [locked, created] = await sql.transaction([
         sql`
           select id, verification_status from learning.knowledge_items
           where id = ${body.knowledge_id}::uuid and owner_user_id = ${ownerId}::uuid
@@ -1361,7 +1361,6 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           : json({ error: "knowledge_item_not_found" }, 404);
       }
       // The second transaction result is the inserted evidence row.
-      const created = locked; 
       return json({ evidence_id: String(created[0].id), content_hash: contentHash, verification_status: "unverified" }, 201);
     }
 
