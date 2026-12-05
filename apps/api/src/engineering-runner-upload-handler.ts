@@ -82,8 +82,6 @@ export async function handleEngineeringRunnerUpload(
   },
 ): Promise<Response> {
   if (request.method !== "PUT") return json({ error: "method_not_allowed" }, 405);
-  const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-  if (contentType !== "application/octet-stream") return json({ error: "content_type_must_be_octet_stream" }, 415);
   const authorization = request.headers.get("authorization") ?? "";
   if (!authorization.startsWith("Bearer ")) return json({ error: "upload_capability_required" }, 401);
 
@@ -91,6 +89,9 @@ export async function handleEngineeringRunnerUpload(
     authorization.slice(7), dependencies.hmacSecret, dependencies.nowSeconds,
   );
   if (!claims) return json({ error: "upload_capability_invalid" }, 401);
+
+  const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/octet-stream") return json({ error: "content_type_must_be_octet_stream" }, 415);
 
   const contentLength = request.headers.get("content-length");
   if (contentLength !== String(claims.sizeBytes)) {
