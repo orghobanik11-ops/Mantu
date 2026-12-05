@@ -61,6 +61,20 @@ describe("Learning Master source ingestion safety", () => {
     expect(result).toMatchObject({ ok: false, error: "source_too_large" });
   });
 
+  it("preserves the oversized-source error when stream cancellation fails", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(257 * 1024));
+      },
+      cancel() {
+        throw new Error("upstream cancellation failed");
+      },
+    });
+    const fetcher = vi.fn(async () => new Response(body, { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/large", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_too_large" });
+  });
+
   it("requires one to five URLs and an explicit allowlist", async () => {
     expect(await fetchLearningSources([], "docs.example.org")).toMatchObject({ sources: [], failures: [{ error: "source_list_must_contain_1_to_5_urls" }] });
     expect(await fetchLearningSources(["https://docs.example.org/"], undefined)).toMatchObject({ sources: [], failures: [{ error: "source_allowlist_not_configured" }] });
