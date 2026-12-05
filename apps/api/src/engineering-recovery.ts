@@ -31,8 +31,8 @@ export async function recoverExpiredEngineeringLeases(
         and t.lease_expires_at is not null and t.lease_expires_at <= clock_timestamp()
         and r.status in ('running','queued')
       order by t.run_id, t.id
-      for update of t skip locked
       limit ${batchSize}
+      for update of t skip locked
     ),
     recovered as (
       update learning.engineering_tasks t
