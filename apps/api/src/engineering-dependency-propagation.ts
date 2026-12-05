@@ -20,7 +20,8 @@ export async function propagateEngineeringDependencyFailures(
     with recursive candidate_runs as materialized (
       select run.id, run.owner_user_id
       from learning.engineering_runs run
-      where exists (
+      where run.status in ('queued','running','blocked')
+        and exists (
         select 1
         from learning.engineering_tasks task
         where task.run_id = run.id and task.owner_user_id = run.owner_user_id
@@ -53,6 +54,7 @@ export async function propagateEngineeringDependencyFailures(
       inner join (
         select distinct run_id, owner_user_id from locked_tasks
       ) task_runs on task_runs.run_id = run.id and task_runs.owner_user_id = run.owner_user_id
+      where run.status in ('queued','running','blocked')
       order by run.id
       for update of run
     ),
