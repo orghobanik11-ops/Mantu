@@ -27,6 +27,7 @@ describe("engineering task lease fencing", () => {
     expect(claimed).toEqual({ ...lease, run_id: envelope.run_id, attempts: 1, lease_expires_at: "2026-12-03T00:05:00Z" });
     const query = sql.mock.calls[0][0].join(" ");
     expect(query).toContain("for update of t skip locked");
+    expect(query.indexOf("limit 1")).toBeLessThan(query.indexOf("for update of t skip locked"));
     expect(query).toContain("locked_run as materialized");
     expect(query).toContain("for update of r");
     expect(query).toContain("r.status in ('queued','running')");
