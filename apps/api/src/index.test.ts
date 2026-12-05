@@ -4,6 +4,8 @@ import { checkDatabase, createDatabase } from "@mantu/db";
 import { providerStatus } from "@mantu/ai-router";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
+import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
+import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
 
 vi.mock("@mantu/db", () => ({
   createDatabase: vi.fn(),
@@ -130,7 +132,8 @@ describe("Engineering Queue fail-closed routing", () => {
 });
 
 describe("Engineering scheduled dispatch safety", () => {
-  it("does not publish outbox work when the feature flag is enabled but the consumer is not wired", async () => {
+  it("runs recovery, budget reconciliation, and dependency propagation before the dispatch gate", async () => {
+    vi.clearAllMocks();
     const queue = { send: vi.fn() };
     vi.mocked(createDatabase).mockReturnValue({ sql: vi.fn() } as any);
     await worker.scheduled({} as any, {
@@ -138,7 +141,11 @@ describe("Engineering scheduled dispatch safety", () => {
       ENGINEERING_DISPATCH_ENABLED: "true",
       ENGINEERING_QUEUE: queue,
     } as any);
+    expect(recoverExpiredEngineeringLeases).toHaveBeenCalledTimes(1);
+    expect(reconcileEngineeringRunBudgets).toHaveBeenCalledTimes(1);
     expect(propagateEngineeringDependencyFailures).toHaveBeenCalledTimes(1);
+    expect(recoverExpiredEngineeringLeases.mock.invocationCallOrder[0]).toBeLessThan(reconcileEngineeringRunBudgets.mock.invocationCallOrder[0]);
+    expect(reconcileEngineeringRunBudgets.mock.invocationCallOrder[0]).toBeLessThan(propagateEngineeringDependencyFailures.mock.invocationCallOrder[0]);
     expect(processEngineeringOutbox).not.toHaveBeenCalled();
     expect(queue.send).not.toHaveBeenCalled();
   });
