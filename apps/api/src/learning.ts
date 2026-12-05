@@ -1381,17 +1381,25 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         }
       }
       const status = body.action === "corroborate" ? "corroborated" : "rejected";
-      await sql`
-        update learning.knowledge_items
-        set verification_status = ${status}, confidence = case when ${status} = 'corroborated' then greatest(confidence, 0.700) else confidence end,
-            reviewed_at = now(), updated_at = now()
-        where id = ${knowledgeId}::uuid and owner_user_id = ${ownerId}::uuid
+      const reviewed = await sql`
+        with updated as (
+          update learning.knowledge_items
+          set verification_status = ${status},
+              confidence = case when ${status} = 'corroborated' then greatest(confidence, 0.700) else confidence end,
+              reviewed_at = now(), updated_at = now()
+          where id = ${knowledgeId}::uuid and owner_user_id = ${ownerId}::uuid
+            and verification_status = 'unverified'
+          returning id
+        ), audit_insert as (
+          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+          select ${ownerId}::uuid, 'user', ${"knowledge." + status}, 'knowledge', updated.id::text,
+            ${JSON.stringify({ evidence_count: evidenceCount, distinct_publishers: publisherCount, notes: typeof body.notes === "string" ? body.notes.slice(0, 1000) : null })}::jsonb
+          from updated
+          returning id
+        )
+        select updated.id from updated inner join audit_insert on true
       `;
-      await sql`
-        insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-        values (${ownerId}::uuid, 'user', ${"knowledge." + status}, 'knowledge', ${knowledgeId},
-          ${JSON.stringify({ evidence_count: evidenceCount, distinct_publishers: publisherCount, notes: typeof body.notes === "string" ? body.notes.slice(0, 1000) : null })}::jsonb)
-      `;
+      if (!reviewed.length) return json({ error: "pending_knowledge_item_not_found" }, 409);
       return json({ knowledge_id: knowledgeId, verification_status: status, evidence_count: evidenceCount, distinct_publishers: publisherCount });
     }
 
