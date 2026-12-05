@@ -1167,7 +1167,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         with saved as (
           update learning.assessments
           set score = ${summary.averageScore}, passed = ${summary.eligibleForHumanApproval},
-            evaluation = evaluation || ${JSON.stringify({
+            evaluation = (evaluation - 'review_claim_token') || ${JSON.stringify({
               practical_status: summary.eligibleForHumanApproval ? "review_ready_for_human_approval" : "review_needs_revision",
               reviews, review_summary: summary, review_failures: reviewFailures, sandbox_execution: "not_used_for_static_review",
             })}::jsonb,
