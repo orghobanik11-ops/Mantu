@@ -311,4 +311,26 @@ describe("Learning Master worker lease fencing", () => {
     expect(calls).toHaveLength(2);
   });
 
+
+  it("acknowledges a paused job without reclaiming or changing its state", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) return [];
+      if (query.includes("with failed_job as")) return [];
+      if (query.includes("select status, next_run_at, lease_expires_at")) {
+        return [{ status: "paused", next_run_at: new Date().toISOString(), lease_expires_at: null }];
+      }
+      return [];
+    });
+
+    await run();
+
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    expect(calls.some(call => call.query.includes("set status = 'claimed'"))).toBe(true);
+    expect(calls.some(call => call.query.includes("set status = 'failed'"))).toBe(false);
+    expect(calls.some(call => call.query.includes("set status = 'queued'"))).toBe(false);
+  });
+
 });
