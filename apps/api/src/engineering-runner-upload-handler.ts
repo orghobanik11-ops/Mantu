@@ -34,7 +34,11 @@ async function readBoundedBody(request: Request, expectedSize: number): Promise<
       total += value.byteLength;
       if (total > expectedSize || total > MAX_BYTES) {
         cancelled = true;
-        await reader.cancel("engineering_upload_body_too_large");
+        try {
+          await reader.cancel("engineering_upload_body_too_large");
+        } catch {
+          // Preserve the signed-size rejection if cancellation fails.
+        }
         return null;
       }
       if (value.byteLength) chunks.push(value);
