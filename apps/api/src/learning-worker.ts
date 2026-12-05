@@ -138,11 +138,17 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
       const input = parseJson(job.input);
       const jobType = String(job.job_type);
       const status = ["discover","ingest","compare","verify"].includes(jobType) ? "collecting" : "assessing";
-      await sql`
+      const phaseTransition = await sql`
         update learning.jobs set status = ${status}, checkpoint = jsonb_build_object('phase', ${status}, 'worker_id', ${workerId}),
           lease_expires_at = now() + interval '5 minutes', updated_at = now()
-        where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid and worker_id = ${workerId}
+        where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+          and worker_id = ${workerId} and lease_expires_at > now()
+        returning id
       `;
+      if (!phaseTransition.length) {
+        message.ack();
+        continue;
+      }
 
       const panel = selectTeacherPanel([
         { provider: "gemini", modelId: "gemini-2.5-flash", enabled: true, role: "instructor" },
@@ -295,26 +301,47 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
     } catch (error) {
       const current = await sql`
         select attempts, max_attempts from learning.jobs
-        where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid limit 1
+        where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+          and worker_id = ${workerId} and lease_expires_at > now()
+        limit 1
       `;
-      const attempt = Number(current[0]?.attempts ?? 1);
-      const maxAttempts = Number(current[0]?.max_attempts ?? 5);
+      // A worker whose lease expired or was reclaimed must never overwrite
+      // the newer worker's state or publish raw provider/transport errors.
+      if (!current.length) {
+        message.ack();
+        continue;
+      }
+      const attempt = Number(current[0].attempts ?? 1);
+      const maxAttempts = Number(current[0].max_attempts ?? 5);
       const delaySeconds = calculateLearningRetryDelay(attempt, { maxAttempts, baseDelaySeconds: 30, maxDelaySeconds: 1800 });
-      const safeMessage = error instanceof Error ? error.message.slice(0, 180) : "learning_job_failed";
+      const safeMessage = "learning_job_execution_failed";
+      let transitioned: unknown[];
       if (delaySeconds === 0) {
-        await sql`
+        transitioned = await sql`
           update learning.jobs set status = 'failed', last_error = ${safeMessage},
             lease_expires_at = null, completed_at = now(), updated_at = now()
           where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+            and worker_id = ${workerId} and lease_expires_at > now()
+          returning id
         `;
+        if (!transitioned.length) {
+          message.ack();
+          continue;
+        }
         message.ack();
       } else {
-        await sql`
+        transitioned = await sql`
           update learning.jobs set status = 'queued', last_error = ${safeMessage},
             next_run_at = now() + (${delaySeconds}::text || ' seconds')::interval,
             lease_expires_at = null, updated_at = now()
           where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+            and worker_id = ${workerId} and lease_expires_at > now()
+          returning id
         `;
+        if (!transitioned.length) {
+          message.ack();
+          continue;
+        }
         message.retry({ delaySeconds });
       }
     }
