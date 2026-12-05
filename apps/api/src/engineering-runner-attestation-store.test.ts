@@ -41,6 +41,7 @@ describe("durable runner attestation consumption", () => {
     expect(query.join(" ")).toContain("locked_task as materialized");
     expect(query.join(" ")).toContain("for update of t");
     expect(query.join(" ")).toContain("for update of r");
+    expect(query.join(" ")).toContain("r.status in ('queued','running')");
     expect(query.join(" ").indexOf("for update of t")).toBeLessThan(query.join(" ").indexOf("for update of r"));
     expect(query.join(" ")).toContain("on conflict do nothing");
   });
