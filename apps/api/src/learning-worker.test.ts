@@ -1,12 +1,45 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "@mantu/db";
-import { processLearningQueue } from "./learning-worker.js";
+import { processLearningQueue, startLearningLeaseHeartbeat } from "./learning-worker.js";
 
 vi.mock("@mantu/db", () => ({ createDatabase: vi.fn() }));
 
 const jobId = "00000000-0000-4000-8000-000000000001";
 const ownerId = "00000000-0000-4000-8000-000000000002";
 const workerId = "00000000-0000-4000-8000-000000000003";
+
+describe("Learning Master lease heartbeat", () => {
+  it("renews an active worker lease while provider work is in flight", async () => {
+    vi.useFakeTimers();
+    const heartbeatSql = vi.fn(async () => [{ id: jobId }]);
+    const heartbeat = startLearningLeaseHeartbeat(heartbeatSql, jobId, ownerId, workerId);
+    try {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(heartbeatSql).toHaveBeenCalledOnce();
+      const [query] = heartbeatSql.mock.calls[0];
+      expect(query.join(" ")).toContain("set lease_expires_at = now() + interval '5 minutes'");
+      expect(query.join(" ")).toContain("and worker_id =");
+      expect(query.join(" ")).toContain("lease_expires_at > now()");
+      expect(heartbeat.isLost()).toBe(false);
+    } finally {
+      heartbeat.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("marks the lease lost when renewal no longer owns the job", async () => {
+    vi.useFakeTimers();
+    const heartbeatSql = vi.fn(async () => []);
+    const heartbeat = startLearningLeaseHeartbeat(heartbeatSql, jobId, ownerId, workerId);
+    try {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(heartbeat.isLost()).toBe(true);
+    } finally {
+      heartbeat.stop();
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("Learning Master worker lease fencing", () => {
   let sql: ReturnType<typeof vi.fn>;
