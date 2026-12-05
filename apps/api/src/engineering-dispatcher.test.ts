@@ -48,11 +48,15 @@ describe("engineering outbox dispatcher", () => {
     expect(createDatabase).not.toHaveBeenCalled();
   });
 
-  it("does not publish when no eligible outbox rows exist", async () => {
+  it("does not publish when no eligible outbox rows exist, including paused or cancelled runs", async () => {
     const { sql, send, env } = setup([[], []]);
     await expect(processEngineeringOutbox(env)).resolves.toEqual({ sent: 0, deferred: 0 });
     expect(sql).toHaveBeenCalledTimes(2);
     expect(send).not.toHaveBeenCalled();
+    const exhaustion = (sql.mock.calls[0]?.[0] as TemplateStringsArray).join(" ");
+    const dispatch = (sql.mock.calls[1]?.[0] as TemplateStringsArray).join(" ");
+    expect(exhaustion).toContain("run.status in ('queued','running')");
+    expect(dispatch).toContain("eng_run.status in ('queued','running')");
   });
 
   it("publishes an idempotent message and marks the outbox row sent", async () => {
