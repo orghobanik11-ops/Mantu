@@ -84,7 +84,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
             set status = 'failed', last_error = coalesce(last_error, 'Moved to learning dead-letter queue'),
                 lease_expires_at = null, completed_at = now(), updated_at = now()
             where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
-              and status not in ('published','rejected','failed')
+              and status not in ('published','rejected','failed','paused')
               and (lease_expires_at is null or lease_expires_at <= now())
             returning id
           ),
