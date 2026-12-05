@@ -102,11 +102,36 @@ describe("Learning Master worker lease fencing", () => {
 
     expect(ack).toHaveBeenCalledOnce();
     expect(retry).not.toHaveBeenCalled();
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
     expect(calls[0].query).toContain("with dead_lettered as");
     expect(calls[0].query).toContain("lease_expires_at is null or lease_expires_at <= now()");
     expect(calls[0].query).toContain("from dead_lettered");
     expect(calls[0].query).toContain("status not in ('published','rejected','failed')");
+    expect(calls[0].query).toContain("audit_insert as");
+    expect(calls[1].query).toContain("select status, lease_expires_at");
+  });
+
+  it("keeps a DLQ delivery alive until an active worker lease expires", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("select status, lease_expires_at")) {
+        return [{ status: "collecting", lease_expires_at: new Date(Date.now() + 60_000).toISOString() }];
+      }
+      return [];
+    });
+
+    await processLearningQueue({
+      queue: "mantu-learning-dlq",
+      messages: [{ body: { job_id: jobId, owner_user_id: ownerId }, ack, retry }],
+    }, { LEARNING_DATABASE_URL: "postgres://learning" });
+
+    expect(ack).not.toHaveBeenCalled();
+    expect(retry).toHaveBeenCalledOnce();
+    const delay = retry.mock.calls[0][0].delaySeconds;
+    expect(delay).toBeGreaterThanOrEqual(5);
+    expect(delay).toBeLessThanOrEqual(60);
+    expect(calls).toHaveLength(2);
   });
 
 });
