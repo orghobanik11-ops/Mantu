@@ -58,6 +58,26 @@ describe("Engineering runner authenticated evidence upload", () => {
     expect(bucket.put.mock.calls[0][2].onlyIf.etagDoesNotMatch).toBe("*");
   });
 
+  it("rejects non-binary uploads before database or storage access", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = { put: vi.fn() };
+    const invalid = new Request("https://mantu.test/engineering/runner/artifacts", {
+      method: "PUT",
+      headers: {
+        authorization: "Bearer " + signed.token,
+        "content-length": String(bytes.byteLength),
+        "content-type": "application/json",
+      },
+      body: bytes,
+    });
+    const sql = mockSql([]);
+    const response = await handleEngineeringRunnerUpload(invalid, {
+      sql, bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(415);
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+
   it("rejects missing capability and invalid lease/manifest without touching storage", async () => {
     const bucket = { put: vi.fn() };
     const missing = await handleEngineeringRunnerUpload(new Request("https://mantu.test/engineering/runner/artifacts", {
