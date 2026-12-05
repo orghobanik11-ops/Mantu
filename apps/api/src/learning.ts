@@ -265,21 +265,31 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         return rows.length ? json({ run_id: runId, status: "paused" }) : json({ error: "engineering_run_not_pauseable" }, 409);
       }
       if (action === "resume") {
+        // Commit the run-state transition separately from outbox writes. The
+        // dispatcher locks task/outbox rows before reconciling runs; keeping
+        // this first statement run-only avoids reversing that lock order.
+        const changed = await sql`
+          update learning.engineering_runs set status = 'queued', updated_at = now()
+          where id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
+            and status in ('paused','queued')
+            and budget_used < max_provider_cost
+            and (started_at is null or started_at > now() - (max_runtime_seconds * interval '1 second'))
+            and tasks_completed + tasks_failed < max_tasks
+          returning id, owner_user_id
+        `;
+        if (!changed.length) return json({ error: "engineering_run_not_resumable_or_budget_exhausted" }, 409);
+
+        // Idempotent outbox repair can be retried while the run is already
+        // queued if a transient database error interrupted the previous call.
         const rows = await sql`
-          with changed as (
-            update learning.engineering_runs set status = 'queued', updated_at = now()
-            where id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
-              and status = 'paused'
-              and budget_used < max_provider_cost
-              and (started_at is null or started_at > now() - (max_runtime_seconds * interval '1 second'))
-              and tasks_completed + tasks_failed < max_tasks
-            returning id, owner_user_id
-          ),
-          ready as (
+          with ready as (
             select t.id, t.run_id, t.owner_user_id, t.attempts, t.next_run_at
             from learning.engineering_tasks t
-            inner join changed r on r.id = t.run_id and r.owner_user_id = t.owner_user_id
-            where t.status in ('queued','retry_wait')
+            inner join learning.engineering_runs r
+              on r.id = t.run_id and r.owner_user_id = t.owner_user_id
+            where r.id = ${runId}::uuid and r.owner_user_id = ${ownerId}::uuid
+              and r.status = 'queued'
+              and t.status in ('queued','retry_wait')
               and not exists (
                 select 1 from unnest(t.depends_on) as dep(dependency_id)
                 left join learning.engineering_tasks dependency
@@ -309,9 +319,13 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
             insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
             select ${ownerId}::uuid, 'user', 'engineering_run.resumed', 'engineering_run', ${runId},
               jsonb_build_object('dispatch_rows_created', (select count(*) from dispatch))
-            from changed returning id
+            where exists (
+              select 1 from learning.engineering_runs
+              where id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid and status = 'queued'
+            )
+            returning id
           )
-          select changed.id, (select count(*)::int from dispatch) as dispatch_rows_created from changed
+          select (select count(*)::int from dispatch) as dispatch_rows_created from audit
         `;
         return rows.length ? json({ run_id: runId, status: "queued", dispatch_rows_created: Number(rows[0].dispatch_rows_created) })
           : json({ error: "engineering_run_not_resumable_or_budget_exhausted" }, 409);
