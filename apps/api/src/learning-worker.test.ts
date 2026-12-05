@@ -58,6 +58,27 @@ describe("Learning Master worker lease fencing", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("retries delivery when the lease is lost before the worker phase transition", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) {
+        return [{ id: jobId, topic_id: jobId, job_type: "discover", attempts: 1, max_attempts: 5, input: {} }];
+      }
+      if (query.includes("from learning.curriculum_topics")) {
+        return [{ title: "Topic", description: "Objective", level: 1, curriculum_title: "Course" }];
+      }
+      if (query.includes("set status =")) return [];
+      return [];
+    });
+
+    await run();
+
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 30 });
+    expect(ack).not.toHaveBeenCalled();
+    expect(calls.some(call => call.query.includes("set status = 'collecting'"))).toBe(true);
+  });
+
   it("retries delivery without mutating a job after its lease was reclaimed", async () => {
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = strings.join(" ");
