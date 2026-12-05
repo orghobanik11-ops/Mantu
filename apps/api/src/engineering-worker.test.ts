@@ -26,8 +26,12 @@ describe("engineering task lease fencing", () => {
     const claimed = await claimEngineeringTask(sql, envelope, "worker-a");
     expect(claimed).toEqual({ ...lease, run_id: envelope.run_id, attempts: 1, lease_expires_at: "2026-12-03T00:05:00Z" });
     const query = sql.mock.calls[0][0].join(" ");
-     expect(query).toContain("for update of t skip locked");
-     expect(query).toContain("lease_expires_at = clock_timestamp()");
+    expect(query).toContain("for update of t skip locked");
+    expect(query).toContain("locked_run as materialized");
+    expect(query).toContain("for update of r");
+    expect(query.indexOf("for update of t skip locked")).toBeLessThan(query.indexOf("for update of r"));
+    expect(query).toContain("r.status in ('queued','running')");
+    expect(query).toContain("lease_expires_at = clock_timestamp()");
   });
   it("returns null for duplicate, paused, expired, or otherwise ineligible deliveries", async () => {
     const sql = mockSql([[]]);
@@ -51,12 +55,20 @@ describe("engineering task lease fencing", () => {
     const query = (sql.mock.calls[0]?.[0] as TemplateStringsArray | undefined)?.join(" ") ?? "";
     expect(query).toContain("then case when exists");
     expect(query).toContain("t.status = 'failed'");
+    expect(query).toContain("locked_run as materialized");
+    expect(query.indexOf("for update of t")).toBeLessThan(query.indexOf("for update of r"));
+    expect(query).toContain("and r.status = 'running'");
     await expect(completeEngineeringTask(mockSql([[]]), lease, { summary: "done" })).resolves.toBe(false);
     await expect(completeEngineeringTask(mockSql([]), lease, { summary: "done" }, "not-a-commit")).rejects.toThrow("engineering_commit_sha_invalid");
     await expect(completeEngineeringTask(mockSql([]), lease, { data: "x".repeat(30_001) })).rejects.toThrow("engineering_result_too_large");
   });
   it("retries with a bounded delay or marks the task failed when attempts are exhausted", async () => {
-    await expect(retryEngineeringTask(mockSql([[{ status: "retry_wait" }]]), lease, "temporary failure", 45)).resolves.toBe("retry_wait");
+    const retrySql = mockSql([[{ status: "retry_wait" }]]);
+    await expect(retryEngineeringTask(retrySql, lease, "temporary failure", 45)).resolves.toBe("retry_wait");
+    const retryQuery = (retrySql.mock.calls[0][0] as TemplateStringsArray).join(" ");
+    expect(retryQuery).toContain("locked_run as materialized");
+    expect(retryQuery.indexOf("for update of t")).toBeLessThan(retryQuery.indexOf("for update of r"));
+    expect(retryQuery).toContain("and r.status = 'running'");
     await expect(retryEngineeringTask(mockSql([[{ status: "failed" }]]), lease, "attempts exhausted", 45)).resolves.toBe("failed");
     await expect(retryEngineeringTask(mockSql([[]]), lease, "stale lease", 45)).resolves.toBeNull();
     await expect(retryEngineeringTask(mockSql([]), lease, "x".repeat(1001), 45)).rejects.toThrow("engineering_task_error_invalid");
