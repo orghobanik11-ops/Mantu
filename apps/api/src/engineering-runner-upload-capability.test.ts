@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { issueEngineeringRunnerUploadToken } from "./engineering-runner-upload-capability.js";
 import { verifyEngineeringRunnerUploadToken } from "./engineering-runner-upload-auth.js";
 import type { LearningSql } from "./engineering-worker.js";
@@ -17,13 +17,14 @@ const input = {
 };
 const secret = "test-only-worker-secret-that-is-at-least-32-bytes";
 
-function sqlReturning(row: Record<string, unknown>) {
-  return (async () => [row]) as unknown as LearningSql;
+function sqlSequence(...results: Record<string, unknown>[][]) {
+  let index = 0;
+  return (async () => results[index++] ?? []) as unknown as LearningSql;
 }
 
 describe("Engineering runner upload capability issuer", () => {
   it("reserves the manifest and issues a short-lived token bound to the exact lease", async () => {
-    const sql = sqlReturning({ object_key: input.objectKey, status: "pending" });
+    const sql = sqlSequence([{ object_key: input.objectKey, status: "pending" }]);
     const issued = await issueEngineeringRunnerUploadToken(sql, task, input, secret, 1_900_000_000);
     expect(issued?.expiresAt).toBe(1_900_000_300);
     expect(issued?.objectKey).toBe(input.objectKey);
@@ -42,14 +43,14 @@ describe("Engineering runner upload capability issuer", () => {
 
   it("does not issue a token if the manifest is ready, conflicting, or secret is absent", async () => {
     await expect(issueEngineeringRunnerUploadToken(
-      sqlReturning({ object_key: input.objectKey, status: "ready" }), task, input, secret, 1_900_000_000,
+      sqlSequence([], [{ object_key: input.objectKey, sha256: input.sha256, size_bytes: input.sizeBytes, status: "ready" }]), task, input, secret, 1_900_000_000,
     )).resolves.toBeNull();
     await expect(issueEngineeringRunnerUploadToken(
-      sqlReturning({ object_key: "runner-evidence/other-attestation/evidence.json", status: "pending" }),
+      sqlSequence([], [{ object_key: "runner-evidence/other-attestation/evidence.json", sha256: input.sha256, size_bytes: input.sizeBytes, status: "pending" }]),
       task, input, secret, 1_900_000_000,
     )).resolves.toBeNull();
     await expect(issueEngineeringRunnerUploadToken(
-      sqlReturning({ object_key: input.objectKey, status: "pending" }), task, input, undefined, 1_900_000_000,
+      sqlSequence([{ object_key: input.objectKey, status: "pending" }]), task, input, undefined, 1_900_000_000,
     )).resolves.toBeNull();
   });
 });
