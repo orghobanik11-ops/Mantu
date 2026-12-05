@@ -77,6 +77,30 @@ describe("Learning Master assessment API", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("keeps the 413 response when an oversized streamed body refuses cancellation", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(256 * 1024 + 1));
+      },
+      cancel() {
+        throw new Error("upstream stream refused cancellation");
+      },
+    });
+    const request = new Request("https://mantu.test/learning/chat", {
+      method: "POST",
+      body,
+      duplex: "half",
+    } as RequestInit);
+
+    const response = await handleLearningRequest(request,
+      { LEARNING_DATABASE_URL: "postgres://learning" },
+      { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(413);
+    expect(await response!.json()).toMatchObject({ error: "request_body_too_large", max_bytes: 256 * 1024 });
+    expect(calls).toHaveLength(0);
+  });
+
   it("creates an owner-scoped engineering run with dependency-aware outbox entries", async () => {
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = strings.join("?");
