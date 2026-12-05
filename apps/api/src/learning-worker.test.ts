@@ -42,6 +42,22 @@ describe("Learning Master worker lease fencing", () => {
     }, { LEARNING_DATABASE_URL: "postgres://learning" });
   }
 
+  it("retries the delivery when the database fails during the initial claim", async () => {
+    sql.mockImplementationOnce(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) throw new Error("temporary database outage");
+      return [];
+    });
+
+    await run();
+
+    expect(retry).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+    expect(ack).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+  });
+
   it("does not retry or mutate a job after its lease was reclaimed", async () => {
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = strings.join(" ");
