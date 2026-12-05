@@ -238,6 +238,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
           lease_expires_at = now() + interval '5 minutes', updated_at = now()
         where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
           and worker_id = ${workerId} and lease_expires_at > now()
+          and status = 'claimed'
         returning id
       `;
       if (!phaseTransition.length) {
