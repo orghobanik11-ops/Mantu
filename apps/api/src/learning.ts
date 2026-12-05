@@ -1430,8 +1430,8 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         `,
       ]);
       if (!owned.length) return json({ error: "pending_knowledge_item_not_found" }, 404);
-      publisherCount = Number(evidence[0]?.publishers ?? 0);
-      evidenceCount = Number(evidence[0]?.evidence_count ?? 0);
+      const publisherCount = Number(evidence[0]?.publishers ?? 0);
+      const evidenceCount = Number(evidence[0]?.evidence_count ?? 0);
       if (body.action === "corroborate" && !reviewed.length) {
         return json({ error: "independent_evidence_required",
           publishers: Number(evidence[0]?.publishers ?? 0),
