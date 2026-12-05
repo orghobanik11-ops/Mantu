@@ -144,10 +144,15 @@ export function createManifestBackedEngineeringRunnerArtifactReader(
       if (String(rows[0].sha256).toLowerCase() !== request.expectedSha256.toLowerCase()) {
         throw new Error("engineering_runner_artifact_manifest_digest_mismatch");
       }
-      const bytes = await objectStore.readObject(String(rows[0].object_key), MAX_BYTES);
+      const expectedSize = Number(rows[0].size_bytes);
+      if (!Number.isSafeInteger(expectedSize) || expectedSize < 1 || expectedSize > MAX_BYTES) {
+        throw new Error("engineering_runner_artifact_manifest_size_invalid");
+      }
+      // Enforce the manifest's exact byte ceiling while the object store streams,
+      // rather than allowing a larger object to consume the global 10 MiB budget.
+      const bytes = await objectStore.readObject(String(rows[0].object_key), expectedSize);
       if (bytes === null) return null;
-      const actualSize = bytes.byteLength;
-      if (actualSize !== Number(rows[0].size_bytes) || actualSize > MAX_BYTES) {
+      if (bytes.byteLength !== expectedSize) {
         throw new Error("engineering_runner_artifact_manifest_size_mismatch");
       }
       return bytes;
