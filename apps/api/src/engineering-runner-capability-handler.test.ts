@@ -73,4 +73,54 @@ describe("Engineering runner capability endpoint", () => {
     });
     expect(noUpload.status).toBe(503);
   });
+
+  it("cancels a streamed capability body immediately when it exceeds Content-Length", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(5));
+      },
+      cancel() { cancelled = true; },
+    });
+    const oversized = new Request("https://mantu.test/engineering/runner/artifacts/capability", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + control,
+        "content-type": "application/json",
+        "content-length": "4",
+      },
+      body: stream,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    const response = await handleEngineeringRunnerCapabilityRequest(oversized, {
+      sql: sqlSequence(), uploadHmacSecret: upload, runnerControlSecret: control,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "capability_request_size_mismatch" });
+    expect(cancelled).toBe(true);
+  });
+
+  it("maps a failed request stream to a bounded client error", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error("upstream stream failed"));
+      },
+    });
+    const failed = new Request("https://mantu.test/engineering/runner/artifacts/capability", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + control,
+        "content-type": "application/json",
+        "content-length": "4",
+      },
+      body: stream,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    const response = await handleEngineeringRunnerCapabilityRequest(failed, {
+      sql: sqlSequence(), uploadHmacSecret: upload, runnerControlSecret: control,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "capability_request_body_invalid" });
+  });
+
 });
