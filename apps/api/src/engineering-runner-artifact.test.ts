@@ -68,7 +68,7 @@ describe("task-scoped runner artifact retrieval", () => {
       reader, { ...request, expectedSha256: expected }, expected,
     ))
       .resolves.toEqual({ sha256: expected, sizeBytes: bytes.byteLength });
-    expect(reader.readArtifact).toHaveBeenCalledWith(request);
+    expect(reader.readArtifact).toHaveBeenCalledWith({ ...request, expectedSha256: expected });
   });
 
   it("rejects a mismatch between the manifest lookup digest and verifier digest before storage access", async () => {
