@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { persistEngineeringReview } from "./engineering-review-store.js";
+import { loadEngineeringReviewsForCommit, persistEngineeringReview } from "./engineering-review-store.js";
 
 const task = {
   task_id: "33333333-3333-4333-8333-333333333333",
@@ -37,6 +37,20 @@ describe("durable engineering reviewer persistence", () => {
     expect(query.indexOf("for update of t")).toBeLessThan(query.indexOf("for update of r"));
     expect(query).toContain("on conflict do nothing");
     expect(query).toContain("response_sha256");
+  });
+
+  it("loads durable reviews under the same explicit task-first lease lock order", async () => {
+    const sql = mockSql([[
+      { reviewerId: "gemini:reviewer", provider: "gemini", modelId: "gemini-review", requestId: "req-g", verdict: "approve" },
+      { reviewerId: "openrouter:reviewer", provider: "openrouter", modelId: "or-review", requestId: "req-or", verdict: "approve" },
+    ]]);
+    await expect(loadEngineeringReviewsForCommit(sql, task as any, base, review.patchSha256))
+      .resolves.toHaveLength(2);
+    const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
+    expect(query).toContain("locked_task as materialized");
+    expect(query).toContain("for update of t");
+    expect(query).toContain("for update of r");
+    expect(query.indexOf("for update of t")).toBeLessThan(query.indexOf("for update of r"));
   });
 
   it("returns false when lease or metered usage is missing", async () => {
