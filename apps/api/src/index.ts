@@ -850,14 +850,23 @@ export default {
         }
         if (batch.queue === "mantu-tasks-dlq") {
           await sql`
-            update public.agent_tasks
-            set status = 'failed', error_report = coalesce(error_report, 'Moved to dead-letter queue after retry limit'), completed_at = now()
-            where workflow_run_id = ${workflow_run_id}::uuid
-              and status not in ('completed', 'failed', 'cancelled')
-          `;
-          await sql`
-            update public.workflow_runs set status = 'failed', completed_at = now()
-            where id = ${workflow_run_id}::uuid and status <> 'completed'
+            with failed_tasks as (
+              update public.agent_tasks
+              set status = 'failed',
+                  error_report = coalesce(error_report, 'Moved to dead-letter queue after retry limit'),
+                  completed_at = now()
+              where workflow_run_id = ${workflow_run_id}::uuid
+                and status not in ('completed', 'failed', 'cancelled')
+              returning workflow_run_id
+            ), failed_workflow as (
+              update public.workflow_runs
+              set status = 'failed', completed_at = now()
+              where id = ${workflow_run_id}::uuid
+                and status in ('queued', 'running')
+                and exists (select 1 from failed_tasks)
+              returning id
+            )
+            select id from failed_workflow
           `;
           message.ack();
           continue;
