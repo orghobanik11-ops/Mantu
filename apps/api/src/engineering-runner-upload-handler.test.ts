@@ -276,4 +276,55 @@ describe("Engineering runner authenticated evidence upload", () => {
     expect(bucket.get).toHaveBeenCalledOnce();
   });
 
+
+  it("returns an idempotent success for a ready manifest after rechecking both copies", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = {
+      put: vi.fn(),
+      get: vi.fn(async () => ({
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        }),
+      })),
+    };
+    const sql = mockSql([[{ object_key: claims.objectKey, status: "ready" }]]);
+    const response = await handleEngineeringRunnerUpload(request(signed.token), {
+      sql, bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: "recovered", size_bytes: bytes.byteLength, etag: null,
+    });
+    expect(bucket.put).not.toHaveBeenCalled();
+    expect(bucket.get).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a changed retry body for an already-ready manifest", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = {
+      put: vi.fn(),
+      get: vi.fn(async () => ({
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        }),
+      })),
+    };
+    const response = await handleEngineeringRunnerUpload(
+      request(signed.token, new TextEncoder().encode("evil")),
+      {
+        sql: mockSql([[{ object_key: claims.objectKey, status: "ready" }]]),
+        bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+      },
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "upload_ready_object_unverified" });
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+
 });
