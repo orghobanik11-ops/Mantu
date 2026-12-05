@@ -12,6 +12,8 @@ describe("engineering dependency failure propagation", () => {
     const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
     expect(query).toContain("with recursive candidate_runs");
     expect(query).toContain("locked_tasks as materialized");
+    expect(query).toContain("locked_runs as materialized");
+    expect(query).toContain("for update of run");
     expect(query).toContain("for update of task");
     expect(query).not.toContain("for update of task skip locked");
     expect(query).toContain("blocked_tree");
