@@ -78,6 +78,34 @@ describe("Engineering runner authenticated evidence upload", () => {
     expect(bucket.put).not.toHaveBeenCalled();
   });
 
+  it("stops a streamed body as soon as it exceeds the signed byte limit", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = { put: vi.fn(async () => ({ etag: "unused" })) };
+    const oversizedBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(5));
+        controller.close();
+      },
+    });
+    const oversizedRequest = new Request("https://mantu.test/engineering/runner/artifacts", {
+      method: "PUT",
+      headers: {
+        authorization: "Bearer " + signed.token,
+        "content-length": String(claims.sizeBytes),
+        "content-type": "application/octet-stream",
+      },
+      body: oversizedBody,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    const response = await handleEngineeringRunnerUpload(oversizedRequest, {
+      sql: mockSql([[{ object_key: claims.objectKey, status: "pending" }]]),
+      bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "upload_body_size_mismatch" });
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+
   it("rejects missing capability and invalid lease/manifest without touching storage", async () => {
     const bucket = { put: vi.fn() };
     const missing = await handleEngineeringRunnerUpload(new Request("https://mantu.test/engineering/runner/artifacts", {
