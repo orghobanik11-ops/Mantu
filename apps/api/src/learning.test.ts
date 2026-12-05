@@ -39,6 +39,32 @@ describe("Learning Master assessment API", () => {
     });
   });
 
+  it("creates curriculum topics and audit record in one atomic statement", async () => {
+    const curriculumId = "00000000-0000-4000-8000-000000000082";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("with created as") && query.includes("audit_insert as")) {
+        return [{ id: curriculumId, topic_count: 6 }];
+      }
+      return [];
+    });
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/curricula", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ topic: "PostgreSQL fundamentals", description: "Learn database foundations." }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" },
+    { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(201);
+    expect(await response!.json()).toMatchObject({ curriculum_id: curriculumId, topic_count: 6, status: "created" });
+    const write = calls.find(call => call.query.includes("with created as"));
+    expect(write?.query).toContain("insert into learning.curriculum_topics");
+    expect(write?.query).toContain("insert into learning.audit_events");
+    expect(write?.query).toContain("cross join audit_insert");
+    expect(calls.filter(call => call.query.includes("curriculum.created"))).toHaveLength(1);
+  });
+
   it("rejects oversized Learning API request bodies before parsing or database access", async () => {
     const oversized = "x".repeat(256 * 1024 + 1);
     const response = await handleLearningRequest(new Request("https://mantu.test/learning/chat", {
