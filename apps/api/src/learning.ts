@@ -76,7 +76,9 @@ async function enforceLearningBodyLimit(request: Request, maxBytes = 256 * 1024)
       if (done) break;
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel();
+        // Cancellation is best-effort: a broken upstream stream must not
+        // downgrade a confirmed size violation from 413 to 400.
+        void reader.cancel().catch(() => undefined);
         return json({ error: "request_body_too_large", max_bytes: maxBytes }, 413);
       }
       chunks.push(value);
