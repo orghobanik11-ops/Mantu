@@ -725,10 +725,25 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         try {
           await env.LEARNING_QUEUE.send({ job_id: jobId, owner_user_id: ownerId }, { contentType: "json" });
         } catch {
-          await sql`update learning.jobs set status = 'failed', last_error = 'Queue dispatch failed', completed_at = now(), updated_at = now() where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid`;
+          // Queue send failures can be ambiguous: the provider may have accepted
+          // the message before the client timed out. Never overwrite a job that
+          // a worker has already claimed or completed.
           await sql`
-            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-            values (${ownerId}::uuid, 'user', 'learning_job.dispatch_failed', 'learning_job', ${jobId}, '{}'::jsonb)
+            with dispatch_failed as (
+              update learning.jobs
+              set status = 'failed', last_error = 'Queue dispatch failed',
+                  completed_at = now(), updated_at = now()
+              where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+                and status = 'queued' and worker_id is null and lease_expires_at is null
+              returning id
+            ),
+            audit_insert as (
+              insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+              select ${ownerId}::uuid, 'user', 'learning_job.dispatch_failed', 'learning_job', ${jobId}, '{}'::jsonb
+              from dispatch_failed
+              returning id
+            )
+            select id from dispatch_failed
           `;
           return json({ error: "learning_job_dispatch_failed" }, 502);
         }
