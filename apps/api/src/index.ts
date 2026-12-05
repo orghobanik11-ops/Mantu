@@ -368,17 +368,26 @@ export default {
           insert into public.messages (conversation_id, role, content, status)
           values (${conversationId}::uuid, 'user', ${body.prompt.trim()}, 'completed')
         `;
+        const queueMessages = specialistTasks.length
+          ? specialistTasks.map(specialist => ({ workflow_run_id: workflowId, task_id: specialist.id }))
+          : [{ workflow_run_id: workflowId, task_id: taskId, ...(reviewerTaskId ? { reviewer_task_id: reviewerTaskId } : {}) }];
         try {
-          for (const specialist of specialistTasks) {
-            await env.TASK_QUEUE.send({ workflow_run_id: workflowId, task_id: specialist.id }, { contentType: "json" });
-          }
-          if (!specialistTasks.length) {
-            await env.TASK_QUEUE.send({ workflow_run_id: workflowId, task_id: taskId, ...(reviewerTaskId ? { reviewer_task_id: reviewerTaskId } : {}) }, { contentType: "json" });
+          for (const message of queueMessages) {
+            await env.TASK_QUEUE.send(message, { contentType: "json" });
           }
         } catch (queueError) {
-          await sql`update public.agent_tasks set status = 'failed', error_report = 'Queue send failed', completed_at = now() where workflow_run_id = ${workflowId}::uuid`;
-          await sql`update public.workflow_runs set status = 'failed', completed_at = now() where id = ${workflowId}::uuid`;
-          throw queueError;
+          // Queue send errors are ambiguous: earlier sends, or the failing send,
+          // may already be accepted. Redeliver the full idempotent batch once.
+          // The worker's database claim is the deduplication boundary.
+          try {
+            for (const message of queueMessages) {
+              await env.TASK_QUEUE.send(message, { contentType: "json" });
+            }
+          } catch {
+            // Keep tasks/workflow non-terminal. A later queue delivery can still
+            // claim them; never mark a possibly delivered task failed here.
+            throw queueError;
+          }
         }
         return json({ workflow_run_id: workflowId, task_id: taskId, specialist_task_ids: specialistTasks.map(task => task.id), reviewer_task_id: reviewerTaskId ?? null, conversation_id: conversationId, status: "queued", plan }, 202);
       } catch (error) {
