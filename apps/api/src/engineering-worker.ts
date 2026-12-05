@@ -128,7 +128,8 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
         and not exists (select 1 from unnest(t.depends_on) as dep(dependency_id)
           left join learning.engineering_tasks dependency on dependency.id = dep.dependency_id and dependency.run_id = t.run_id
           where dependency.id is null or dependency.status <> 'completed')
-      for update of t skip locked limit 1
+      limit 1
+      for update of t skip locked
     ),
     locked_run as materialized (
       select r.id, r.owner_user_id, r.status
