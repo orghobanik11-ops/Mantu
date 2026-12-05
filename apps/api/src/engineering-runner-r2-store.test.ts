@@ -54,6 +54,20 @@ describe("Engineering runner R2 object-store adapter", () => {
     expect(cancelled).toBe(true);
   });
 
+  it("cancels an object stream that yields a non-byte chunk", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue("not-bytes" as unknown as Uint8Array);
+      },
+      cancel() { cancelled = true; },
+    });
+    const store = createEngineeringRunnerR2ObjectStore({ get: async () => ({ body }) });
+    await expect(store.readObject(key, 64))
+      .rejects.toThrow("engineering_runner_r2_chunk_invalid");
+    expect(cancelled).toBe(true);
+  });
+
   it("rejects an object without a readable body", async () => {
     const store = createEngineeringRunnerR2ObjectStore({ get: async () => ({ body: null }) });
     await expect(store.readObject(key, 64))
