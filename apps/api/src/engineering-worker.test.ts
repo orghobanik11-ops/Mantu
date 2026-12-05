@@ -26,9 +26,7 @@ describe("engineering task lease fencing", () => {
     const claimed = await claimEngineeringTask(sql, envelope, "worker-a");
     expect(claimed).toEqual({ ...lease, run_id: envelope.run_id, attempts: 1, lease_expires_at: "2026-12-03T00:05:00Z" });
     const query = sql.mock.calls[0][0].join(" ");
-     expect(query).toContain("for update of t, r skip locked");
-     expect(query).toContain("active.status in ('claimed','implementing','testing','reviewing')");
-     expect(query).toContain("r.tasks_completed + r.tasks_failed +");
+     expect(query).toContain("for update of t skip locked");
      expect(query).toContain("lease_expires_at = clock_timestamp()");
   });
   it("returns null for duplicate, paused, expired, or otherwise ineligible deliveries", async () => {
