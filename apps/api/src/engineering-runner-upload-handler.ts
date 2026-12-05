@@ -23,21 +23,32 @@ async function readBoundedBody(request: Request, expectedSize: number): Promise<
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let cancelled = false;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       if (!(value instanceof Uint8Array)) {
-        await reader.cancel("engineering_upload_chunk_invalid");
         throw new Error("engineering_upload_chunk_invalid");
       }
       total += value.byteLength;
       if (total > expectedSize || total > MAX_BYTES) {
+        cancelled = true;
         await reader.cancel("engineering_upload_body_too_large");
         return null;
       }
       if (value.byteLength) chunks.push(value);
     }
+  } catch (error) {
+    if (!cancelled) {
+      try {
+        cancelled = true;
+        await reader.cancel("engineering_upload_body_read_failed");
+      } catch {
+        // Preserve the original stream or validation error.
+      }
+    }
+    throw error;
   } finally {
     reader.releaseLock();
   }
