@@ -144,8 +144,8 @@ describe("Engineering scheduled dispatch safety", () => {
     expect(recoverExpiredEngineeringLeases).toHaveBeenCalledTimes(1);
     expect(reconcileEngineeringRunBudgets).toHaveBeenCalledTimes(1);
     expect(propagateEngineeringDependencyFailures).toHaveBeenCalledTimes(1);
-    expect(recoverExpiredEngineeringLeases.mock.invocationCallOrder[0]).toBeLessThan(reconcileEngineeringRunBudgets.mock.invocationCallOrder[0]);
-    expect(reconcileEngineeringRunBudgets.mock.invocationCallOrder[0]).toBeLessThan(propagateEngineeringDependencyFailures.mock.invocationCallOrder[0]);
+    expect(vi.mocked(recoverExpiredEngineeringLeases).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(reconcileEngineeringRunBudgets).mock.invocationCallOrder[0]);
+    expect(vi.mocked(reconcileEngineeringRunBudgets).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(propagateEngineeringDependencyFailures).mock.invocationCallOrder[0]);
     expect(processEngineeringOutbox).not.toHaveBeenCalled();
     expect(queue.send).not.toHaveBeenCalled();
   });
