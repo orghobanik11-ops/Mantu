@@ -149,6 +149,34 @@ describe("Learning Master assessment API", () => {
     expect(update!.query).toContain("status in ('queued','running')");
   });
 
+  it("requeues acknowledged and in-flight outbox rows when resuming queued or retry-wait tasks", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("engineering_run.resumed")) {
+        return [{ id: "00000000-0000-4000-8000-000000000010", dispatch_rows_created: 2 }];
+      }
+      return [];
+    });
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/engineering-runs/00000000-0000-4000-8000-000000000010/resume",
+      { method: "POST" },
+    ), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(200);
+    expect(await response!.json()).toMatchObject({ status: "queued", dispatch_rows_created: 2 });
+    const resume = calls.find(call => call.query.includes("engineering_run.resumed"));
+    expect(resume!.query).toContain("t.status in ('queued','retry_wait')");
+    expect(resume!.query).toContain("t.next_run_at");
+    expect(resume!.query).toContain("on conflict (idempotency_key) do update");
+    expect(resume!.query).toContain("set status = 'pending'");
+    expect(resume!.query).toContain("status in ('sent','dispatching','failed')");
+    expect(resume!.query).toContain("attempts < 10");
+    expect(resume!.query).toContain("lease_expires_at = null");
+    expect(resume!.query).toContain("sent_at = null");
+    expect(resume!.query).toContain("greatest(learning.engineering_task_outbox.next_attempt_at, excluded.next_attempt_at)");
+  });
+
   it("cancels an engineering run, clears leases, and cancels pending outbox entries", async () => {
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = strings.join("?");
