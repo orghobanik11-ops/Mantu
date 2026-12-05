@@ -31,6 +31,11 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
           and (outbox.status in ('pending','failed')
             or (outbox.status = 'dispatching' and outbox.lease_expires_at < clock_timestamp()))
       )
+      and exists (
+        select 1 from learning.engineering_runs run
+        where run.id = task.run_id and run.owner_user_id = task.owner_user_id
+          and run.status in ('queued','running')
+      )
       order by task.id
       limit 100
       for update of task skip locked
