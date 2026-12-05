@@ -1,0 +1,54 @@
+# Engineering Runner Integration and Enablement Gate
+
+## Current safety state
+
+The Engineering Queue producer exists, but a reviewed isolated runner and a production queue consumer are not wired. The API therefore hard-codes `ENGINEERING_CONSUMER_WIRED = false`. Do not change this constant or set `ENGINEERING_DISPATCH_ENABLED=true` as a substitute for completing the integration.
+
+The consumer core, Ed25519 attestation verifier, lease-fenced artifact manifest, artifact reader interface, independent review store, and feature-branch-only GitHub executor are implemented as primitives. They are not a deployed end-to-end runner.
+
+## Required trust boundaries
+
+1. **Orchestrator/API Worker** — owns user identity, task/run budgets, task leases, the trusted Ed25519 public key, and the read-only artifact-storage credential. It must never receive the runner private signing key.
+2. **Isolated runner** — executes one claimed task in a disposable environment. Its private signing key stays inside the runner secret store. It must not receive the database owner credential, Cloudflare deployment credentials, or unrestricted repository credentials.
+3. **Evidence object storage** — use a dedicated private bucket for Engineering evidence, not the general user-upload bucket. Objects must be create-only, immutable, task-scoped, and capped at 10 MiB. Upload and read credentials must be separate.
+4. **Learning database** — the runner may reserve/finalize only its task's artifact manifest using a lease-scoped interface. It must not receive broad database-owner access.
+
+## Required runner execution contract
+
+For each task, the runner must:
+
+1. Receive a validated queue envelope and claim a live task lease through the consumer.
+2. Create an ephemeral workspace from the exact expected base commit. Do not mount host paths, Docker sockets, deployment credentials, or persistent workspaces.
+3. Apply only patches accepted by `engineering-patch-policy.ts`; reject migrations, deployment configuration, dependency manifests, secrets, hidden paths, symlinks, and paths outside the approved roots.
+4. Run every command in `ENGINEERING_REQUIRED_RUNNER_COMMANDS` in a clean, bounded environment. Record exact command, exit code, timestamps, and bounded output. A successful attestation is permitted only for exit code zero.
+5. Hash the exact evidence bytes with SHA-256, reserve the canonical manifest row under the current lease, upload to the dedicated bucket using create-only semantics, then finalize the manifest under the same live lease.
+6. Sign the canonical attestation payload with Ed25519 inside the runner. The payload must bind run, task, owner, base SHA, patch SHA, command, evidence digest, and short validity window.
+7. Return only bounded structured results and signed attestations. Never return secrets, raw environment variables, or unrestricted logs.
+
+The consumer must independently verify the signature using its worker-controlled public key, re-read the ready manifest object, recompute the evidence digest, and persist the attestation under the active lease. A runner-supplied digest or URL is never sufficient evidence.
+
+## Independent review and repository write gate
+
+- Obtain two durable reviews from distinct providers and distinct request IDs.
+- Persist provider usage before accepting reviewer output.
+- Load the reviews again from the database for the exact base SHA and patch SHA.
+- Only the reviewed GitHub executor may write to `mantu/engineering/<run-id>`; it must use a non-force branch update and reject stale heads.
+- Never write to the default branch, deploy, merge, or apply database migrations from the runner.
+
+## Enablement checklist
+
+Do not enable dispatch until every item is verified:
+
+- [ ] A separate runner service is deployed with disposable, resource-limited execution.
+- [ ] Runner egress is restricted to required provider, GitHub, and evidence-storage endpoints.
+- [ ] A dedicated private Engineering evidence bucket exists and is not shared with user uploads.
+- [ ] Upload and read credentials are distinct, scoped, stored as secrets, and absent from logs.
+- [ ] The runner private signing key and API trusted public key are generated and independently checked.
+- [ ] Development-only migrations 005, 006, and 007 have been reviewed and applied to the isolated development database.
+- [ ] Manifest reserve/upload/finalize/read has end-to-end tests, including expired lease, duplicate key, digest mismatch, oversize object, and cross-owner access.
+- [ ] The actual Queue consumer is bound and uses the reviewed executor, trusted public key, and manifest-backed reader.
+- [ ] Failure, redelivery, duplicate delivery, lease expiry, budget exhaustion, and worker shutdown have been tested.
+- [ ] Health/readiness reports the consumer as wired only after the deployed consumer is verified.
+- [ ] A human explicitly approves enabling Engineering dispatch.
+
+Until all checks pass, keep the dispatch gate closed. A configured Queue binding alone is not proof that a consumer exists.
