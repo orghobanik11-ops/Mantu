@@ -863,6 +863,7 @@ export default {
             inner join public.workflow_runs w on w.id = t.workflow_run_id
             where t.id = ${task_id}::uuid
               and w.id = ${workflow_run_id}::uuid
+              and w.status in ('queued', 'running')
               and t.status in ('queued', 'reviewing')
             for update of t skip locked
           )
@@ -898,7 +899,7 @@ export default {
         const role = typeof input.role === "string" ? input.role : "master_brain";
         await sql`
           update public.workflow_runs set status = 'running', started_at = coalesce(started_at, now())
-          where id = ${workflow_run_id}::uuid
+          where id = ${workflow_run_id}::uuid and status in ('queued', 'running')
         `;
 
         // Specialist tasks execute independently; Master Brain waits for all dependencies.
@@ -1104,18 +1105,18 @@ export default {
           if (current[0]?.status !== "reviewing" && current[0]?.status !== "completed") {
             await sql`
               update public.agent_tasks set status = 'queued', error_report = ${safeError(error)}
-              where id = ${task_id}::uuid and status <> 'completed'
+              where id = ${task_id}::uuid and status in ('running', 'reviewing')
             `;
           }
           if (reviewer_task_id && UUID_RE.test(reviewer_task_id)) {
             await sql`
               update public.agent_tasks set status = 'queued', error_report = ${safeError(error)}
-              where id = ${reviewer_task_id}::uuid and status <> 'completed'
+              where id = ${reviewer_task_id}::uuid and status in ('running', 'reviewing')
             `;
           }
           await sql`
             update public.workflow_runs set status = 'queued'
-            where id = ${workflow_run_id}::uuid and status <> 'completed'
+            where id = ${workflow_run_id}::uuid and status in ('queued', 'running')
           `;
           if (current[0]?.status === "completed") await enqueueMasterIfReady(workflow_run_id);
         } catch {}
