@@ -75,6 +75,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
       message.ack();
       continue;
     }
+    let workerId: string | null = null;
     try {
       if (batch.queue === "mantu-learning-dlq") {
         await sql`
@@ -92,7 +93,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         continue;
       }
 
-      const workerId = crypto.randomUUID();
+      workerId = crypto.randomUUID();
       const claimed = await sql`
         update learning.jobs
         set status = 'claimed', worker_id = ${workerId}, attempts = attempts + 1,
@@ -299,6 +300,10 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         continue;
       }
     } catch {
+      if (!workerId) {
+        message.retry({ delaySeconds: 60 });
+        continue;
+      }
       const current = await sql`
         select attempts, max_attempts from learning.jobs
         where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
