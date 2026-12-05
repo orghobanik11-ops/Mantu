@@ -157,7 +157,7 @@ describe("Learning Master assessment API", () => {
       if (query.includes("update learning.engineering_runs") && query.includes("status = 'queued'")) {
         return [{ id: "00000000-0000-4000-8000-000000000010", owner_user_id: ownerId }];
       }
-      if (query.includes("engineering_run.resumed")) return [{ dispatch_rows_created: 2 }];
+      if (query.includes("engineering_run.resumed")) return [{ dispatch_rows_created: 2, dispatch_rows_exhausted: 1 }];
       return [];
     });
     const response = await handleLearningRequest(new Request(
@@ -165,7 +165,7 @@ describe("Learning Master assessment API", () => {
       { method: "POST" },
     ), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
     expect(response!.status).toBe(200);
-    expect(await response!.json()).toMatchObject({ status: "queued", dispatch_rows_created: 2 });
+    expect(await response!.json()).toMatchObject({ status: "queued", dispatch_rows_created: 2, dispatch_rows_exhausted: 1 });
     const runFence = calls.find(call => call.query.includes("update learning.engineering_runs") && call.query.includes("status = 'queued'"));
     const resume = calls.find(call => call.query.includes("engineering_run.resumed"));
     expect(runFence!.query).toContain("status in ('paused','queued')");
@@ -175,9 +175,10 @@ describe("Learning Master assessment API", () => {
     expect(resume!.query).toContain("t.status in ('queued','retry_wait')");
     expect(resume!.query).toContain("t.next_run_at");
     expect(resume!.query).toContain("on conflict (idempotency_key) do update");
-    expect(resume!.query).toContain("set status = 'pending'");
+    expect(resume!.query).toContain("then 'failed' else 'pending' end");
+    expect(resume!.query).toContain("engineering_dispatch_attempts_exhausted");
     expect(resume!.query).toContain("status in ('sent','dispatching','failed')");
-    expect(resume!.query).toContain("attempts < 10");
+    expect(resume!.query).toContain("attempts >= 10");
     expect(resume!.query).toContain("lease_expires_at = null");
     expect(resume!.query).toContain("sent_at = null");
     expect(resume!.query).toContain("greatest(learning.engineering_task_outbox.next_attempt_at, excluded.next_attempt_at)");
