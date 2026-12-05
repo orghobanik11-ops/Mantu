@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { providerEnv } from "./index";
 import { checkDatabase } from "@mantu/db";
 import { providerStatus } from "@mantu/ai-router";
+import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 
 vi.mock("@mantu/db", () => ({
   createDatabase: vi.fn(),
@@ -17,6 +18,9 @@ vi.mock("@mantu/orchestrator", () => ({
   masterBrainSystemPrompt: vi.fn(() => "Master Brain"),
   specialistAgentTypes: vi.fn(() => []),
 }));
+vi.mock("./engineering-dispatcher.js", () => ({ processEngineeringOutbox: vi.fn() }));
+vi.mock("./engineering-recovery.js", () => ({ recoverExpiredEngineeringLeases: vi.fn() }));
+vi.mock("./engineering-run-reconciliation.js", () => ({ reconcileEngineeringRunBudgets: vi.fn() }));
 
 const providerCounts = {
   total: 11,
@@ -74,6 +78,19 @@ describe("Engineering Queue fail-closed routing", () => {
       messages: [{ body: {}, ack: vi.fn(), retry }],
     } as any, {} as any);
     expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+  });
+});
+
+describe("Engineering scheduled dispatch safety", () => {
+  it("does not publish outbox work when the feature flag is enabled but the consumer is not wired", async () => {
+    const queue = { send: vi.fn() };
+    await worker.scheduled({} as any, {
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
+      ENGINEERING_DISPATCH_ENABLED: "true",
+      ENGINEERING_QUEUE: queue,
+    } as any);
+    expect(processEngineeringOutbox).not.toHaveBeenCalled();
+    expect(queue.send).not.toHaveBeenCalled();
   });
 });
 
