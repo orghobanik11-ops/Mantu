@@ -130,6 +130,31 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         returning id, topic_id, job_type, attempts, max_attempts, input
       `;
       if (!claimed.length) {
+        // A worker may crash after consuming the final attempt. Once its lease
+        // expires, close that job instead of retrying an unclaimable queue item.
+        const exhausted = await sql`
+          with failed_job as (
+            update learning.jobs
+            set status = 'failed', last_error = 'learning_job_attempts_exhausted',
+                lease_expires_at = null, completed_at = now(), updated_at = now()
+            where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+              and attempts >= max_attempts and next_run_at <= now()
+              and status not in ('published','rejected','failed','paused')
+              and (lease_expires_at is null or lease_expires_at <= now())
+            returning id
+          ),
+          audit_insert as (
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            select ${ownerId}::uuid, 'worker', 'learning_job.attempts_exhausted', 'learning_job', ${jobId}, '{}'::jsonb
+            from failed_job
+            returning id
+          )
+          select id from failed_job
+        `;
+        if (exhausted.length) {
+          message.ack();
+          continue;
+        }
         const current = await sql`
           select status, next_run_at, lease_expires_at from learning.jobs
           where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid limit 1
