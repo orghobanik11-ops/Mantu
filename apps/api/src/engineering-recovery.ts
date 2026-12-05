@@ -115,6 +115,7 @@ export async function recoverExpiredEngineeringLeases(
           updated_at = now()
       from run_counts c
       where r.id = c.run_id and r.owner_user_id = c.owner_user_id
+        and r.status in ('running','queued')
       returning r.id
     ),
     audit as (
