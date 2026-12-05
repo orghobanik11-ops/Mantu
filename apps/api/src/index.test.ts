@@ -251,8 +251,8 @@ describe("Platform Queue completion fencing", () => {
       if (query.includes("select task_name")) return [];
       if (query.includes("select role, content")) return [];
       if (query.includes("select category, content")) return [];
-      if (query.includes("update public.agent_tasks as task") && query.includes("returning task.id")) return [{ id: taskId }];
       if (query.includes("with task_completed as")) return [{ id: workflowId }];
+      if (query.includes("update public.agent_tasks as task") && query.includes("returning task.id")) return [{ id: taskId }];
       return [];
     });
     vi.mocked(createDatabase).mockReturnValue({ sql } as any);
