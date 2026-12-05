@@ -79,9 +79,29 @@ describe("runner artifact manifest", () => {
       expectedSha256: digest,
     });
     expect(bytes).toEqual(new TextEncoder().encode("hello"));
-    expect(objectStore.readObject).toHaveBeenCalledWith(objectKey, 10 * 1024 * 1024);
+    expect(objectStore.readObject).toHaveBeenCalledWith(objectKey, 5);
     expect(sql.mock.calls[0][0].join(" ")).toContain("a.status = 'ready'");
     expect(sql.mock.calls[0][0].join(" ")).toContain("lease_expires_at > clock_timestamp()");
+  });
+
+  it("uses the manifest byte size as the streaming object-store limit", async () => {
+    const sql = mockSql([[
+      { object_key: objectKey, sha256: digest, size_bytes: 5 },
+    ]]);
+    const objectStore = { readObject: vi.fn(async (_key: string, maxBytes: number) => {
+      expect(maxBytes).toBe(5);
+      throw new Error("engineering_runner_r2_object_too_large");
+    }) };
+    const reader = createManifestBackedEngineeringRunnerArtifactReader(sql, objectStore);
+    await expect(reader.readArtifact({
+      runId: task.run_id,
+      taskId: task.task_id,
+      ownerUserId: task.owner_user_id,
+      leaseToken: task.lease_token,
+      attestationId,
+      expectedSha256: digest,
+    })).rejects.toThrow("engineering_runner_r2_object_too_large");
+    expect(objectStore.readObject).toHaveBeenCalledOnce();
   });
 
   it("fails closed when the manifest digest differs from the signed digest", async () => {
