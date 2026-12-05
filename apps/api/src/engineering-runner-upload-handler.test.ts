@@ -327,4 +327,33 @@ describe("Engineering runner authenticated evidence upload", () => {
     expect(bucket.put).not.toHaveBeenCalled();
   });
 
+
+  it("cancels an upload stream that yields a non-byte chunk", async () => {
+    const signed = await tokenFor(claims);
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue("not-bytes" as unknown as Uint8Array);
+      },
+      cancel() { cancelled = true; },
+    });
+    const invalidRequest = new Request("https://mantu.test/engineering/runner/artifacts", {
+      method: "PUT",
+      headers: {
+        authorization: "Bearer " + signed.token,
+        "content-length": String(claims.sizeBytes),
+        "content-type": "application/octet-stream",
+      },
+      body,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    const response = await handleEngineeringRunnerUpload(invalidRequest, {
+      sql: mockSql([[{ object_key: claims.objectKey, status: "pending" }]]),
+      bucket: { put: vi.fn() }, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "upload_body_invalid" });
+    expect(cancelled).toBe(true);
+  });
+
 });
