@@ -61,6 +61,27 @@ describe("Learning Master worker lease fencing", () => {
     expect(calls.some(call => call.query.includes("set status = 'queued', last_error"))).toBe(false);
   });
 
+  it("fails an exhausted job after its final worker lease expires", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) return [];
+      if (query.includes("with failed_job as")) return [{ id: jobId }];
+      return [];
+    });
+
+    await run();
+
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    const exhausted = calls.find(call => call.query.includes("with failed_job as"));
+    expect(exhausted).toBeDefined();
+    expect(exhausted!.query).toContain("attempts >= max_attempts");
+    expect(exhausted!.query).toContain("lease_expires_at is null or lease_expires_at <= now()");
+    expect(exhausted!.query).toContain("from failed_job");
+    expect(exhausted!.values).toContain("learning_job_attempts_exhausted");
+  });
+
   it("fences the retry update against worker changes and lease expiry", async () => {
     await run();
 
