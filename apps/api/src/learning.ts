@@ -1314,35 +1314,54 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         if (!["https:", "http:"].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error("invalid");
         uri = parsed.toString();
       } catch { return json({ error: "source_uri_must_be_http_or_https" }, 400); }
-      const owned = await sql`
-        select id, verification_status from learning.knowledge_items
-        where id = ${body.knowledge_id}::uuid and owner_user_id = ${ownerId}::uuid limit 1
-      `;
-      if (!owned.length) return json({ error: "knowledge_item_not_found" }, 404);
-      if (owned[0].verification_status !== "unverified") return json({ error: "knowledge_item_not_pending_review" }, 409);
       const excerpt = body.excerpt.trim();
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(excerpt));
       const contentHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-      const created = await sql`
-        with source as (
-          insert into learning.evidence_sources
-            (owner_user_id, source_kind, uri, title, publisher, license, content_hash, metadata)
-          values (${ownerId}::uuid, ${body.source_kind}, ${uri}, ${body.title.trim()},
-            ${body.publisher.trim()}, ${typeof body.license === "string" ? body.license.trim().slice(0, 300) : null},
-            ${contentHash}, ${JSON.stringify({ excerpt, submitted_by: "owner_review", fetched_automatically: false })}::jsonb)
-          returning id
-        ), linked as (
-          insert into learning.knowledge_evidence (knowledge_id, evidence_id, relation)
-          select ${body.knowledge_id}::uuid, source.id, 'supports' from source
-          on conflict do nothing returning evidence_id
-        )
-        select source.id from source
-      `;
-      await sql`
-        insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-        values (${ownerId}::uuid, 'user', 'knowledge.evidence_added', 'knowledge', ${body.knowledge_id},
-          ${JSON.stringify({ source_kind: body.source_kind, publisher: body.publisher.trim(), content_hash: contentHash })}::jsonb)
-      `;
+      // Serialize evidence admission with review by locking the parent knowledge row.
+      const [locked] = await sql.transaction([
+        sql`
+          select id, verification_status from learning.knowledge_items
+          where id = ${body.knowledge_id}::uuid and owner_user_id = ${ownerId}::uuid
+          for update
+        `,
+        sql`
+          with source as (
+            insert into learning.evidence_sources
+              (owner_user_id, source_kind, uri, title, publisher, license, content_hash, metadata)
+            select ${ownerId}::uuid, ${body.source_kind}, ${uri}, ${body.title.trim()},
+              ${body.publisher.trim()}, ${typeof body.license === "string" ? body.license.trim().slice(0, 300) : null},
+              ${contentHash}, ${JSON.stringify({ excerpt, submitted_by: "owner_review", fetched_automatically: false })}::jsonb
+            where exists (
+              select 1 from learning.knowledge_items
+              where id = ${body.knowledge_id}::uuid and owner_user_id = ${ownerId}::uuid
+                and verification_status = 'unverified'
+            )
+            returning id
+          ), linked as (
+            insert into learning.knowledge_evidence (knowledge_id, evidence_id, relation)
+            select ${body.knowledge_id}::uuid, source.id, 'supports' from source
+            on conflict do nothing returning evidence_id
+          ), audit as (
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            select ${ownerId}::uuid, 'user', 'knowledge.evidence_added', 'knowledge', ${body.knowledge_id},
+              ${JSON.stringify({ source_kind: body.source_kind, publisher: body.publisher.trim(), content_hash: contentHash })}::jsonb
+            from linked returning id
+          )
+          select source.id from source inner join linked on linked.evidence_id = source.id
+          inner join audit on true
+        `,
+      ]);
+      if (!locked.length) {
+        const exists = await sql`
+          select verification_status from learning.knowledge_items
+          where id = ${body.knowledge_id}::uuid and owner_user_id = ${ownerId}::uuid limit 1
+        `;
+        return exists.length
+          ? json({ error: "knowledge_item_not_pending_review" }, 409)
+          : json({ error: "knowledge_item_not_found" }, 404);
+      }
+      // The second transaction result is the inserted evidence row.
+      const created = locked; 
       return json({ evidence_id: String(created[0].id), content_hash: contentHash, verification_status: "unverified" }, 201);
     }
 
@@ -1353,11 +1372,17 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       catch { return json({ error: "invalid_json" }, 400); }
       if (body.action !== "corroborate" && body.action !== "reject") return json({ error: "action_must_be_corroborate_or_reject" }, 400);
       const knowledgeId = reviewMatch[1];
-      const owned = await sql`
-        select id from learning.knowledge_items
-        where id = ${knowledgeId}::uuid and owner_user_id = ${ownerId}::uuid
-          and verification_status = 'unverified' limit 1
-      `;
+      // Lock the parent row before reading evidence or changing verification state.
+      // Evidence insertion takes the same lock, so no evidence can arrive after review.
+      const [owned] = await sql.transaction([
+        sql`
+          select id from learning.knowledge_items
+          where id = ${knowledgeId}::uuid and owner_user_id = ${ownerId}::uuid
+            and verification_status = 'unverified'
+          for update
+        `,
+        sql`select 1`,
+      ]);
       if (!owned.length) return json({ error: "pending_knowledge_item_not_found" }, 404);
       let publisherCount = 0;
       let evidenceCount = 0;
