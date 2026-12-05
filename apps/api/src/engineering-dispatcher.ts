@@ -75,12 +75,23 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
             when exists (
               select 1 from learning.engineering_tasks task
               where task.run_id = run.id and task.owner_user_id = run.owner_user_id
-                and task.status in ('queued','retry_wait')
+                and task.status = 'retry_wait'
             ) then 'queued'
             when exists (
               select 1 from learning.engineering_tasks task
               where task.run_id = run.id and task.owner_user_id = run.owner_user_id
-                and task.status = 'blocked'
+                and task.status = 'queued'
+                and not exists (
+                  select 1 from unnest(task.depends_on) dep(dependency_id)
+                  left join learning.engineering_tasks dependency
+                    on dependency.id = dep.dependency_id and dependency.run_id = task.run_id
+                  where dependency.id is null or dependency.status <> 'completed'
+                )
+            ) then 'queued'
+            when exists (
+              select 1 from learning.engineering_tasks task
+              where task.run_id = run.id and task.owner_user_id = run.owner_user_id
+                and task.status not in ('completed','failed','cancelled')
             ) then 'blocked'
             when exists (
               select 1 from learning.engineering_tasks task
