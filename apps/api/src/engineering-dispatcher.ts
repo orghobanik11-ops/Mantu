@@ -159,7 +159,7 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
           )
           and ((outbox.status in ('pending','failed') and outbox.next_attempt_at <= now())
             or (outbox.status = 'dispatching' and outbox.lease_expires_at < clock_timestamp()))
-        order by outbox.id for update of outbox skip locked limit 1
+        order by outbox.id limit 1 for update of outbox skip locked
       )
       update learning.engineering_task_outbox outbox
       set status = 'dispatching', attempts = attempts + 1,
