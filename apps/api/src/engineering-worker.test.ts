@@ -48,7 +48,11 @@ describe("engineering task lease fencing", () => {
     const renewSql = mockSql([[{ id: lease.task_id }]]);
      await expect(renewEngineeringTaskLease(renewSql, lease)).resolves.toBe(true);
      expect(renewSql.mock.calls[0][0].join(" ")).toContain("lease_expires_at = clock_timestamp()");
-    expect(renewSql.mock.calls[0][0].join(" ")).toContain("r.status in ('queued','running')");
+    const renewQuery = renewSql.mock.calls[0][0].join(" ");
+    expect(renewQuery).toContain("locked_task as materialized");
+    expect(renewQuery).toContain("locked_run as materialized");
+    expect(renewQuery).toContain("r.status in ('queued','running')");
+    expect(renewQuery.indexOf("for update of t")).toBeLessThan(renewQuery.indexOf("for update of r"));
     await expect(renewEngineeringTaskLease(mockSql([[]]), lease)).resolves.toBe(false);
   });
   it("completes only under the current lease and rejects unsafe commit metadata", async () => {
@@ -79,7 +83,11 @@ describe("engineering task lease fencing", () => {
   it("persists bounded checkpoints only when the lease remains current", async () => {
     const checkpointSql = mockSql([[{ id: lease.task_id }]]);
     await expect(saveEngineeringCheckpoint(checkpointSql, lease, { phase: "planning" })).resolves.toBe(true);
-    expect((checkpointSql.mock.calls[0][0] as TemplateStringsArray).join(" ")).toContain("r.status in ('queued','running')");
+    const checkpointQuery = (checkpointSql.mock.calls[0][0] as TemplateStringsArray).join(" ");
+    expect(checkpointQuery).toContain("locked_task as materialized");
+    expect(checkpointQuery).toContain("locked_run as materialized");
+    expect(checkpointQuery).toContain("r.status in ('queued','running')");
+    expect(checkpointQuery.indexOf("for update of t")).toBeLessThan(checkpointQuery.indexOf("for update of r"));
     await expect(saveEngineeringCheckpoint(mockSql([[]]), lease, { phase: "planning" })).resolves.toBe(false);
     await expect(saveEngineeringCheckpoint(mockSql([]), lease, { data: "x".repeat(30_001) })).rejects.toThrow("engineering_checkpoint_too_large");
   });
