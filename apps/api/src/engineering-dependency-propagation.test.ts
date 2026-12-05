@@ -65,7 +65,7 @@ describe("engineering dependency failure propagation", () => {
     const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
     expect(query).toContain("where run.status in ('queued','running','blocked')");
     expect(query).toContain("inner join locked_runs run");
-    expect(query).toContain("where run.status in ('queued','running','blocked') and exists");
+    expect(query.replace(/\s+/g, " ")).toContain("where run.status in ('queued','running','blocked') and exists");
   });
 
   it("does not treat a live task lease as runnable queued work during run reconciliation", async () => {
