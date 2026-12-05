@@ -60,6 +60,8 @@ export async function handleEngineeringRunnerUpload(
   },
 ): Promise<Response> {
   if (request.method !== "PUT") return json({ error: "method_not_allowed" }, 405);
+  const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/octet-stream") return json({ error: "content_type_must_be_octet_stream" }, 415);
   const authorization = request.headers.get("authorization") ?? "";
   if (!authorization.startsWith("Bearer ")) return json({ error: "upload_capability_required" }, 401);
 
