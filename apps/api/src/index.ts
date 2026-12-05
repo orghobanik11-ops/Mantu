@@ -914,10 +914,19 @@ export default {
         // Specialist tasks execute independently; Master Brain waits for all dependencies.
         if (role !== "master_brain") {
           if (task.output) {
-            await sql`
-              update public.agent_tasks set status = 'completed', completed_at = coalesce(completed_at, now()), error_report = null
-              where id = ${task_id}::uuid
+            const completed = await sql`
+              update public.agent_tasks as task
+              set status = 'completed', completed_at = coalesce(completed_at, now()), error_report = null
+              from public.workflow_runs as workflow
+              where task.id = ${task_id}::uuid and task.workflow_run_id = workflow.id
+                and workflow.id = ${workflow_run_id}::uuid
+                and workflow.status in ('queued', 'running') and task.status = 'running'
+              returning task.id
             `;
+            if (!completed.length) {
+              message.ack();
+              continue;
+            }
             if (!(await enqueueMasterIfReady(workflow_run_id))) {
               message.retry({ delaySeconds: 30 });
               continue;
@@ -931,20 +940,34 @@ export default {
               { role: "user", content: prompt },
             ],
           });
-          await sql`
-            update public.agent_tasks set status = 'completed',
-                output = ${JSON.stringify({ content: specialistResult.content, provider: specialistResult.provider, model: specialistResult.model, input_tokens: specialistResult.usage.input_tokens, output_tokens: specialistResult.usage.output_tokens, fallback_count: specialistResult.fallback_count })}::jsonb,
-                completed_at = now(), error_report = null
-            where id = ${task_id}::uuid
+          const specialistCompleted = await sql`
+            with task_completed as (
+              update public.agent_tasks as task
+              set status = 'completed',
+                  output = ${JSON.stringify({ content: specialistResult.content, provider: specialistResult.provider, model: specialistResult.model, input_tokens: specialistResult.usage.input_tokens, output_tokens: specialistResult.usage.output_tokens, fallback_count: specialistResult.fallback_count })}::jsonb,
+                  completed_at = now(), error_report = null
+              from public.workflow_runs as workflow
+              where task.id = ${task_id}::uuid and task.workflow_run_id = workflow.id
+                and workflow.id = ${workflow_run_id}::uuid
+                and workflow.status in ('queued', 'running') and task.status = 'running'
+              returning task.id
+            ), usage_insert as (
+              insert into public.model_usage (user_id, workflow_run_id, provider, model_id, input_tokens, output_tokens, success)
+              select ${task.user_id}::uuid, ${workflow_run_id}::uuid, ${specialistResult.provider}, ${specialistResult.model},
+                ${specialistResult.usage.input_tokens}, ${specialistResult.usage.output_tokens}, true
+              from task_completed returning id
+            ), audit_insert as (
+              insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
+              select ${task.user_id}::uuid, 'agent', 'specialist.completed', 'agent_task', ${task_id},
+                ${JSON.stringify({ role, provider: specialistResult.provider, model: specialistResult.model })}::jsonb
+              from task_completed returning id
+            )
+            select id from task_completed
           `;
-          await sql`
-            insert into public.model_usage (user_id, workflow_run_id, provider, model_id, input_tokens, output_tokens, success)
-            values (${task.user_id}::uuid, ${workflow_run_id}::uuid, ${specialistResult.provider}, ${specialistResult.model}, ${specialistResult.usage.input_tokens}, ${specialistResult.usage.output_tokens}, true)
-          `;
-          await sql`
-            insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
-            values (${task.user_id}::uuid, 'agent', 'specialist.completed', 'agent_task', ${task_id}, ${JSON.stringify({ role, provider: specialistResult.provider, model: specialistResult.model })}::jsonb)
-          `;
+          if (!specialistCompleted.length) {
+            message.ack();
+            continue;
+          }
           if (!(await enqueueMasterIfReady(workflow_run_id))) {
             message.retry({ delaySeconds: 30 });
             continue;
