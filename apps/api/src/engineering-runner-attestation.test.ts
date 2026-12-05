@@ -90,6 +90,14 @@ describe("Ed25519 engineering runner attestation", () => {
       expired.value, expected, expired.publicKey, now,
     )).rejects.toThrow("engineering_runner_attestation_expired_or_invalid_time");
 
+    const justExpired = await signedAttestation({
+      issuedAt: "2026-12-03T11:50:00.000Z",
+      expiresAt: "2026-12-03T11:59:59.999Z",
+    });
+    await expect(verifyEngineeringRunnerAttestation(
+      justExpired.value, expected, justExpired.publicKey, now,
+    )).rejects.toThrow("engineering_runner_attestation_expired_or_invalid_time");
+
     const overlong = await signedAttestation({
       issuedAt: "2026-12-03T11:40:00.000Z",
       expiresAt: "2026-12-03T12:00:00.000Z",
