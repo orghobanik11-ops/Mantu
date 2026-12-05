@@ -712,13 +712,13 @@ describe("Learning Master practical assessment API", () => {
 
     expect(response!.status).toBe(409);
     expect(await response!.json()).toMatchObject({ error: "pending_knowledge_item_not_found" });
-    const transition = calls.find(call => call.query.includes("with updated as"));
+    const transition = calls.find(call => call.query.includes("with evidence_summary as"));
     expect(transition).toBeDefined();
     expect(transition!.query).toContain("verification_status = 'unverified'");
     expect(transition!.query).toContain("insert into learning.audit_events");
     expect(transition!.query).toContain("from updated");
     expect(calls.filter(call => call.query.includes("insert into learning.audit_events"))).toHaveLength(1);
-    expect(calls.filter(call => call.query.includes("with updated as"))).toHaveLength(1);
+    expect(calls.filter(call => call.query.includes("with evidence_summary as"))).toHaveLength(1);
   });
 
   it("does not overwrite a job claimed after an ambiguous queue-send failure", async () => {
