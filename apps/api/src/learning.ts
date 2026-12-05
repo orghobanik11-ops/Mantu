@@ -81,6 +81,8 @@ async function enforceLearningBodyLimit(request: Request, maxBytes = 256 * 1024)
       }
       chunks.push(value);
     }
+  } catch {
+    return json({ error: "request_body_unreadable" }, 400);
   } finally {
     reader.releaseLock();
   }
@@ -90,7 +92,8 @@ async function enforceLearningBodyLimit(request: Request, maxBytes = 256 * 1024)
     body.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new Request(request, { body });
+  try { return new Request(request, { body }); }
+  catch { return json({ error: "request_body_unreadable" }, 400); }
 }
 
 export async function handleLearningRequest(request: Request, env: LearningEnv, identity: Identity): Promise<Response | null> {
