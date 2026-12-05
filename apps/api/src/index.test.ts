@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { providerEnv } from "./index";
 import { checkDatabase, createDatabase } from "@mantu/db";
-import { providerStatus } from "@mantu/ai-router";
+import { chat, providerStatus } from "@mantu/ai-router";
+import { assessTask } from "@mantu/orchestrator";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
@@ -148,6 +149,51 @@ describe("Engineering scheduled dispatch safety", () => {
     expect(vi.mocked(reconcileEngineeringRunBudgets).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(propagateEngineeringDependencyFailures).mock.invocationCallOrder[0]);
     expect(processEngineeringOutbox).not.toHaveBeenCalled();
     expect(queue.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("Platform Queue terminal-state fencing", () => {
+  it("does not reopen a failed task or workflow when stale delivery recovery runs", async () => {
+    const queries: string[] = [];
+    const taskId = "22222222-2222-4222-8222-222222222222";
+    const workflowId = "11111111-1111-4111-8111-111111111111";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      queries.push(query);
+      if (query.includes("with candidate as")) {
+        return [{
+          id: taskId,
+          previous_status: "queued",
+          input: { role: "researcher", prompt: "Research this topic" },
+          output: null,
+          user_id: "33333333-3333-4333-8333-333333333333",
+          conversation_id: "44444444-4444-4444-8444-444444444444",
+        }];
+      }
+      if (query.includes("select status from public.agent_tasks")) return [{ status: "failed" }];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(assessTask).mockReturnValue({ category: "general", complexity: "low" } as any);
+    vi.mocked(chat).mockRejectedValueOnce(new Error("provider temporarily unavailable"));
+
+    const retry = vi.fn();
+    await worker.queue({
+      queue: "mantu-tasks",
+      messages: [{
+        body: { workflow_run_id: workflowId, task_id: taskId },
+        ack: vi.fn(),
+        retry,
+      }],
+    } as any, { DATABASE_URL: "postgres://test", TASK_QUEUE: { send: vi.fn() } } as any);
+
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 30 });
+    const claim = queries.find((query) => query.includes("with candidate as")) ?? "";
+    expect(claim).toContain("w.status in ('queued', 'running')");
+    const taskRecovery = queries.find((query) => query.includes("update public.agent_tasks set status = 'queued'")) ?? "";
+    expect(taskRecovery).toContain("status in ('running', 'reviewing')");
+    const workflowRecovery = queries.find((query) => query.includes("update public.workflow_runs set status = 'queued'")) ?? "";
+    expect(workflowRecovery).toContain("status in ('queued', 'running')");
   });
 });
 
