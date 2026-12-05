@@ -44,7 +44,7 @@ describe("engineering dependency failure propagation", () => {
     const sql = mockSql([]);
     await expect(propagateEngineeringDependencyFailures(sql, 0))
       .rejects.toThrow("engineering_dependency_propagation_batch_invalid");
-    await expect(propagateEngineeringDependencyFailures(sql, 101))
+    await expect(propagateEngineeringDependencyFailures(sql, 11))
       .rejects.toThrow("engineering_dependency_propagation_batch_invalid");
     expect(sql).not.toHaveBeenCalled();
   });
