@@ -51,7 +51,11 @@ export function createEngineeringRunnerR2ObjectStore(
           totalBytes += value.byteLength;
           if (totalBytes > maxBytes) {
             cancelled = true;
-            await reader.cancel("engineering_runner_r2_object_too_large");
+            try {
+              await reader.cancel("engineering_runner_r2_object_too_large");
+            } catch {
+              // Preserve the size-limit violation if stream cancellation fails.
+            }
             throw new Error("engineering_runner_r2_object_too_large");
           }
           if (value.byteLength > 0) chunks.push(value);
