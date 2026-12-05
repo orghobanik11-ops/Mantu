@@ -79,6 +79,8 @@ describe("Learning Master worker lease fencing", () => {
     expect(exhausted!.query).toContain("attempts >= max_attempts");
     expect(exhausted!.query).toContain("lease_expires_at is null or lease_expires_at <= now()");
     expect(exhausted!.query).toContain("from failed_job");
+    expect(exhausted!.query).toContain("learning_job.attempts_exhausted");
+    expect(exhausted!.query).toContain("insert into learning.audit_events");
     expect(exhausted!.query).toContain("learning_job_attempts_exhausted");
   });
 
