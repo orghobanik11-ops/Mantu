@@ -96,7 +96,7 @@ describe("Engineering runner capability endpoint", () => {
       sql: sqlSequence(), uploadHmacSecret: upload, runnerControlSecret: control,
     });
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: "capability_request_size_mismatch" });
+    expect(await response.json()).toEqual({ error: "capability_request_body_invalid" });
     expect(cancelled).toBe(true);
   });
 
