@@ -1074,39 +1074,69 @@ export default {
           }
         }
 
-        const transaction: any[] = [
-          sql`
-            insert into public.messages (conversation_id, role, content, model_provider, model_id, token_input, token_output, status)
-            values (${task.conversation_id}::uuid, 'assistant', ${finalContent}, ${finalProvider}, ${finalModel}, ${inputTokens}, ${outputTokens}, 'completed')
-          `,
-          sql`
-            update public.conversations set model_provider = ${finalProvider}, model_id = ${finalModel}, updated_at = now()
-            where id = ${task.conversation_id}::uuid
-          `,
-          sql`
-            update public.agent_tasks set status = 'completed', output = ${JSON.stringify({ content: draftContent, final_content: finalContent, provider: finalProvider, model: finalModel, input_tokens: inputTokens, output_tokens: outputTokens })}::jsonb, completed_at = now(), error_report = null
-            where id = ${task_id}::uuid
-          `,
-          sql`
-            update public.workflow_runs set status = 'completed', result = ${JSON.stringify({ provider: finalProvider, model: finalModel, fallback_count: fallbackCount, specialist_count: specialistRows.length, specialist_agents: specialistRows.map((row: any) => row.role), reviewed: Boolean(reviewer_task_id) })}::jsonb, completed_at = now()
+        const completed = await sql`
+          with task_completed as (
+            update public.agent_tasks as task
+            set status = 'completed',
+                output = ${JSON.stringify({ content: ${JSON.stringify({ content: draftContent, final_content: finalContent, provider: finalProvider, model: finalModel, input_tokens: inputTokens, output_tokens: outputTokens })}, final_content: ${JSON.stringify({ content: draftContent, final_content: finalContent, provider: finalProvider, model: finalModel, input_tokens: inputTokens, output_tokens: outputTokens })}, provider: ${JSON.stringify(finalProvider)}, model: ${JSON.stringify(finalModel)}, input_tokens: ${inputTokens}, output_tokens: ${outputTokens} })}::jsonb,
+                completed_at = now(), error_report = null
+            from public.workflow_runs as workflow
+            where task.id = ${task_id}::uuid
+              and task.workflow_run_id = workflow.id
+              and workflow.id = ${workflow_run_id}::uuid
+              and workflow.status in ('queued', 'running')
+              and task.status in ('running', 'reviewing')
+            returning task.id
+          ), workflow_completed as (
+            update public.workflow_runs
+            set status = 'completed',
+                result = ${JSON.stringify({ provider: finalProvider, model: finalModel, fallback_count: fallbackCount, specialist_count: specialistRows.length, specialist_agents: specialistRows.map((row: any) => row.role), reviewed: Boolean(reviewer_task_id) })}::jsonb,
+                completed_at = now()
             where id = ${workflow_run_id}::uuid
-          `,
-          sql`
+              and status in ('queued', 'running')
+              and exists (select 1 from task_completed)
+            returning id
+          ), message_insert as (
+            insert into public.messages
+              (conversation_id, role, content, model_provider, model_id, token_input, token_output, status)
+            select ${task.conversation_id}::uuid, 'assistant', ${finalContent}, ${finalProvider}, ${finalModel},
+              ${inputTokens}, ${outputTokens}, 'completed'
+            from workflow_completed
+            returning id
+          ), conversation_update as (
+            update public.conversations
+            set model_provider = ${finalProvider}, model_id = ${finalModel}, updated_at = now()
+            where id = ${task.conversation_id}::uuid and exists (select 1 from workflow_completed)
+            returning id
+          ), usage_insert as (
             insert into public.model_usage (user_id, workflow_run_id, provider, model_id, input_tokens, output_tokens, success)
-            values (${task.user_id}::uuid, ${workflow_run_id}::uuid, ${finalProvider}, ${finalModel}, ${inputTokens}, ${outputTokens}, true)
-          `,
-          sql`
+            select ${task.user_id}::uuid, ${workflow_run_id}::uuid, ${finalProvider}, ${finalModel},
+              ${inputTokens}, ${outputTokens}, true
+            from workflow_completed
+            returning id
+          ), audit_insert as (
             insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
-            values (${task.user_id}::uuid, 'agent', 'workflow.completed', 'workflow_run', ${workflow_run_id}, ${JSON.stringify({ task_id, reviewer_task_id: reviewer_task_id ?? null, provider: finalProvider })}::jsonb)
-          `,
-        ];
-        if (reviewer_task_id) {
-          transaction.push(sql`
-            update public.agent_tasks set status = 'completed', output = ${JSON.stringify(reviewerOutput)}::jsonb, completed_at = now(), error_report = null
-            where id = ${reviewer_task_id}::uuid
-          `);
+            select ${task.user_id}::uuid, 'agent', 'workflow.completed', 'workflow_run', ${workflow_run_id},
+              ${JSON.stringify({ task_id, reviewer_task_id: reviewer_task_id ?? null, provider: finalProvider })}::jsonb
+            from workflow_completed
+            returning id
+          ), reviewer_completed as (
+            update public.agent_tasks
+            set status = 'completed', output = ${JSON.stringify(reviewerOutput)}::jsonb,
+                completed_at = now(), error_report = null
+            where id = ${reviewer_task_id ?? task_id}::uuid
+              and ${Boolean(reviewer_task_id)}
+              and status in ('running', 'reviewing')
+              and exists (select 1 from workflow_completed)
+            returning id
+          )
+          select id from workflow_completed
+        `;
+        if (!completed.length) {
+          // A terminal workflow/task won the race; this delivery has no work left.
+          message.ack();
+          continue;
         }
-        await sql.transaction(transaction);
         message.ack();
       } catch (error) {
         try {
