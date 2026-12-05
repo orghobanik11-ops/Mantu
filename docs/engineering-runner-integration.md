@@ -70,3 +70,5 @@ Do not enable dispatch until every item is verified:
 - [ ] A human explicitly approves enabling Engineering dispatch.
 
 Until all checks pass, keep the dispatch gate closed. A configured Queue binding alone is not proof that a consumer exists.
+
+- Read-only `EXPLAIN (FORMAT JSON)` planning of the propagation statement succeeded against the isolated Neon development branch. `ANALYZE` was not used, so no CTE updates or audit inserts were executed; this validates SQL parsing/planning only, not runtime locking or data behavior.
