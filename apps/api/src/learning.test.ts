@@ -54,9 +54,10 @@ describe("Learning Master assessment API", () => {
         repository: "orghobanik11-ops/Mantu",
         base_ref: "architecture/two-brain-foundation",
         work_branch: "engineering/safe-worker",
+        // Deliberately reverse dependency order: persistence must topologically sort it.
         tasks: [
-          { id: "schema", title: "Add schema", instructions: "Create additive migration", acceptance_criteria: ["Migration is additive"] },
           { id: "worker", title: "Add worker", instructions: "Implement bounded worker", depends_on: ["schema"] },
+          { id: "schema", title: "Add schema", instructions: "Create additive migration", acceptance_criteria: ["Migration is additive"] },
         ],
       }),
     }), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
@@ -73,6 +74,7 @@ describe("Learning Master assessment API", () => {
     expect(serialized).toBeDefined();
     const taskData = JSON.parse(String(serialized));
     expect(taskData).toHaveLength(2);
+    expect(taskData.map((task: any) => task.title)).toEqual(["Add schema", "Add worker"]);
     expect(taskData[1].depends_on).toEqual([taskData[0].id]);
   });
 
