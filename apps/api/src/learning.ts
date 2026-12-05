@@ -306,28 +306,33 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
               next_run_at
             from ready
             on conflict (idempotency_key) do update
-            set status = 'pending',
+            set status = case when learning.engineering_task_outbox.attempts >= 10 then 'failed' else 'pending' end,
                 next_attempt_at = greatest(learning.engineering_task_outbox.next_attempt_at, excluded.next_attempt_at),
                 lease_expires_at = null,
-                last_error = null,
-                sent_at = null
+                last_error = case when learning.engineering_task_outbox.attempts >= 10
+                  then 'engineering_dispatch_attempts_exhausted' else null end,
+                sent_at = case when learning.engineering_task_outbox.attempts >= 10
+                  then learning.engineering_task_outbox.sent_at else null end
             where learning.engineering_task_outbox.status in ('sent','dispatching','failed')
-              and learning.engineering_task_outbox.attempts < 10
-            returning id
+            returning id, status
           ),
           audit as (
             insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
             select ${ownerId}::uuid, 'user', 'engineering_run.resumed', 'engineering_run', ${runId},
-              jsonb_build_object('dispatch_rows_created', (select count(*) from dispatch))
+              jsonb_build_object('dispatch_rows_created', (select count(*) from dispatch where status = 'pending'),
+                'dispatch_rows_exhausted', (select count(*) from dispatch where status = 'failed'))
             where exists (
               select 1 from learning.engineering_runs
               where id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid and status = 'queued'
             )
             returning id
           )
-          select (select count(*)::int from dispatch) as dispatch_rows_created from audit
+          select (select count(*)::int from dispatch where status = 'pending') as dispatch_rows_created,
+            (select count(*)::int from dispatch where status = 'failed') as dispatch_rows_exhausted
+          from audit
         `;
-        return rows.length ? json({ run_id: runId, status: "queued", dispatch_rows_created: Number(rows[0].dispatch_rows_created) })
+        return rows.length ? json({ run_id: runId, status: "queued", dispatch_rows_created: Number(rows[0].dispatch_rows_created),
+            dispatch_rows_exhausted: Number(rows[0].dispatch_rows_exhausted) })
           : json({ error: "engineering_run_not_resumable_or_budget_exhausted" }, 409);
       }
       // Commit the run-level fence before touching task rows. Workers lock task then run;
