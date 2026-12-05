@@ -76,6 +76,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
       continue;
     }
     let workerId: string | null = null;
+    let ownsLease = false;
     try {
       if (batch.queue === "mantu-learning-dlq") {
         const deadLettered = await sql`
@@ -129,6 +130,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
           )
         returning id, topic_id, job_type, attempts, max_attempts, input
       `;
+      ownsLease = claimed.length > 0;
       if (!claimed.length) {
         // A worker may crash after consuming the final attempt. Once its lease
         // expires, close that job instead of retrying an unclaimable queue item.
@@ -347,7 +349,9 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         continue;
       }
     } catch {
-      if (!workerId) {
+      // Before a successful claim response, a transient database failure is
+      // not evidence that this delivery is stale. Keep it retryable.
+      if (!ownsLease) {
         message.retry({ delaySeconds: 60 });
         continue;
       }
