@@ -115,11 +115,7 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
         and t.attempts < t.max_attempts and r.status in ('queued','running')
         and r.budget_used < r.max_provider_cost
         and (r.started_at is null or r.started_at > now() - (r.max_runtime_seconds * interval '1 second'))
-        and r.tasks_completed + r.tasks_failed + (
-          select count(*) from learning.engineering_tasks active
-          where active.run_id = r.id and active.owner_user_id = r.owner_user_id
-            and active.status in ('claimed','implementing','testing','reviewing')
-        ) < r.max_tasks
+        and r.tasks_completed + r.tasks_failed < r.max_tasks
         and exists (select 1 from learning.engineering_task_outbox o
           where o.id = ${envelope.outbox_id}::bigint and o.run_id = t.run_id and o.task_id = t.id
             and o.owner_user_id = t.owner_user_id and o.idempotency_key = ${envelope.idempotency_key}
@@ -127,7 +123,7 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
         and not exists (select 1 from unnest(t.depends_on) as dep(dependency_id)
           left join learning.engineering_tasks dependency on dependency.id = dep.dependency_id and dependency.run_id = t.run_id
           where dependency.id is null or dependency.status <> 'completed')
-      for update of t, r skip locked limit 1
+      for update of t skip locked limit 1
     ),
     claimed as (
       update learning.engineering_tasks t
