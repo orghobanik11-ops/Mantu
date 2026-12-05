@@ -86,6 +86,7 @@ describe("runner artifact manifest", () => {
     expect(bytes).toEqual(new TextEncoder().encode("hello"));
     expect(objectStore.readObject).toHaveBeenCalledWith(objectKey, 5);
     expect(sql.mock.calls[0][0].join(" ")).toContain("a.status = 'ready'");
+    expect(sql.mock.calls[0][0].join(" ")).toContain("r.status in ('queued','running')");
     expect(sql.mock.calls[0][0].join(" ")).toContain("lease_expires_at > clock_timestamp()");
   });
 
