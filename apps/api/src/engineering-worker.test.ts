@@ -77,7 +77,6 @@ describe("engineering task lease fencing", () => {
     await expect(retryEngineeringTask(mockSql([]), lease, "failure", 1801)).rejects.toThrow("engineering_retry_delay_invalid");
   });
   it("persists bounded checkpoints only when the lease remains current", async () => {
-    await expect(saveEngineeringCheckpoint(mockSql([[{ id: lease.task_id }]]), lease, { phase: "planning" })).resolves.toBe(true);
     const checkpointSql = mockSql([[{ id: lease.task_id }]]);
     await expect(saveEngineeringCheckpoint(checkpointSql, lease, { phase: "planning" })).resolves.toBe(true);
     expect((checkpointSql.mock.calls[0][0] as TemplateStringsArray).join(" ")).toContain("r.status in ('queued','running')");
@@ -102,6 +101,7 @@ describe("engineering provider usage metering", () => {
     expect(query).toContain("locked_task as materialized");
     expect(query).toContain("for update of t");
     expect(query).toContain("for update of r");
+    expect(query).toContain("r.status in ('queued','running')");
     expect(query.indexOf("for update of t")).toBeLessThan(query.indexOf("for update of r"));
   });
 
