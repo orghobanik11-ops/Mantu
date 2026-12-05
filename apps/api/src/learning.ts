@@ -276,10 +276,10 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
             returning id, owner_user_id
           ),
           ready as (
-            select t.id, t.run_id, t.owner_user_id, t.attempts
+            select t.id, t.run_id, t.owner_user_id, t.attempts, t.next_run_at
             from learning.engineering_tasks t
             inner join changed r on r.id = t.run_id and r.owner_user_id = t.owner_user_id
-            where t.status = 'queued'
+            where t.status in ('queued','retry_wait')
               and not exists (
                 select 1 from unnest(t.depends_on) as dep(dependency_id)
                 left join learning.engineering_tasks dependency
@@ -289,12 +289,20 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           ),
           dispatch as (
             insert into learning.engineering_task_outbox
-              (owner_user_id, run_id, task_id, idempotency_key, payload)
+              (owner_user_id, run_id, task_id, idempotency_key, payload, next_attempt_at)
             select owner_user_id, run_id, id,
               'engineering:' || run_id::text || ':' || id::text || ':attempt:' || (attempts + 1)::text,
-              jsonb_build_object('run_id', run_id, 'task_id', id, 'owner_user_id', owner_user_id)
+              jsonb_build_object('run_id', run_id, 'task_id', id, 'owner_user_id', owner_user_id),
+              next_run_at
             from ready
-            on conflict (idempotency_key) do nothing
+            on conflict (idempotency_key) do update
+            set status = 'pending',
+                next_attempt_at = greatest(learning.engineering_task_outbox.next_attempt_at, excluded.next_attempt_at),
+                lease_expires_at = null,
+                last_error = null,
+                sent_at = null
+            where learning.engineering_task_outbox.status in ('sent','dispatching','failed')
+              and learning.engineering_task_outbox.attempts < 10
             returning id
           ),
           audit as (
