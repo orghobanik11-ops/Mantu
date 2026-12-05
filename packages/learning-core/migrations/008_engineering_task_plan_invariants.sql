@@ -29,13 +29,13 @@ begin
       using errcode = '23503';
   end if;
 
-  if tg_op = 'UPDATE' and (
-    new.run_id is distinct from old.run_id
-    or new.owner_user_id is distinct from old.owner_user_id
-    or new.sequence is distinct from old.sequence
-  ) then
-    raise exception 'engineering_task_plan_identity_immutable'
-      using errcode = '23514';
+  if tg_op = 'UPDATE' then
+    if new.run_id is distinct from old.run_id
+      or new.owner_user_id is distinct from old.owner_user_id
+      or new.sequence is distinct from old.sequence then
+      raise exception 'engineering_task_plan_identity_immutable'
+        using errcode = '23514';
+    end if;
   end if;
 
   if tg_op = 'INSERT' then
