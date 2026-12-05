@@ -27,6 +27,25 @@ describe("Learning Master lease heartbeat", () => {
     }
   });
 
+  it("retries a transient renewal error on the next heartbeat", async () => {
+    vi.useFakeTimers();
+    const heartbeatSql = vi.fn()
+      .mockRejectedValueOnce(new Error("temporary database outage"))
+      .mockResolvedValueOnce([{ id: jobId }]);
+    const heartbeat = startLearningLeaseHeartbeat(heartbeatSql, jobId, ownerId, workerId);
+    try {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(heartbeatSql).toHaveBeenCalledOnce();
+      expect(heartbeat.isLost()).toBe(false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(heartbeatSql).toHaveBeenCalledTimes(2);
+      expect(heartbeat.isLost()).toBe(false);
+    } finally {
+      heartbeat.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("marks the lease lost when renewal no longer owns the job", async () => {
     vi.useFakeTimers();
     const heartbeatSql = vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => []);
