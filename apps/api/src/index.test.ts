@@ -59,6 +59,40 @@ describe("provider environment isolation", () => {
   });
 });
 
+describe("Engineering runner evidence upload route", () => {
+  it("fails closed when the dedicated bucket or upload secret is missing", async () => {
+    const noBucket = await worker.fetch(new Request("https://mantu.test/engineering/runner/artifacts", {
+      method: "PUT",
+    }), {
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
+      ENGINEERING_UPLOAD_HMAC_SECRET: "test-only-worker-secret-that-is-at-least-32-bytes",
+    } as any);
+    expect(noBucket.status).toBe(503);
+    expect(await noBucket.json()).toEqual({ error: "engineering_evidence_storage_not_configured" });
+
+    const noSecret = await worker.fetch(new Request("https://mantu.test/engineering/runner/artifacts", {
+      method: "PUT",
+    }), {
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
+      ENGINEERING_EVIDENCE_BUCKET: { put: vi.fn() },
+    } as any);
+    expect(noSecret.status).toBe(503);
+    expect(await noSecret.json()).toEqual({ error: "engineering_upload_secret_not_configured" });
+  });
+
+  it("does not attempt a database connection when the Learning DB binding is absent", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/engineering/runner/artifacts", {
+      method: "PUT",
+    }), {
+      ENGINEERING_EVIDENCE_BUCKET: { put: vi.fn() },
+      ENGINEERING_UPLOAD_HMAC_SECRET: "test-only-worker-secret-that-is-at-least-32-bytes",
+    } as any);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "learning_database_not_configured" });
+    expect(createDatabase).not.toHaveBeenCalled();
+  });
+});
+
 describe("Engineering Queue fail-closed routing", () => {
   it("retries engineering deliveries instead of routing them into platform task execution", async () => {
     const retry = vi.fn();
