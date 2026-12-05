@@ -100,6 +100,33 @@ describe("Engineering runner capability endpoint", () => {
     expect(cancelled).toBe(true);
   });
 
+  it("cancels a capability body that yields a non-byte chunk", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue("not-json-bytes" as unknown as Uint8Array);
+      },
+      cancel() { cancelled = true; },
+    });
+    const serialized = JSON.stringify(body);
+    const malformed = new Request("https://mantu.test/engineering/runner/artifacts/capability", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + control,
+        "content-type": "application/json",
+        "content-length": String(new TextEncoder().encode(serialized).byteLength),
+      },
+      body: stream,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    const response = await handleEngineeringRunnerCapabilityRequest(malformed, {
+      sql: sqlSequence(), uploadHmacSecret: upload, runnerControlSecret: control,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "capability_request_size_mismatch" });
+    expect(cancelled).toBe(true);
+  });
+
   it("maps a failed request stream to a bounded client error", async () => {
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
