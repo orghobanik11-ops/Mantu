@@ -32,7 +32,7 @@ describe("engineering dependency failure propagation", () => {
     expect(query).toContain("task.next_run_at <= now()");
     expect(query).toContain("self_blocked.id = task.id");
     expect(query).toContain("dependency.status <> 'completed'");
-    expect(query.replace(/\\s+/g, " ")).toContain("not exists ( select 1 from blocked_tree");
+    expect(query.replace(/\s+/g, " ")).toContain("not exists ( select 1 from blocked_tree");
   });
 
   it("returns zero when no dependent tasks can be blocked", async () => {
