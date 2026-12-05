@@ -60,36 +60,42 @@ as $$
 declare
   changed integer;
 begin
-  -- Lock the task and run before checking the lease. Without this lock, a
-  -- concurrent lease recovery could replace the token after the EXISTS check
-  -- but before the manifest transition commits.
+  -- Lock the task first, then the run. Every worker/maintenance path that
+  -- needs both rows uses this order to avoid task/run lock inversion.
   perform 1
     from learning.engineering_tasks t
-    join learning.engineering_runs r
-      on r.id = t.run_id and r.owner_user_id = t.owner_user_id
    where t.id = p_task_id
      and t.run_id = p_run_id
      and t.owner_user_id = p_owner_user_id
-   for update of t, r;
+   for update of t;
 
   if not found then
     return false;
   end if;
 
-  -- Check the lease after acquiring the row locks, using wall-clock time
-  -- rather than the transaction-start timestamp.
+  perform 1
+    from learning.engineering_runs r
+   where r.id = p_run_id
+     and r.owner_user_id = p_owner_user_id
+     and r.status in ('queued','running')
+   for update of r;
+
+  if not found then
+    return false;
+  end if;
+
+  -- Check the lease after acquiring both locks, using wall-clock time rather
+  -- than the transaction-start timestamp. Queued is valid only after Resume;
+  -- paused and cancelled runs remain fenced.
   if not exists (
     select 1
       from learning.engineering_tasks t
-      join learning.engineering_runs r
-        on r.id = t.run_id and r.owner_user_id = t.owner_user_id
      where t.id = p_task_id
        and t.run_id = p_run_id
        and t.owner_user_id = p_owner_user_id
        and t.lease_token = p_lease_token
        and t.lease_expires_at > clock_timestamp()
        and t.status in ('claimed','implementing','testing','reviewing')
-       and r.status = 'running'
   ) then
     return false;
   end if;
