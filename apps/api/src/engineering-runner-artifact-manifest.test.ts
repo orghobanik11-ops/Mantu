@@ -38,6 +38,10 @@ describe("runner artifact manifest", () => {
       .resolves.toEqual({ reserved: true, objectKey, status: "pending" });
     expect(sql).toHaveBeenCalledOnce();
     expect(sql.mock.calls[0][0].join(" ")).toContain("lease_expires_at > clock_timestamp()");
+    expect(sql.mock.calls[0][0].join(" ")).toContain("locked_task as materialized");
+    expect(sql.mock.calls[0][0].join(" ")).toContain("for update of t");
+    expect(sql.mock.calls[0][0].join(" ")).toContain("for update of r");
+    expect(sql.mock.calls[0][0].join(" ").indexOf("for update of t")).toBeLessThan(sql.mock.calls[0][0].join(" ").indexOf("for update of r"));
     expect(sql.mock.calls[0][0].join(" ")).toContain("on conflict do nothing");
   });
 
