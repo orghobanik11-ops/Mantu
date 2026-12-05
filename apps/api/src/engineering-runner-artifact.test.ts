@@ -64,9 +64,19 @@ describe("task-scoped runner artifact retrieval", () => {
     const bytes = new TextEncoder().encode("immutable runner evidence");
     const expected = await digestOf("immutable runner evidence");
     const reader = { readArtifact: vi.fn(async () => bytes) };
-    await expect(readAndVerifyEngineeringRunnerArtifact(reader, request, expected))
+    await expect(readAndVerifyEngineeringRunnerArtifact(
+      reader, { ...request, expectedSha256: expected }, expected,
+    ))
       .resolves.toEqual({ sha256: expected, sizeBytes: bytes.byteLength });
     expect(reader.readArtifact).toHaveBeenCalledWith(request);
+  });
+
+  it("rejects a mismatch between the manifest lookup digest and verifier digest before storage access", async () => {
+    const reader = { readArtifact: vi.fn(async () => new TextEncoder().encode("hello")) };
+    await expect(readAndVerifyEngineeringRunnerArtifact(
+      reader, request, await digestOf("hello"),
+    )).rejects.toThrow("engineering_runner_artifact_digest_context_mismatch");
+    expect(reader.readArtifact).not.toHaveBeenCalled();
   });
 
   it("rejects missing storage, missing objects, and altered object bytes", async () => {
