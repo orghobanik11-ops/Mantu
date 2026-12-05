@@ -20,7 +20,7 @@ const bytes = new TextEncoder().encode("test");
 async function tokenFor(value: typeof claims) {
   const hex = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
     .map((n) => n.toString(16).padStart(2, "0")).join("");
-  const payload = { ...value, sha256: hex };
+  const payload = { ...value, sha256: value.sha256 || hex };
   const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(payload))))
     .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
