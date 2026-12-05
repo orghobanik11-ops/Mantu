@@ -11,7 +11,7 @@ const workerId = "00000000-0000-4000-8000-000000000003";
 describe("Learning Master lease heartbeat", () => {
   it("renews an active worker lease while provider work is in flight", async () => {
     vi.useFakeTimers();
-    const heartbeatSql = vi.fn(async () => [{ id: jobId }]);
+    const heartbeatSql = vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => [{ id: jobId }]);
     const heartbeat = startLearningLeaseHeartbeat(heartbeatSql, jobId, ownerId, workerId);
     try {
       await vi.advanceTimersByTimeAsync(60_000);
@@ -29,7 +29,7 @@ describe("Learning Master lease heartbeat", () => {
 
   it("marks the lease lost when renewal no longer owns the job", async () => {
     vi.useFakeTimers();
-    const heartbeatSql = vi.fn(async () => []);
+    const heartbeatSql = vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => []);
     const heartbeat = startLearningLeaseHeartbeat(heartbeatSql, jobId, ownerId, workerId);
     try {
       await vi.advanceTimersByTimeAsync(60_000);
