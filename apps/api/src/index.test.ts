@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { providerEnv } from "./index";
-import { checkDatabase } from "@mantu/db";
+import { checkDatabase, createDatabase } from "@mantu/db";
 import { providerStatus } from "@mantu/ai-router";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 
@@ -84,6 +84,7 @@ describe("Engineering Queue fail-closed routing", () => {
 describe("Engineering scheduled dispatch safety", () => {
   it("does not publish outbox work when the feature flag is enabled but the consumer is not wired", async () => {
     const queue = { send: vi.fn() };
+    vi.mocked(createDatabase).mockReturnValue({ sql: vi.fn() } as any);
     await worker.scheduled({} as any, {
       LEARNING_DATABASE_URL: "postgres://learning-private-value",
       ENGINEERING_DISPATCH_ENABLED: "true",
