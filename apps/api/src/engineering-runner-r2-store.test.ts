@@ -68,6 +68,23 @@ describe("Engineering runner R2 object-store adapter", () => {
     expect(cancelled).toBe(true);
   });
 
+  it("preserves the size-limit error when stream cancellation itself fails", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) { controller.enqueue(new Uint8Array(9)); },
+      cancel() { throw new Error("cancel transport failed"); },
+    });
+    const store = createEngineeringRunnerR2ObjectStore({ get: async () => ({ body }) });
+    await expect(store.readObject(key, 8)).rejects.toThrow("engineering_runner_r2_object_too_large");
+  });
+
+  it("preserves the original object read error when cancellation is unavailable", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.error(new Error("source stream failed")); },
+      cancel() { throw new Error("cancel transport failed"); },
+    });
+    const store = createEngineeringRunnerR2ObjectStore({ get: async () => ({ body }) });
+    await expect(store.readObject(key, 64)).rejects.toThrow("source stream failed");
+  });
   it("rejects an object without a readable body", async () => {
     const store = createEngineeringRunnerR2ObjectStore({ get: async () => ({ body: null }) });
     await expect(store.readObject(key, 64))
