@@ -295,6 +295,26 @@ describe("lease-aware engineering queue consumer core", () => {
     expect(completionMessage.retry).toHaveBeenCalledWith({ delaySeconds: 30 });
   });
 
+  it("redelivers when the lease is lost before a failure transition or completion", async () => {
+    const failureSql = mockSql([[{ ...task }], []]);
+    const failureMessage = mockMessage();
+    await expect(consumeEngineeringQueueMessage(
+      failureSql, failureMessage, "worker-a",
+      async () => { throw new Error("executor_failed_after_lease_loss"); },
+    )).resolves.toEqual({ status: "stale_lease" });
+    expect(failureMessage.ack).not.toHaveBeenCalled();
+    expect(failureMessage.retry).toHaveBeenCalledWith({ delaySeconds: 30 });
+
+    const completionSql = mockSql([[{ ...task }], []]);
+    const completionMessage = mockMessage();
+    await expect(consumeEngineeringQueueMessage(
+      completionSql, completionMessage, "worker-a",
+      async () => ({ result: { summary: "completed after lease expiry" } }),
+    )).resolves.toEqual({ status: "stale_lease" });
+    expect(completionMessage.ack).not.toHaveBeenCalled();
+    expect(completionMessage.retry).toHaveBeenCalledWith({ delaySeconds: 30 });
+  });
+
   it("rejects missing worker identity before claiming", async () => {
     const sql = mockSql([]);
     const message = mockMessage();
