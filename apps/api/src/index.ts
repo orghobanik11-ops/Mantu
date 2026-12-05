@@ -1092,7 +1092,7 @@ export default {
                 and reviewer.workflow_run_id = workflow.id
                 and workflow.id = ${workflow_run_id}::uuid
                 and workflow.status in ('queued', 'running')
-                and reviewer.status in ('queued', 'reviewing')
+                and reviewer.status in ('queued', 'reviewing', 'running')
               returning reviewer.id
             `;
             if (!reviewerClaim.length) {
