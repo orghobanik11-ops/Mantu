@@ -328,6 +328,33 @@ describe("Engineering runner authenticated evidence upload", () => {
   });
 
 
+  it("maps a failed upload request stream to a bounded client error", async () => {
+    const signed = await tokenFor(claims);
+    const bodyStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error("upstream upload stream failed"));
+      },
+    });
+    const failed = new Request("https://mantu.test/engineering/runner/artifacts", {
+      method: "PUT",
+      headers: {
+        authorization: "Bearer " + signed.token,
+        "content-length": String(claims.sizeBytes),
+        "content-type": "application/octet-stream",
+      },
+      body: bodyStream,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    const bucket = { put: vi.fn() };
+    const response = await handleEngineeringRunnerUpload(failed, {
+      sql: mockSql([[{ object_key: claims.objectKey, status: "pending" }]]),
+      bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "upload_body_invalid" });
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+
   it("cancels an upload stream that yields a non-byte chunk", async () => {
     const signed = await tokenFor(claims);
     let cancelled = false;
