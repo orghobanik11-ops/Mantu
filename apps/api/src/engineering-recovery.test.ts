@@ -16,6 +16,12 @@ describe("engineering expired lease recovery", () => {
     await expect(recoverExpiredEngineeringLeases(sql)).resolves.toEqual({ retried: 2, failed: 1 });
     const statement = sql.mock.calls[0][0].join(" ");
     expect(statement).toContain("for update of t skip locked");
+    expect(statement).toContain("order by t.run_id, t.id");
+    expect(statement).toContain("locked_runs as materialized");
+    expect(statement).toContain("order by r.id");
+    expect(statement).toContain("for update of r");
+    expect(statement.indexOf("for update of t")).toBeLessThan(statement.indexOf("for update of r"));
+    expect(statement).toContain("from locked_runs c");
     expect(statement).toContain("lease_expires_at <= clock_timestamp()");
     expect(statement).toContain("lease_expires_at > clock_timestamp()");
     expect(statement).toContain("lease_token = null");
