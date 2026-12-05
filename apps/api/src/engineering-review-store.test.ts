@@ -31,7 +31,10 @@ describe("durable engineering reviewer persistence", () => {
     expect(query).toContain("engineering_provider_usage");
     expect(query).toContain("lease_expires_at > clock_timestamp()");
     expect(query).toContain("r.status = 'running'");
-    expect(query).toContain("for update of t, r");
+    expect(query).toContain("locked_task as materialized");
+    expect(query).toContain("for update of t");
+    expect(query).toContain("for update of r");
+    expect(query.indexOf("for update of t")).toBeLessThan(query.indexOf("for update of r"));
     expect(query).toContain("on conflict do nothing");
     expect(query).toContain("response_sha256");
   });
