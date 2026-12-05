@@ -174,15 +174,6 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
     const message = { ...payload, outbox_id: String(row.id), owner_user_id: String(row.owner_user_id), run_id: String(row.run_id), task_id: String(row.task_id), idempotency_key: String(row.idempotency_key) };
     try {
       await env.ENGINEERING_QUEUE.send(message, { contentType: "json" });
-      const updated = await sql`
-        update learning.engineering_task_outbox
-        set status = 'sent', sent_at = now(), lease_expires_at = null, last_error = null
-        where id = ${row.id} and status = 'dispatching'
-          and lease_expires_at = ${row.lease_expires_at}::timestamptz
-          and lease_expires_at > clock_timestamp()
-        returning id
-      `;
-      if (updated.length) sent += 1; else deferred += 1;
     } catch {
       const attempts = Number(row.attempts ?? 1);
       const delaySeconds = calculateEngineeringOutboxRetryDelay(Math.max(1, attempts));
@@ -196,7 +187,21 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
           and lease_expires_at > clock_timestamp()
       `;
       deferred += 1;
+      continue;
     }
+
+    // A successful queue send followed by a database error is an uncertain
+    // acknowledgement, not a queue-send failure. Let the lease expire so the
+    // idempotent outbox delivery can be retried safely.
+    const updated = await sql`
+      update learning.engineering_task_outbox
+      set status = 'sent', sent_at = now(), lease_expires_at = null, last_error = null
+      where id = ${row.id} and status = 'dispatching'
+        and lease_expires_at = ${row.lease_expires_at}::timestamptz
+        and lease_expires_at > clock_timestamp()
+      returning id
+    `;
+    if (updated.length) sent += 1; else deferred += 1;
   }
   return { sent, deferred };
 }
