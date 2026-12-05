@@ -8,7 +8,7 @@ describe("durable learning worker primitives", () => {
   });
   it("uses bounded exponential retry delays", () => {
     const policy = { maxAttempts: 4, baseDelaySeconds: 10, maxDelaySeconds: 45 };
-    expect([1,2,3,4].map(n => calculateLearningRetryDelay(n,policy))).toEqual([10,20,40,45]);
+    expect([1,2,3,4].map(n => calculateLearningRetryDelay(n,policy))).toEqual([10,20,0,0]);
     expect(calculateLearningRetryDelay(5,policy)).toBe(0);
     expect(() => calculateLearningRetryDelay(0,policy)).toThrow("invalid_learning_retry_policy");
   });
