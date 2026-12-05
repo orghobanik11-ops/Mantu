@@ -41,12 +41,12 @@ export async function propagateEngineeringDependencyFailures(
     ),
     locked_tasks as materialized (
       select task.id, task.run_id, task.owner_user_id, task.status,
-        task.depends_on, task.next_run_at
+        task.depends_on, task.next_run_at, task.lease_expires_at
       from learning.engineering_tasks task
       inner join candidate_runs candidate
         on candidate.id = task.run_id and candidate.owner_user_id = task.owner_user_id
       order by task.run_id, task.id
-      for update of task skip locked
+      for update of task
     ),
     roots as materialized (
       select task.id, task.run_id, task.owner_user_id
@@ -98,11 +98,17 @@ export async function propagateEngineeringDependencyFailures(
             select 1 from locked_tasks task
             where task.run_id = run.id and task.owner_user_id = run.owner_user_id
               and task.status in ('claimed','implementing','testing','reviewing')
+              and task.lease_expires_at > clock_timestamp()
           ) then 'running'
           when exists (
             select 1 from locked_tasks task
             where task.run_id = run.id and task.owner_user_id = run.owner_user_id
               and task.status = 'queued' and task.next_run_at <= now()
+              and not exists (
+                select 1 from blocked_tree self_blocked
+                where self_blocked.id = task.id and self_blocked.run_id = task.run_id
+                  and self_blocked.owner_user_id = task.owner_user_id
+              )
               and not exists (
                 select 1 from unnest(task.depends_on) dep(dependency_id)
                 left join locked_tasks dependency
