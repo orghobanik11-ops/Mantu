@@ -168,14 +168,32 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
 export async function renewEngineeringTaskLease(sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, leaseSeconds = 300): Promise<boolean> {
   if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) throw new Error("engineering_lease_duration_invalid");
   const rows = await sql`
-    update learning.engineering_tasks t
-    set lease_expires_at = clock_timestamp() + (${leaseSeconds}::text || ' seconds')::interval, updated_at = now()
-    from learning.engineering_runs r
-    where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
-      and t.run_id = r.id and r.owner_user_id = t.owner_user_id and r.status in ('queued','running')
-      and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
-      and t.status in ('claimed','implementing','testing','reviewing')
-    returning t.id
+    with locked_task as materialized (
+      select t.id, t.run_id, t.owner_user_id
+      from learning.engineering_tasks t
+      where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
+        and t.lease_token = ${task.lease_token}::uuid
+        and t.status in ('claimed','implementing','testing','reviewing')
+      for update of t
+    ),
+    locked_run as materialized (
+      select r.id, r.owner_user_id
+      from learning.engineering_runs r
+      inner join locked_task t on t.run_id = r.id and t.owner_user_id = r.owner_user_id
+      where r.status in ('queued','running')
+      for update of r
+    ),
+    renewed as (
+      update learning.engineering_tasks t
+      set lease_expires_at = clock_timestamp() + (${leaseSeconds}::text || ' seconds')::interval, updated_at = now()
+      from locked_task lt
+      inner join locked_run lr on lr.id = lt.run_id and lr.owner_user_id = lt.owner_user_id
+      where t.id = lt.id and t.run_id = lt.run_id and t.owner_user_id = lt.owner_user_id
+        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
+        and t.status in ('claimed','implementing','testing','reviewing')
+      returning t.id
+    )
+    select id from renewed
   `;
   return rows.length > 0;
 }
@@ -185,14 +203,32 @@ export async function saveEngineeringCheckpoint(sql: LearningSql, task: Pick<Cla
   const serialized = JSON.stringify(checkpoint);
   if (serialized.length > 30_000) throw new Error("engineering_checkpoint_too_large");
   const rows = await sql`
-    update learning.engineering_tasks t
-    set checkpoint = ${serialized}::jsonb, updated_at = now()
-    from learning.engineering_runs r
-    where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
-      and t.run_id = r.id and r.owner_user_id = t.owner_user_id and r.status in ('queued','running')
-      and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
-      and t.status in ('claimed','implementing','testing','reviewing')
-    returning t.id
+    with locked_task as materialized (
+      select t.id, t.run_id, t.owner_user_id
+      from learning.engineering_tasks t
+      where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
+        and t.lease_token = ${task.lease_token}::uuid
+        and t.status in ('claimed','implementing','testing','reviewing')
+      for update of t
+    ),
+    locked_run as materialized (
+      select r.id, r.owner_user_id
+      from learning.engineering_runs r
+      inner join locked_task t on t.run_id = r.id and t.owner_user_id = r.owner_user_id
+      where r.status in ('queued','running')
+      for update of r
+    ),
+    checkpoint_saved as (
+      update learning.engineering_tasks t
+      set checkpoint = ${serialized}::jsonb, updated_at = now()
+      from locked_task lt
+      inner join locked_run lr on lr.id = lt.run_id and lr.owner_user_id = lt.owner_user_id
+      where t.id = lt.id and t.run_id = lt.run_id and t.owner_user_id = lt.owner_user_id
+        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
+        and t.status in ('claimed','implementing','testing','reviewing')
+      returning t.id
+    )
+    select id from checkpoint_saved
   `;
   return rows.length > 0;
 }
