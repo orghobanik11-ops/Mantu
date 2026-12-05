@@ -96,6 +96,23 @@ begin
       using errcode = '23503';
   end if;
 
+  -- Updating an existing task's edges must not introduce a cycle.
+  if exists (
+    with recursive dependency_walk(dependency_id) as (
+      select unnest(new.depends_on)
+      union
+      select unnest(parent.depends_on)
+      from learning.engineering_tasks parent
+      inner join dependency_walk walk on walk.dependency_id = parent.id
+      where parent.run_id = new.run_id
+        and parent.owner_user_id = new.owner_user_id
+    )
+    select 1 from dependency_walk where dependency_id = new.id
+  ) then
+    raise exception 'engineering_task_dependency_cycle'
+      using errcode = '23514';
+  end if;
+
   return new;
 end;
 $$;
@@ -113,3 +130,42 @@ execute function learning.enforce_engineering_task_plan_invariants();
 
 comment on function learning.enforce_engineering_task_plan_invariants() is
   'Serializes per-run task inserts, enforces max_tasks, requires stable identical plan retries, and validates same-run acyclic-edge prerequisites at insertion time.';
+
+
+create or replace function learning.prevent_engineering_task_budget_reduction()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, learning
+as $$
+declare
+  existing_count integer;
+begin
+  if new.max_tasks < old.max_tasks then
+    select count(*)::integer
+      into existing_count
+    from learning.engineering_tasks t
+    where t.run_id = new.id
+      and t.owner_user_id = new.owner_user_id;
+
+    if new.max_tasks < existing_count then
+      raise exception 'engineering_task_budget_below_existing_plan'
+        using errcode = '23514';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function learning.prevent_engineering_task_budget_reduction() from public;
+
+drop trigger if exists engineering_run_task_budget_floor
+  on learning.engineering_runs;
+
+create trigger engineering_run_task_budget_floor
+before update of max_tasks on learning.engineering_runs
+for each row
+execute function learning.prevent_engineering_task_budget_reduction();
+
+comment on function learning.prevent_engineering_task_budget_reduction() is
+  'Prevents lowering max_tasks below the number of already planned task rows.';
