@@ -29,6 +29,7 @@ describe("engineering task lease fencing", () => {
     expect(query).toContain("for update of t skip locked");
     expect(query).toContain("locked_run as materialized");
     expect(query).toContain("for update of r");
+    expect(query).toContain("r.status in ('queued','running')");
     expect(query.indexOf("for update of t skip locked")).toBeLessThan(query.indexOf("for update of r"));
     expect(query).toContain("r.status in ('queued','running')");
     expect(query).toContain("lease_expires_at = clock_timestamp()");
