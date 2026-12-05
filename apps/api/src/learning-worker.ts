@@ -196,7 +196,9 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         returning id
       `;
       if (!phaseTransition.length) {
-        message.ack();
+        // The lease may have expired or been reclaimed. Retain the queue
+        // delivery so a later attempt can observe the current job state.
+        message.retry({ delaySeconds: 30 });
         continue;
       }
 
@@ -345,7 +347,9 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         select finalized.id, (select id from assessment_insert limit 1) as assessment_id from finalized
       `;
       if (!finalized.length) {
-        message.ack();
+        // A lost lease must not turn an unfinished job into an acknowledged
+        // delivery. The next delivery will safely re-check/claim the job.
+        message.retry({ delaySeconds: 30 });
         continue;
       }
     } catch {
@@ -364,7 +368,9 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
       // A worker whose lease expired or was reclaimed must never overwrite
       // the newer worker's state or publish raw provider/transport errors.
       if (!current.length) {
-        message.ack();
+        // This worker no longer owns a live lease; another delivery may
+        // complete the job, or this delivery can reclaim it after expiry.
+        message.retry({ delaySeconds: 60 });
         continue;
       }
       const attempt = Number(current[0].attempts ?? 1);
@@ -391,7 +397,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
           select id from failed_job
         `;
         if (!transitioned.length) {
-          message.ack();
+          message.retry({ delaySeconds: 30 });
           continue;
         }
         message.ack();
@@ -415,7 +421,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
           select id from queued_job
         `;
         if (!transitioned.length) {
-          message.ack();
+          message.retry({ delaySeconds: 30 });
           continue;
         }
         message.retry({ delaySeconds });
