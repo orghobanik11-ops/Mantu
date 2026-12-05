@@ -1,7 +1,7 @@
 import type { createDatabase } from "@mantu/db";
 
 type LearningSql = ReturnType<typeof createDatabase>["sql"];
-const MAX_PROPAGATION_BATCH = 100;
+const MAX_PROPAGATION_BATCH = 10;
 
 /**
  * Terminal dependency failures make queued descendants permanently un-runnable.
