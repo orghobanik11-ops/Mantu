@@ -652,4 +652,40 @@ describe("Learning Master practical assessment API", () => {
     expect(calls.some(call => call.query.includes("with run_insert as"))).toBe(false);
   });
 
+
+  it("does not overwrite a job claimed after an ambiguous queue-send failure", async () => {
+    const jobId = "00000000-0000-4000-8000-000000000099";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("from learning.curriculum_topics")) {
+        return [{ id: "00000000-0000-4000-8000-000000000003", title: "Topic", description: "Description" }];
+      }
+      if (query.includes("insert into learning.jobs")) return [{ id: jobId }];
+      if (query.includes("with dispatch_failed as")) return [];
+      return [];
+    });
+    const queue = { send: vi.fn(async () => { throw new Error("ambiguous queue timeout"); }) };
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/jobs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        topic_id: "00000000-0000-4000-8000-000000000003",
+        job_type: "discover",
+        idempotency_key: "dispatch-race-test",
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning", LEARNING_QUEUE: queue },
+    { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(502);
+    const failure = calls.find(call => call.query.includes("with dispatch_failed as"));
+    expect(failure).toBeDefined();
+    expect(failure!.query).toContain("status = 'queued'");
+    expect(failure!.query).toContain("worker_id is null");
+    expect(failure!.query).toContain("lease_expires_at is null");
+    expect(failure!.query).toContain("from dispatch_failed");
+    expect(failure!.query).toContain("learning_job.dispatch_failed");
+    expect(queue.send).toHaveBeenCalledOnce();
+  });
 });
