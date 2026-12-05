@@ -308,19 +308,25 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         return rows.length ? json({ run_id: runId, status: "queued", dispatch_rows_created: Number(rows[0].dispatch_rows_created) })
           : json({ error: "engineering_run_not_resumable_or_budget_exhausted" }, 409);
       }
+      // Commit the run-level fence before touching task rows. Workers lock task then run;
+      // splitting these statements avoids a run->task / task->run deadlock.
+      const changed = await sql`
+        update learning.engineering_runs
+        set status = 'cancelled', completed_at = now(), updated_at = now()
+        where id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
+          and status in ('draft','queued','running','paused','blocked','cancelled')
+        returning id
+      `;
+      if (!changed.length) return json({ error: "engineering_run_not_cancellable" }, 409);
+
+      // Idempotent cleanup: if this statement fails after the fence commits, a retry
+      // can safely finish clearing task leases and pending outbox deliveries.
       const rows = await sql`
-        with changed as (
-          update learning.engineering_runs set status = 'cancelled', completed_at = now(), updated_at = now()
-          where id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
-            and status in ('draft','queued','running','paused','blocked')
-          returning id
-        ),
-        task_cancel as (
+        with task_cancel as (
           update learning.engineering_tasks set status = 'cancelled', lease_token = null,
             lease_expires_at = null, worker_id = null, completed_at = now(), updated_at = now()
           where run_id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
             and status not in ('completed','failed','cancelled')
-            and exists (select 1 from changed)
           returning id
         ),
         outbox_cancel as (
@@ -328,19 +334,20 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
             last_error = 'Engineering run cancelled', lease_expires_at = null
           where run_id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
             and status in ('pending','dispatching','failed')
-            and exists (select 1 from changed)
           returning id
         ),
         audit as (
           insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-          select ${ownerId}::uuid, 'user', 'engineering_run.cancelled', 'engineering_run', ${runId},
-            jsonb_build_object('tasks_cancelled', (select count(*) from task_cancel))
-          from changed returning id
+          values (${ownerId}::uuid, 'user', 'engineering_run.cancelled', 'engineering_run', ${runId},
+            jsonb_build_object('tasks_cancelled', (select count(*) from task_cancel),
+              'outbox_rows_cancelled', (select count(*) from outbox_cancel)))
+          returning id
         )
-        select id, (select count(*)::int from task_cancel) as tasks_cancelled from changed
+        select (select count(*)::int from task_cancel) as tasks_cancelled
+        from audit
       `;
       return rows.length ? json({ run_id: runId, status: "cancelled", tasks_cancelled: Number(rows[0].tasks_cancelled) })
-        : json({ error: "engineering_run_not_cancellable" }, 409);
+        : json({ error: "engineering_run_cancellation_cleanup_failed" }, 500);
     }
 
     if (url.pathname === "/learning/conversations" && request.method === "GET") {
