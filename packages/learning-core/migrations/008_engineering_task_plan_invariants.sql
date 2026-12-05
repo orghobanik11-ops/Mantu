@@ -15,14 +15,14 @@ declare
   distinct_dependency_count integer;
   missing_dependency_count integer;
 begin
-  -- Serialize all task inserts for a run on its parent row. Under READ COMMITTED,
-  -- the count below observes inserts committed by the previous lock holder.
-  select r.max_tasks
-    into task_limit
-  from learning.engineering_runs r
+  -- Update (not merely SELECT FOR UPDATE) the parent row to create a new
+  -- row version. This also forces a serialization failure for a stale
+  -- REPEATABLE READ planner instead of allowing it to count an old snapshot.
+  update learning.engineering_runs r
+    set updated_at = clock_timestamp()
   where r.id = new.run_id
     and r.owner_user_id = new.owner_user_id
-  for update;
+  returning r.max_tasks into task_limit;
 
   if not found then
     raise exception 'engineering_task_run_not_found'
