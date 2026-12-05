@@ -197,6 +197,38 @@ describe("Platform Queue terminal-state fencing", () => {
   });
 });
 
+describe("Platform Queue dead-letter terminal fencing", () => {
+  it("fails a workflow only when the dead-letter transition actually fails an active task", async () => {
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      queries.push(strings.join(" "));
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const ack = vi.fn();
+    const retry = vi.fn();
+    await worker.queue({
+      queue: "mantu-tasks-dlq",
+      messages: [{
+        body: {
+          workflow_run_id: "11111111-1111-4111-8111-111111111111",
+          task_id: "22222222-2222-4222-8222-222222222222",
+        },
+        ack,
+        retry,
+      }],
+    } as any, { DATABASE_URL: "postgres://test" } as any);
+
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain("with failed_tasks as");
+    expect(queries[0]).toContain("returning workflow_run_id");
+    expect(queries[0]).toContain("exists (select 1 from failed_tasks)");
+    expect(queries[0]).toContain("status in ('queued', 'running')");
+    expect(ack).toHaveBeenCalledTimes(1);
+    expect(retry).not.toHaveBeenCalled();
+  });
+});
+
 describe("Mantu Worker readiness", () => {
   beforeEach(() => {
     vi.clearAllMocks();
