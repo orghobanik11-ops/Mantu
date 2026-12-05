@@ -24,6 +24,11 @@ describe("engineering expired lease recovery", () => {
     // Resuming a paused run sets it to queued; expired in-flight leases must
     // still be recovered or the run can remain stuck with an unclaimable task.
     expect(statement).toContain("r.status in ('running','queued')");
+    // Exhausted dependencies must not leave a run marked running forever.
+    expect(statement).toContain("and t.status = 'retry_wait'");
+    expect(statement).toContain("and t.status = 'queued'");
+    expect(statement).toContain("then 'blocked'");
+    expect(statement).toContain("dependency.status <> 'completed'");
   });
 
   it("returns zero when no expired leases exist", async () => {
