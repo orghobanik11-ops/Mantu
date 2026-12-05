@@ -45,7 +45,7 @@ export async function reserveEngineeringRunnerArtifact(
       from locked_task t
       inner join learning.engineering_runs r
         on r.id = t.run_id and r.owner_user_id = t.owner_user_id
-      where r.status = 'running'
+      where r.status in ('queued','running')
       for update of r
     )
     insert into learning.engineering_runner_artifacts (
@@ -75,7 +75,7 @@ export async function reserveEngineeringRunnerArtifact(
       and t.lease_token = ${task.lease_token}::uuid
       and t.lease_expires_at > clock_timestamp()
       and t.status in ('claimed','implementing','testing','reviewing')
-      and r.status = 'running'
+      and r.status in ('queued','running')
     limit 1
   `;
   if (existing.length !== 1 || String(existing[0].sha256).toLowerCase() !== sha256.toLowerCase()
@@ -142,7 +142,7 @@ export function createManifestBackedEngineeringRunnerArtifactReader(
           and t.lease_token = ${request.leaseToken}::uuid
           and t.lease_expires_at > clock_timestamp()
           and t.status in ('claimed','implementing','testing','reviewing')
-          and r.status = 'running'
+          and r.status in ('queued','running')
         limit 1
       `;
       if (rows.length !== 1) return null;
