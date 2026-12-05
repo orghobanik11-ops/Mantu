@@ -44,7 +44,7 @@ function request(token: string, body = bytes) {
 describe("Engineering runner authenticated evidence upload", () => {
   it("uploads only after lease-bound manifest reservation and finalization", async () => {
     const signed = await tokenFor(claims);
-    const bucket = { put: vi.fn(async () => ({ etag: "test-etag" })) };
+    const bucket = { put: vi.fn(async (_key: string, _bytes: Uint8Array, _options: { onlyIf: { etagDoesNotMatch: "*" }; httpMetadata?: { contentType: string } }) => ({ etag: "test-etag" })) };
     const sql = mockSql([
       [{ object_key: claims.objectKey, status: "pending" }],
       [{ finalized: true }],
