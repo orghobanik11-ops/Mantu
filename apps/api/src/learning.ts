@@ -455,16 +455,8 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         return json({ error: "message_must_be_1_to_4000_characters" }, 400);
       }
       const messageText = body.message.trim();
-      const recentMessages = await sql`
-        select count(*)::int as count from learning.messages
-        where owner_user_id = ${ownerId}::uuid and role = 'user'
-          and created_at > now() - interval '1 minute'
-      `;
-      if (Number(recentMessages[0]?.count ?? 0) >= 10) {
-        return json({ error: "learning_chat_rate_limited", retry_after_seconds: 60 }, 429);
-      }
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-      let conversationId: string;
+      let conversationId: string | null = null;
       if (typeof body.conversation_id === "string") {
         if (!uuid.test(body.conversation_id)) return json({ error: "invalid_conversation_id" }, 400);
         const existing = await sql`
@@ -474,19 +466,55 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         `;
         if (!existing.length) return json({ error: "conversation_not_found" }, 404);
         conversationId = String(existing[0].id);
-      } else {
-        const created = await sql`
-          insert into learning.conversations (owner_user_id, title)
-          values (${ownerId}::uuid, ${messageText.slice(0, 100)})
-          returning id
-        `;
-        conversationId = String(created[0].id);
       }
-      const userRows = await sql`
-        insert into learning.messages (conversation_id, owner_user_id, role, content)
-        values (${conversationId}::uuid, ${ownerId}::uuid, 'user', ${messageText})
-        returning id, role, content, created_at
-      `;
+
+      // Serialize per-owner admission and message insertion in one transaction.
+      // A plain count-then-insert check lets concurrent requests all pass the cap.
+      const [, userRows] = await sql.transaction([
+        sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 0))`,
+        conversationId
+          ? sql`
+              with eligible as materialized (
+                select 1
+                where (
+                  select count(*) from learning.messages
+                  where owner_user_id = ${ownerId}::uuid and role = 'user'
+                    and created_at > now() - interval '1 minute'
+                ) < 10
+              )
+              insert into learning.messages (conversation_id, owner_user_id, role, content)
+              select ${conversationId}::uuid, ${ownerId}::uuid, 'user', ${messageText}
+              from eligible
+              returning id, conversation_id, role, content, created_at
+            `
+          : sql`
+              with eligible as materialized (
+                select 1
+                where (
+                  select count(*) from learning.messages
+                  where owner_user_id = ${ownerId}::uuid and role = 'user'
+                    and created_at > now() - interval '1 minute'
+                ) < 10
+              ),
+              created as (
+                insert into learning.conversations (owner_user_id, title)
+                select ${ownerId}::uuid, ${messageText.slice(0, 100)}
+                from eligible
+                returning id
+              ),
+              inserted as (
+                insert into learning.messages (conversation_id, owner_user_id, role, content)
+                select created.id, ${ownerId}::uuid, 'user', ${messageText}
+                from created
+                returning id, conversation_id, role, content, created_at
+              )
+              select * from inserted
+            `,
+      ]);
+      if (!userRows.length) {
+        return json({ error: "learning_chat_rate_limited", retry_after_seconds: 60 }, 429);
+      }
+      conversationId = String(userRows[0].conversation_id);
       const historyRows = await sql`
         select role, content from (
           select role, content, created_at from learning.messages
