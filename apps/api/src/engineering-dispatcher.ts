@@ -121,6 +121,12 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
           on eng_run.id = outbox.run_id and eng_run.owner_user_id = outbox.owner_user_id
         where outbox.attempts < ${MAX_DISPATCH_ATTEMPTS}
           and task.status in ('queued','retry_wait') and task.next_run_at <= now() and eng_run.status in ('queued','running')
+          and not exists (
+            select 1 from unnest(task.depends_on) dep(dependency_id)
+            left join learning.engineering_tasks dependency
+              on dependency.id = dep.dependency_id and dependency.run_id = task.run_id
+            where dependency.id is null or dependency.status <> 'completed'
+          )
           and ((outbox.status in ('pending','failed') and outbox.next_attempt_at <= now())
             or (outbox.status = 'dispatching' and outbox.lease_expires_at < clock_timestamp()))
         order by outbox.id for update of outbox skip locked limit 1
