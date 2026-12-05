@@ -54,7 +54,8 @@ begin
         and existing_task.acceptance_criteria = new.acceptance_criteria
         and existing_task.depends_on = new.depends_on
         and existing_task.max_attempts = new.max_attempts then
-        return new;
+        -- Suppress this duplicate INSERT; callers can read the existing row.
+        return null;
       end if;
 
       raise exception 'engineering_task_plan_sequence_conflict'
