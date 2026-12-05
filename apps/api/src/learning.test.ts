@@ -653,6 +653,33 @@ describe("Learning Master practical assessment API", () => {
   });
 
 
+  it("serializes Learning chat rate-limit admission with the user-message insert", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      return [];
+    });
+    const transaction = vi.fn(async (_queries: unknown[]) => [[], []]);
+    (sql as any).transaction = transaction;
+
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "Explain concurrency-safe rate limiting." }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" },
+    { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(429);
+    expect(await response!.json()).toMatchObject({ error: "learning_chat_rate_limited" });
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(calls.some(call => call.query.includes("pg_advisory_xact_lock"))).toBe(true);
+    expect(calls.some(call => call.query.includes("with eligible as materialized")
+      && call.query.includes("insert into learning.conversations")
+      && call.query.includes("insert into learning.messages"))).toBe(true);
+    expect(chat).not.toHaveBeenCalled();
+  });
+
   it("does not overwrite a job claimed after an ambiguous queue-send failure", async () => {
     const jobId = "00000000-0000-4000-8000-000000000099";
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
