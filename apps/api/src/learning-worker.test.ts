@@ -133,8 +133,26 @@ describe("Learning Master worker lease fencing", () => {
     expect(calls[0].query).toContain("with dead_lettered as");
     expect(calls[0].query).toContain("lease_expires_at is null or lease_expires_at <= now()");
     expect(calls[0].query).toContain("from dead_lettered");
-    expect(calls[0].query).toContain("status not in ('published','rejected','failed')");
+    expect(calls[0].query).toContain("status not in ('published','rejected','failed','paused')");
     expect(calls[0].query).toContain("audit_insert as");
+  });
+
+  it("does not dead-letter a paused Learning Master job", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("select status, lease_expires_at")) return [{ status: "paused", lease_expires_at: null }];
+      return [];
+    });
+
+    await processLearningQueue({
+      queue: "mantu-learning-dlq",
+      messages: [{ body: { job_id: jobId, owner_user_id: ownerId }, ack, retry }],
+    }, { LEARNING_DATABASE_URL: "postgres://learning" });
+
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    expect(calls[0].query).toContain("status not in ('published','rejected','failed','paused')");
   });
 
   it("keeps a DLQ delivery alive until an active worker lease expires", async () => {
