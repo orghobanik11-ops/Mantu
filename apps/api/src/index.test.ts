@@ -94,6 +94,7 @@ describe("Mantu Worker readiness", () => {
       TASK_QUEUE: { send: vi.fn() },
       LEARNING_QUEUE: { send: vi.fn() },
       ENGINEERING_QUEUE: { send: vi.fn() },
+      ENGINEERING_DISPATCH_ENABLED: "true",
       KEY_HEALTH: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
       GEMINI_API_KEY1: "never-return-this",
     };
@@ -110,7 +111,7 @@ describe("Mantu Worker readiness", () => {
       learning_queue: "configured",
       engineering_queue: "configured",
       engineering_consumer: "not_wired",
-      engineering_dispatch: "disabled",
+      engineering_dispatch: "blocked_consumer_not_wired",
       learning_database: "configured",
       learning_source_allowlist: "not_configured",
       provider_health_kv: "configured",
@@ -120,6 +121,17 @@ describe("Mantu Worker readiness", () => {
     expect(JSON.stringify(body)).not.toContain("private-value");
     expect(JSON.stringify(body)).not.toContain("learning-private-value");
     expect(JSON.stringify(body)).not.toContain("never-return-this");
+  });
+
+  it("reports the engineering dispatch block even when the feature flag and Queue are enabled", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/health"), {
+      ENGINEERING_QUEUE: { send: vi.fn() },
+      ENGINEERING_DISPATCH_ENABLED: "true",
+    } as any);
+    const body = await response.json() as any;
+    expect(response.status).toBe(200);
+    expect(body.bindings.engineering_consumer).toBe("not_wired");
+    expect(body.bindings.engineering_dispatch).toBe("blocked_consumer_not_wired");
   });
 
   it("returns not_ready when the Queue binding is missing", async () => {
