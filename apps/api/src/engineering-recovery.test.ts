@@ -31,7 +31,7 @@ describe("engineering expired lease recovery", () => {
     // Resuming a paused run sets it to queued; expired in-flight leases must
     // still be recovered or the run can remain stuck with an unclaimable task.
     expect(statement).toContain("r.status in ('running','queued')");
-    expect(statement.replace(/\s+/g, " ")).toContain("and r.status in ('running','queued') returning r.id");
+    expect(statement.replace(/\s+/g, " ")).toContain("and r.status in ('running','queued') order by t.run_id, t.id");
     // Exhausted dependencies must not leave a run marked running forever.
     expect(statement).toContain("and t.status = 'retry_wait'");
     expect(statement).toContain("and t.status = 'queued'");
