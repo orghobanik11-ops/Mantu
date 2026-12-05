@@ -1078,7 +1078,7 @@ export default {
           with task_completed as (
             update public.agent_tasks as task
             set status = 'completed',
-                output = ${JSON.stringify({ content: ${JSON.stringify({ content: draftContent, final_content: finalContent, provider: finalProvider, model: finalModel, input_tokens: inputTokens, output_tokens: outputTokens })}, final_content: ${JSON.stringify({ content: draftContent, final_content: finalContent, provider: finalProvider, model: finalModel, input_tokens: inputTokens, output_tokens: outputTokens })}, provider: ${JSON.stringify(finalProvider)}, model: ${JSON.stringify(finalModel)}, input_tokens: ${inputTokens}, output_tokens: ${outputTokens} })}::jsonb,
+                output = ${JSON.stringify({ content: draftContent, final_content: finalContent, provider: finalProvider, model: finalModel, input_tokens: inputTokens, output_tokens: outputTokens })}::jsonb,
                 completed_at = now(), error_report = null
             from public.workflow_runs as workflow
             where task.id = ${task_id}::uuid
