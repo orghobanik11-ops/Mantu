@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readyTasks, requiresApproval, retryDelayMs, validatePlan, type WorkflowPlan } from "./index";
+import { readyTasks, requiresApproval, retryDelayMs, topologicallyOrderPlan, validatePlan, type WorkflowPlan } from "./index";
 
 const plan: WorkflowPlan = {
   title: "test",
@@ -13,6 +13,18 @@ const plan: WorkflowPlan = {
 
 describe("workflow planner", () => {
   it("validates a dependency graph", () => expect(() => validatePlan(plan)).not.toThrow());
+  it("orders dependencies before dependents even when input order is reversed", () => {
+    const reversed: WorkflowPlan = {
+      ...plan,
+      tasks: [
+        { ...plan.tasks[1], id: "dependent", dependsOn: ["prerequisite"] },
+        { ...plan.tasks[0], id: "prerequisite", dependsOn: [] },
+        { ...plan.tasks[2], id: "independent", dependsOn: [] },
+      ],
+    };
+    expect(topologicallyOrderPlan(reversed).map(task => task.id))
+      .toEqual(["prerequisite", "independent", "dependent"]);
+  });
   it("rejects dependency cycles", () => {
     const cyclic = { ...plan, tasks: [
       { ...plan.tasks[0], dependsOn: ["b"] },
