@@ -16,6 +16,40 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
+async function readBoundedJson(request: Request, expectedBytes: number): Promise<string | null> {
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!(value instanceof Uint8Array)) return null;
+      total += value.byteLength;
+      if (total > MAX_BODY_BYTES || total > expectedBytes) {
+        await reader.cancel("capability_request_too_large");
+        return null;
+      }
+      if (value.byteLength) chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total !== expectedBytes) return null;
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
 export async function handleEngineeringRunnerCapabilityRequest(
   request: Request,
   dependencies: {
@@ -41,10 +75,10 @@ export async function handleEngineeringRunnerCapabilityRequest(
     return json({ error: "capability_request_size_invalid" }, 413);
   }
 
+  const raw = await readBoundedJson(request, length);
+  if (raw === null) return json({ error: "capability_request_size_mismatch" }, 400);
   let body: unknown;
   try {
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength !== length) return json({ error: "capability_request_size_mismatch" }, 400);
     body = JSON.parse(raw);
   } catch {
     return json({ error: "invalid_json" }, 400);
