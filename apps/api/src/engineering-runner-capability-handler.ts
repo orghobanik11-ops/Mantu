@@ -42,7 +42,11 @@ async function readBoundedJson(request: Request, expectedBytes: number): Promise
       total += value.byteLength;
       if (total > MAX_BODY_BYTES || total > expectedBytes) {
         cancelled = true;
-        await reader.cancel("capability_request_too_large");
+        try {
+          await reader.cancel("capability_request_too_large");
+        } catch {
+          // Preserve the request-size rejection if cancellation fails.
+        }
         return null;
       }
       if (value.byteLength) chunks.push(value);
