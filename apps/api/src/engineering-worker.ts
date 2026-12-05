@@ -110,7 +110,7 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
   if (!workerId.trim() || workerId.length > 128) throw new Error("engineering_worker_id_invalid");
   if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) throw new Error("engineering_lease_duration_invalid");
   const rows = await sql`
-    with candidate as (
+    with candidate as materialized (
       select t.id, t.run_id, t.owner_user_id
       from learning.engineering_tasks t
       inner join learning.engineering_runs r on r.id = t.run_id and r.owner_user_id = t.owner_user_id
@@ -130,11 +130,27 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
           where dependency.id is null or dependency.status <> 'completed')
       for update of t skip locked limit 1
     ),
+    locked_run as materialized (
+      select r.id, r.owner_user_id, r.status
+      from learning.engineering_runs r
+      inner join candidate c on c.run_id = r.id and c.owner_user_id = r.owner_user_id
+      where r.status in ('queued','running')
+        and r.budget_used < r.max_provider_cost
+        and (r.started_at is null or r.started_at > now() - (r.max_runtime_seconds * interval '1 second'))
+        and r.tasks_completed + r.tasks_failed < r.max_tasks
+      order by r.id
+      for update of r
+    ),
+    claimable as materialized (
+      select c.id, c.run_id, c.owner_user_id
+      from candidate c
+      inner join locked_run r on r.id = c.run_id and r.owner_user_id = c.owner_user_id
+    ),
     claimed as (
       update learning.engineering_tasks t
       set status = 'claimed', attempts = t.attempts + 1, worker_id = ${workerId}, lease_token = gen_random_uuid(),
           lease_expires_at = clock_timestamp() + (${leaseSeconds}::text || ' seconds')::interval, updated_at = now(), last_error = null
-      from candidate c where t.id = c.id and t.run_id = c.run_id and t.owner_user_id = c.owner_user_id
+      from claimable c where t.id = c.id and t.run_id = c.run_id and t.owner_user_id = c.owner_user_id
       returning t.id, t.run_id, t.owner_user_id, t.lease_token, t.attempts, t.lease_expires_at
     ),
     run_update as (
@@ -190,15 +206,29 @@ export async function completeEngineeringTask(
   if (serialized.length > 30_000) throw new Error("engineering_result_too_large");
   if (commitSha !== undefined && !/^[a-f0-9]{7,64}$/i.test(commitSha)) throw new Error("engineering_commit_sha_invalid");
   const rows = await sql`
-    with task_done as (
+    with candidate as materialized (
+      select t.id, t.run_id, t.owner_user_id
+      from learning.engineering_tasks t
+      where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
+        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
+        and t.status in ('claimed','implementing','testing','reviewing')
+      for update of t
+    ),
+    locked_run as materialized (
+      select r.id, r.owner_user_id
+      from learning.engineering_runs r
+      inner join candidate c on c.run_id = r.id and c.owner_user_id = r.owner_user_id
+      where r.status = 'running'
+      for update of r
+    ),
+    task_done as (
       update learning.engineering_tasks t
       set status = 'completed', result = ${serialized}::jsonb, commit_sha = ${commitSha ?? null},
           lease_token = null, lease_expires_at = null, worker_id = null,
           completed_at = now(), updated_at = now(), last_error = null
-      where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
-        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
-        and t.status in ('claimed','implementing','testing','reviewing')
-        and exists (select 1 from learning.engineering_runs r where r.id = t.run_id and r.owner_user_id = t.owner_user_id and r.status = 'running')
+      from candidate c
+      inner join locked_run r on r.id = c.run_id and r.owner_user_id = c.owner_user_id
+      where t.id = c.id and t.run_id = c.run_id and t.owner_user_id = c.owner_user_id
       returning t.id, t.run_id, t.owner_user_id
     ),
     ready_tasks as (
@@ -232,6 +262,7 @@ export async function completeEngineeringTask(
         completed_at = case when not exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_done) and t.status not in ('completed','failed','cancelled')) then now() else null end,
         updated_at = now()
       where r.id = (select run_id from task_done) and r.owner_user_id = (select owner_user_id from task_done)
+        and r.status = 'running'
       returning r.id
     ),
     audit as (
@@ -251,16 +282,30 @@ export async function retryEngineeringTask(
   if (!reason.trim() || reason.length > 1000) throw new Error("engineering_task_error_invalid");
   if (!Number.isInteger(delaySeconds) || delaySeconds < 1 || delaySeconds > 1800) throw new Error("engineering_retry_delay_invalid");
   const rows = await sql`
-    with task_update as (
+    with candidate as materialized (
+      select t.id, t.run_id, t.owner_user_id
+      from learning.engineering_tasks t
+      where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
+        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
+        and t.status in ('claimed','implementing','testing','reviewing')
+      for update of t
+    ),
+    locked_run as materialized (
+      select r.id, r.owner_user_id
+      from learning.engineering_runs r
+      inner join candidate c on c.run_id = r.id and c.owner_user_id = r.owner_user_id
+      where r.status = 'running'
+      for update of r
+    ),
+    task_update as (
       update learning.engineering_tasks t
       set status = case when t.attempts >= t.max_attempts then 'failed' else 'retry_wait' end,
           next_run_at = now() + (${delaySeconds}::text || ' seconds')::interval,
           last_error = ${reason}, lease_token = null, lease_expires_at = null, worker_id = null,
           completed_at = case when t.attempts >= t.max_attempts then now() else null end, updated_at = now()
-      where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
-        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
-        and t.status in ('claimed','implementing','testing','reviewing')
-        and exists (select 1 from learning.engineering_runs r where r.id = t.run_id and r.owner_user_id = t.owner_user_id and r.status = 'running')
+      from candidate c
+      inner join locked_run r on r.id = c.run_id and r.owner_user_id = c.owner_user_id
+      where t.id = c.id and t.run_id = c.run_id and t.owner_user_id = c.owner_user_id
       returning t.id, t.run_id, t.owner_user_id, t.attempts, t.status
     ),
     retry_outbox as (
@@ -286,7 +331,8 @@ export async function retryEngineeringTask(
         tasks_failed = r.tasks_failed + case when (select status from task_update) = 'failed' then 1 else 0 end,
         completed_at = case when (select status from task_update) = 'failed' and not exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_update) and t.status not in ('completed','failed','cancelled')) then now() else r.completed_at end,
         updated_at = now()
-      from task_update t where r.id = t.run_id and r.owner_user_id = t.owner_user_id returning r.id
+      from task_update t where r.id = t.run_id and r.owner_user_id = t.owner_user_id
+        and r.status = 'running' returning r.id
     ),
     audit as (
       insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
