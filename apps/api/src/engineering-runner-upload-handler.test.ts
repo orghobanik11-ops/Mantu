@@ -290,7 +290,7 @@ describe("Engineering runner authenticated evidence upload", () => {
         }),
       })),
     };
-    const sql = mockSql([[{ object_key: claims.objectKey, status: "ready" }]]);
+    const sql = mockSql([[], [{ object_key: claims.objectKey, status: "ready" }]]);
     const response = await handleEngineeringRunnerUpload(request(signed.token), {
       sql, bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
     });
@@ -318,7 +318,7 @@ describe("Engineering runner authenticated evidence upload", () => {
     const response = await handleEngineeringRunnerUpload(
       request(signed.token, new TextEncoder().encode("evil")),
       {
-        sql: mockSql([[{ object_key: claims.objectKey, status: "ready" }]]),
+        sql: mockSql([[], [{ object_key: claims.objectKey, status: "ready" }]]),
         bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
       },
     );
