@@ -94,6 +94,23 @@ describe("engineering outbox dispatcher", () => {
     await expect(processEngineeringOutbox(env)).resolves.toEqual({ sent: 0, deferred: 1 });
     expect(send).toHaveBeenCalledTimes(1);
   });
+
+  it("does not classify a database error after successful queue publication as a send failure", async () => {
+    const send = vi.fn(async () => undefined);
+    const sql = vi.fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([eligibleRow])
+      .mockRejectedValueOnce(new Error("temporary database outage"));
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const env = { LEARNING_DATABASE_URL: "postgres://test-only", ENGINEERING_QUEUE: { send } };
+
+    await expect(processEngineeringOutbox(env)).rejects.toThrow("temporary database outage");
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(sql).toHaveBeenCalledTimes(3);
+    const queries = sql.mock.calls.map(call => (call[0] as TemplateStringsArray).join(" "));
+    expect(queries.some(query => query.includes("set status = 'failed'"))).toBe(false);
+  });
 });
 
 describe("engineering outbox retry policy", () => {
