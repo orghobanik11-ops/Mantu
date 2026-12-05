@@ -706,16 +706,18 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           cross join jsonb_to_recordset(${JSON.stringify(units)}::jsonb)
             as unit(title text, objective text, level integer, prerequisites text[])
           returning id
+        ),
+        audit_insert as (
+          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+          select ${ownerId}::uuid, 'user', 'curriculum.created', 'curriculum', created.id::text,
+            jsonb_build_object('topic', ${topic}, 'topic_count', (select count(*) from inserted_topics))
+          from created
+          returning id
         )
         select created.id, (select count(*)::int from inserted_topics) as topic_count
-        from created
+        from created cross join audit_insert
       `;
       const curriculumId = String(result[0].id);
-      await sql`
-        insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-        values (${ownerId}::uuid, 'user', 'curriculum.created', 'curriculum', ${curriculumId},
-          ${JSON.stringify({ topic, topic_count: Number(result[0].topic_count) })}::jsonb)
-      `;
       return json({ curriculum_id: curriculumId, topic_count: Number(result[0].topic_count), status: "created" }, 201);
     }
 
