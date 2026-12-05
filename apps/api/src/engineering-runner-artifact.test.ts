@@ -85,10 +85,11 @@ describe("task-scoped runner artifact retrieval", () => {
     await expect(readAndVerifyEngineeringRunnerArtifact(
       { readArtifact: async () => null }, request, "a".repeat(64),
     )).rejects.toThrow("engineering_runner_artifact_missing");
+    const originalDigest = await digestOf("original");
     await expect(readAndVerifyEngineeringRunnerArtifact(
       { readArtifact: async () => new TextEncoder().encode("altered") },
-      request,
-      await digestOf("original"),
+      { ...request, expectedSha256: originalDigest },
+      originalDigest,
     )).rejects.toThrow("engineering_runner_artifact_digest_mismatch");
   });
 
