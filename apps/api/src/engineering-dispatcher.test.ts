@@ -26,6 +26,7 @@ describe("engineering outbox dispatcher", () => {
     expect(exhaustion?.join(" ")).toContain("candidate_tasks as materialized");
     expect(exhaustion?.join(" ")).toContain("locked_runs as materialized");
     expect(exhaustion?.join(" ")).toContain("for update of task");
+    expect(exhaustion?.join(" ")).toContain("order by task.run_id, task.id");
     expect(exhaustion?.join(" ")).toContain("for update of run");
     expect(exhaustion?.join(" ")).toContain("limit 100");
     expect(exhaustion?.join(" ")).toContain("skip locked");
