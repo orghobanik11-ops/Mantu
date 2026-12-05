@@ -1,0 +1,108 @@
+import { describe, expect, it, vi } from "vitest";
+import { handleEngineeringRunnerUpload } from "./engineering-runner-upload-handler.js";
+import type { LearningSql } from "./engineering-worker.js";
+
+const secret = "test-only-worker-secret-that-is-at-least-32-bytes";
+const claims = {
+  v: 1,
+  runId: "11111111-1111-4111-8111-111111111111",
+  taskId: "22222222-2222-4222-8222-222222222222",
+  ownerUserId: "33333333-3333-4333-8333-333333333333",
+  leaseToken: "44444444-4444-4444-8444-444444444444",
+  attestationId: "55555555-5555-4555-8555-555555555555",
+  objectKey: "runner-evidence/attestation-555555555555/evidence.json",
+  sha256: "",
+  sizeBytes: 4,
+  exp: 1_900_000_100,
+};
+const bytes = new TextEncoder().encode("test");
+
+async function tokenFor(value: typeof claims) {
+  const hex = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
+    .map((n) => n.toString(16).padStart(2, "0")).join("");
+  const payload = { ...value, sha256: hex };
+  const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(payload))))
+    .replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded)));
+  const sig = btoa(String.fromCharCode(...signature)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return { token: encoded + "." + sig, digest: hex };
+}
+
+function mockSql(results: Record<string, unknown>[][]): LearningSql {
+  let index = 0;
+  return (async () => results[index++] ?? []) as unknown as LearningSql;
+}
+function request(token: string, body = bytes) {
+  return new Request("https://mantu.test/engineering/runner/artifacts", {
+    method: "PUT",
+    headers: { authorization: "Bearer " + token, "content-length": String(body.byteLength) },
+    body,
+  });
+}
+
+describe("Engineering runner authenticated evidence upload", () => {
+  it("uploads only after lease-bound manifest reservation and finalization", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = { put: vi.fn(async () => ({ etag: "test-etag" })) };
+    const sql = mockSql([
+      [{ object_key: claims.objectKey, status: "pending" }],
+      [{ finalized: true }],
+    ]);
+    const response = await handleEngineeringRunnerUpload(request(signed.token), {
+      sql, bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(201);
+    expect(bucket.put).toHaveBeenCalledOnce();
+    expect(bucket.put.mock.calls[0][0]).toBe(claims.objectKey);
+    expect(bucket.put.mock.calls[0][2].onlyIf.etagDoesNotMatch).toBe("*");
+  });
+
+  it("rejects missing capability and invalid lease/manifest without touching storage", async () => {
+    const bucket = { put: vi.fn() };
+    const missing = await handleEngineeringRunnerUpload(new Request("https://mantu.test/engineering/runner/artifacts", {
+      method: "PUT", body: bytes,
+    }), { sql: mockSql([]), bucket, hmacSecret: secret });
+    expect(missing.status).toBe(401);
+
+    const signed = await tokenFor(claims);
+    const blocked = await handleEngineeringRunnerUpload(request(signed.token), {
+      sql: mockSql([[]]), bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(blocked.status).toBe(409);
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+
+  it("rejects length mismatch and digest mismatch before object creation", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = { put: vi.fn(async () => ({ etag: "unused" })) };
+    const sql = mockSql([[{ object_key: claims.objectKey, status: "pending" }]]);
+    const wrongLength = await handleEngineeringRunnerUpload(request(signed.token, new TextEncoder().encode("no")), {
+      sql, bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(wrongLength.status).toBe(400);
+    expect(bucket.put).not.toHaveBeenCalled();
+
+    const signedWrongDigest = await tokenFor({ ...claims, sha256: "b".repeat(64) });
+    const sql2 = mockSql([[{ object_key: claims.objectKey, status: "pending" }]]);
+    const wrongDigest = await handleEngineeringRunnerUpload(request(signedWrongDigest.token), {
+      sql: sql2, bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(wrongDigest.status).toBe(400);
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+
+  it("leaves an uploaded object untrusted if database finalization fails", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = { put: vi.fn(async () => ({ etag: "test-etag" })) };
+    const response = await handleEngineeringRunnerUpload(request(signed.token), {
+      sql: mockSql([
+        [{ object_key: claims.objectKey, status: "pending" }],
+        [{ finalized: false }],
+      ]),
+      bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(409);
+    expect(bucket.put).toHaveBeenCalledOnce();
+  });
+});
