@@ -70,6 +70,7 @@ describe("engineering outbox dispatcher", () => {
     expect(sql).toHaveBeenCalledTimes(4);
     const claimQuery = (sql.mock.calls[1]?.[0] as TemplateStringsArray | undefined)?.join(" ") ?? "";
     expect(claimQuery).toContain("lease_expires_at = clock_timestamp()");
+    expect(claimQuery.indexOf("limit 1")).toBeLessThan(claimQuery.indexOf("for update of outbox skip locked"));
     expect(claimQuery).toContain("unnest(task.depends_on)");
     expect(claimQuery).toContain("dependency.status <> 'completed'");
     const sentUpdate = (sql.mock.calls[2]?.[0] as TemplateStringsArray | undefined)?.join(" ") ?? "";
