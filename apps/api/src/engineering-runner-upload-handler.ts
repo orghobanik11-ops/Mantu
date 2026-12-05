@@ -1,3 +1,5 @@
+import { createEngineeringRunnerR2ObjectStore } from "./engineering-runner-r2-store.js";
+import { verifyEngineeringRunnerArtifactBytes } from "./engineering-runner-artifact.js";
 import { createEngineeringRunnerR2UploadStore, type EngineeringRunnerR2WritableBucket } from "./engineering-runner-r2-upload.js";
 import { finalizeEngineeringRunnerArtifact, reserveEngineeringRunnerArtifact } from "./engineering-runner-artifact-manifest.js";
 import { verifyEngineeringRunnerUploadToken } from "./engineering-runner-upload-auth.js";
@@ -54,7 +56,9 @@ export async function handleEngineeringRunnerUpload(
   request: Request,
   dependencies: {
     sql: LearningSql;
-    bucket: EngineeringRunnerR2WritableBucket;
+    bucket: EngineeringRunnerR2WritableBucket & {
+      get?: (key: string) => Promise<{ body: ReadableStream<Uint8Array> | null } | null>;
+    };
     hmacSecret?: string;
     nowSeconds?: number;
   },
@@ -102,7 +106,7 @@ export async function handleEngineeringRunnerUpload(
   }
   if (!bytes) return json({ error: "upload_body_size_mismatch" }, 400);
 
-  let uploaded: { created: true; etag: string };
+  let uploaded: { created: true; etag: string } | null = null;
   try {
     const store = createEngineeringRunnerR2UploadStore(dependencies.bucket);
     uploaded = await store.createObject({
@@ -115,12 +119,30 @@ export async function handleEngineeringRunnerUpload(
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";
     if (reason === "engineering_runner_r2_object_already_exists") {
-      return json({ error: "upload_object_already_exists" }, 409);
-    }
-    if (reason === "engineering_runner_r2_digest_mismatch") {
+      // A previous request may have created the immutable object but lost the
+      // database finalize race. Recover only after reading and hashing the
+      // exact existing object; never overwrite or trust the object key alone.
+      if (typeof dependencies.bucket.get !== "function") {
+        return json({ error: "upload_object_already_exists" }, 409);
+      }
+      try {
+        const readStore = createEngineeringRunnerR2ObjectStore({
+          get: (key) => dependencies.bucket.get!(key),
+        });
+        const existingBytes = await readStore.readObject(claims.objectKey, claims.sizeBytes);
+        if (existingBytes === null) return json({ error: "upload_existing_object_missing" }, 409);
+        await verifyEngineeringRunnerArtifactBytes(existingBytes, claims.sha256, claims.sizeBytes);
+        if (existingBytes.byteLength !== claims.sizeBytes) {
+          return json({ error: "upload_existing_object_size_mismatch" }, 409);
+        }
+      } catch {
+        return json({ error: "upload_existing_object_unverified" }, 409);
+      }
+    } else if (reason === "engineering_runner_r2_digest_mismatch") {
       return json({ error: "upload_digest_mismatch" }, 400);
+    } else {
+      return json({ error: "upload_storage_failed" }, 502);
     }
-    return json({ error: "upload_storage_failed" }, 502);
   }
 
   let finalized = false;
@@ -134,5 +156,9 @@ export async function handleEngineeringRunnerUpload(
     // consumer will not read it because the manifest is not ready.
     return json({ error: "upload_finalize_failed" }, 409);
   }
-  return json({ status: "uploaded", size_bytes: bytes.byteLength, etag: uploaded.etag }, 201);
+  return json({
+    status: uploaded ? "uploaded" : "recovered",
+    size_bytes: bytes.byteLength,
+    etag: uploaded?.etag ?? null,
+  }, uploaded ? 201 : 200);
 }
