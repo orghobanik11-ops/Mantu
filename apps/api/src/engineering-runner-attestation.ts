@@ -121,7 +121,7 @@ export async function verifyEngineeringRunnerAttestation(
     || new Date(issuedAt).toISOString() !== payload.issuedAt
     || new Date(expiresAt).toISOString() !== payload.expiresAt
     || issuedAt > nowMs + MAX_CLOCK_SKEW_MS
-    || expiresAt < nowMs - MAX_CLOCK_SKEW_MS
+    || expiresAt <= nowMs
     || expiresAt <= issuedAt
     || expiresAt - issuedAt > MAX_ATTESTATION_LIFETIME_MS) {
     throw new Error("engineering_runner_attestation_expired_or_invalid_time");
