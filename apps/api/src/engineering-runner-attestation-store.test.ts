@@ -37,6 +37,7 @@ describe("durable runner attestation consumption", () => {
     const query = sql.mock.calls[0][0] as TemplateStringsArray;
     expect(query.join(" ")).toContain("engineering_runner_attestations");
     expect(query.join(" ")).toContain("lease_expires_at > clock_timestamp()");
+    expect(query.join(" ")).toContain("r.status in ('queued','running')");
     expect(query.join(" ")).toContain("locked_task as materialized");
     expect(query.join(" ")).toContain("for update of t");
     expect(query.join(" ")).toContain("for update of r");
