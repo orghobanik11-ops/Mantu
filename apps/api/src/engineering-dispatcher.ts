@@ -36,7 +36,7 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
         where run.id = task.run_id and run.owner_user_id = task.owner_user_id
           and run.status in ('queued','running')
       )
-      order by task.id
+      order by task.run_id, task.id
       limit 100
       for update of task skip locked
     ),
