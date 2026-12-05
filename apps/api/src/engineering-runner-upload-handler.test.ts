@@ -140,6 +140,56 @@ describe("Engineering runner authenticated evidence upload", () => {
     expect(bucket.put).not.toHaveBeenCalled();
   });
 
+  it("recovers a prior immutable upload only after verifying the stored bytes", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = {
+      put: vi.fn(async () => null),
+      get: vi.fn(async () => ({
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        }),
+      })),
+    };
+    const response = await handleEngineeringRunnerUpload(request(signed.token), {
+      sql: mockSql([
+        [{ object_key: claims.objectKey, status: "pending" }],
+        [{ finalized: true }],
+      ]),
+      bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: "recovered", size_bytes: bytes.byteLength, etag: null,
+    });
+    expect(bucket.put).toHaveBeenCalledOnce();
+    expect(bucket.get).toHaveBeenCalledWith(claims.objectKey);
+  });
+
+  it("does not finalize an existing immutable object with a different digest", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = {
+      put: vi.fn(async () => null),
+      get: vi.fn(async () => ({
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("evil"));
+            controller.close();
+          },
+        }),
+      })),
+    };
+    const response = await handleEngineeringRunnerUpload(request(signed.token), {
+      sql: mockSql([[{ object_key: claims.objectKey, status: "pending" }]]),
+      bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "upload_existing_object_unverified" });
+    expect(bucket.get).toHaveBeenCalledOnce();
+  });
+
   it("leaves an uploaded object untrusted if database finalization fails", async () => {
     const signed = await tokenFor(claims);
     const bucket = { put: vi.fn(async () => ({ etag: "test-etag" })) };
