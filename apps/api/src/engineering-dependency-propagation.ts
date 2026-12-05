@@ -48,10 +48,21 @@ export async function propagateEngineeringDependencyFailures(
       order by task.run_id, task.id
       for update of task
     ),
+    locked_runs as materialized (
+      select run.id, run.owner_user_id, run.status
+      from learning.engineering_runs run
+      inner join candidate_runs candidate
+        on candidate.id = run.id and candidate.owner_user_id = run.owner_user_id
+      order by run.id
+      for update of run
+    ),
     roots as materialized (
       select task.id, task.run_id, task.owner_user_id
       from locked_tasks task
-      where task.status in ('queued','retry_wait')
+      inner join locked_runs run
+        on run.id = task.run_id and run.owner_user_id = task.owner_user_id
+      where run.status in ('queued','running','blocked')
+        and task.status in ('queued','retry_wait')
         and exists (
           select 1
           from unnest(task.depends_on) dep(dependency_id)
@@ -174,10 +185,11 @@ export async function propagateEngineeringDependencyFailures(
           else null
         end,
         updated_at = now()
-      where exists (
-        select 1 from blocked_tasks blocked
-        where blocked.run_id = run.id and blocked.owner_user_id = run.owner_user_id
-      )
+      where run.status in ('queued','running','blocked')
+        and exists (
+          select 1 from blocked_tasks blocked
+          where blocked.run_id = run.id and blocked.owner_user_id = run.owner_user_id
+        )
       returning run.id, run.owner_user_id
     ),
     audit as (
