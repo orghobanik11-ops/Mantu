@@ -756,4 +756,86 @@ describe("Learning Master practical assessment API", () => {
     expect(failure!.query).toContain("learning_job.dispatch_failed");
     expect(queue.send).toHaveBeenCalledOnce();
   });
+
+  it("serializes knowledge evidence admission with the parent item's verification state", async () => {
+    const knowledgeId = "00000000-0000-4000-8000-000000000078";
+    const evidenceId = "00000000-0000-4000-8000-000000000079";
+    const transaction = vi.fn(async (queries: Array<Promise<unknown>>) => {
+      const results: unknown[] = [];
+      for (const query of queries) results.push(await query);
+      return results;
+    });
+    (sql as any).transaction = transaction;
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("for update") && query.includes("learning.knowledge_items")) {
+        return [{ id: knowledgeId, verification_status: "unverified" }];
+      }
+      if (query.includes("insert into learning.evidence_sources")) return [{ id: evidenceId }];
+      return [];
+    });
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/evidence", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        knowledge_id: knowledgeId, source_kind: "documentation",
+        uri: "https://docs.example.org/reference", title: "Reference",
+        publisher: "Example Docs", excerpt: "A sufficiently long evidence excerpt that supports the submitted knowledge claim.",
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" },
+    { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(201);
+    expect(transaction).toHaveBeenCalledOnce();
+    const transactionQueries = transaction.mock.calls[0][0] as any[];
+    expect(transactionQueries).toHaveLength(2);
+    expect(calls.find(call => call.query.includes("for update") && call.query.includes("learning.knowledge_items"))?.query)
+      .toContain("verification_status");
+    const insertion = calls.find(call => call.query.includes("insert into learning.evidence_sources"));
+    expect(insertion?.query).toContain("verification_status = 'unverified'");
+    expect(insertion?.query).toContain("insert into learning.audit_events");
+  });
+
+  it("holds the knowledge row lock through evidence counting, review transition and audit", async () => {
+    const knowledgeId = "00000000-0000-4000-8000-000000000080";
+    const transaction = vi.fn(async (queries: Array<Promise<unknown>>) => {
+      const results: unknown[] = [];
+      for (const query of queries) results.push(await query);
+      return results;
+    });
+    (sql as any).transaction = transaction;
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("for update") && query.includes("learning.knowledge_items")) return [{ id: knowledgeId }];
+      if (query.includes("count(distinct lower(trim(es.publisher)))")) {
+        return [{ publishers: 2, uris: 2, distinct_excerpts: 2, evidence_count: 2 }];
+      }
+      if (query.includes("with evidence_summary as")) {
+        return [{ id: knowledgeId, publishers: 2, evidence_count: 2, uris: 2, distinct_excerpts: 2 }];
+      }
+      return [];
+    });
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/knowledge/" + knowledgeId + "/review", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "corroborate", notes: "Independent sources reviewed." }),
+      }), { LEARNING_DATABASE_URL: "postgres://learning" },
+      { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(200);
+    expect(await response!.json()).toMatchObject({ verification_status: "corroborated", evidence_count: 2, distinct_publishers: 2 });
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(transaction.mock.calls[0][0]).toHaveLength(3);
+    const lock = calls.find(call => call.query.includes("for update") && call.query.includes("learning.knowledge_items"));
+    const transition = calls.find(call => call.query.includes("with evidence_summary as"));
+    expect(lock).toBeDefined();
+    expect(transition?.query).toContain("update learning.knowledge_items");
+    expect(transition?.query).toContain("insert into learning.audit_events");
+    expect(transition?.query).toContain("verification_status = 'unverified'");
+    expect(transition?.query).toContain("distinct_excerpts >= 2");
+  });
+
 });
