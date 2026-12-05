@@ -12,6 +12,15 @@ The `max_tasks` run field and the worker's terminal counters are not, by themsel
 
 Before enabling task planning, add database-backed tests for: exactly-at-limit plans, over-limit plans, two concurrent planners racing for the final available slot, and retrying the same idempotent plan. Keep the Engineering dispatch gate closed until this invariant is implemented and verified.
 
+
+## Dependency-failure propagation invariant
+
+Dispatcher and recovery reconciliation now distinguish runnable queued tasks from queued tasks whose dependencies are not all completed. When no runnable task remains but non-terminal work is still present, the run is marked `blocked` rather than being left `running`. This is a run-level safety signal; it does not yet rewrite every dependent task row to `blocked`.
+
+Before enabling autonomous task planning or dispatch, add an explicit dependency-failure propagation step. A task must not remain indefinitely `queued` or `retry_wait` when any referenced dependency is missing or terminally unavailable (`failed`, `cancelled`, or `blocked`). Mark the affected task (and, where appropriate, its descendants) `blocked`, clear any lease fields, preserve a bounded machine-readable reason, and append an audit event. Do not automatically retry or silently mark such tasks completed. Recovery/replanning must require an explicit, auditable plan update that preserves the run's task-count budget invariant.
+
+Required database-backed tests: a single failed dependency blocks its direct dependent; blocking propagates through multiple levels; a missing dependency ID fails closed; unrelated runnable branches can still finish; and concurrent completion/recovery does not incorrectly block a dependency that has completed. Keep the dispatch gate closed until this behavior is implemented and verified.
+
 ## Required trust boundaries
 
 1. **Orchestrator/API Worker** — owns user identity, task/run budgets, task leases, the trusted Ed25519 public key, and the read-only artifact-storage credential. It must never receive the runner private signing key.
