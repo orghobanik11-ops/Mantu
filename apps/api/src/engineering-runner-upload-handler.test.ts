@@ -203,4 +203,77 @@ describe("Engineering runner authenticated evidence upload", () => {
     expect(response.status).toBe(409);
     expect(bucket.put).toHaveBeenCalledOnce();
   });
+
+  it("fails closed when immutable-object recovery has no read capability", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = { put: vi.fn(async () => null) };
+    const response = await handleEngineeringRunnerUpload(request(signed.token), {
+      sql: mockSql([[{ object_key: claims.objectKey, status: "pending" }]]),
+      bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "upload_object_already_exists" });
+  });
+
+  it("does not finalize when the immutable object is missing during recovery", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = {
+      put: vi.fn(async () => null),
+      get: vi.fn(async () => null),
+    };
+    const sql = mockSql([[{ object_key: claims.objectKey, status: "pending" }]]);
+    const response = await handleEngineeringRunnerUpload(request(signed.token), {
+      sql, bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "upload_existing_object_missing" });
+    expect(bucket.get).toHaveBeenCalledOnce();
+  });
+
+  it("rejects oversized stored objects during bounded recovery reads", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = {
+      put: vi.fn(async () => null),
+      get: vi.fn(async () => ({
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(claims.sizeBytes + 1));
+            controller.close();
+          },
+        }),
+      })),
+    };
+    const sql = mockSql([[{ object_key: claims.objectKey, status: "pending" }]]);
+    const response = await handleEngineeringRunnerUpload(request(signed.token), {
+      sql, bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "upload_existing_object_unverified" });
+  });
+
+  it("keeps a verified recovered object pending when database finalization fails", async () => {
+    const signed = await tokenFor(claims);
+    const bucket = {
+      put: vi.fn(async () => null),
+      get: vi.fn(async () => ({
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        }),
+      })),
+    };
+    const sql = mockSql([
+      [{ object_key: claims.objectKey, status: "pending" }],
+      [{ finalized: false }],
+    ]);
+    const response = await handleEngineeringRunnerUpload(request(signed.token), {
+      sql, bucket, hmacSecret: secret, nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "upload_finalize_failed" });
+    expect(bucket.get).toHaveBeenCalledOnce();
+  });
+
 });
