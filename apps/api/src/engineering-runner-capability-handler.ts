@@ -37,7 +37,10 @@ async function readBoundedJson(request: Request, expectedBytes: number): Promise
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (!(value instanceof Uint8Array)) return null;
+      if (!(value instanceof Uint8Array)) {
+        await reader.cancel("capability_request_chunk_invalid");
+        return null;
+      }
       total += value.byteLength;
       if (total > MAX_BODY_BYTES || total > expectedBytes) {
         await reader.cancel("capability_request_too_large");
@@ -87,7 +90,12 @@ export async function handleEngineeringRunnerCapabilityRequest(
     return json({ error: "capability_request_size_invalid" }, 413);
   }
 
-  const raw = await readBoundedJson(request, length);
+  let raw: string | null;
+  try {
+    raw = await readBoundedJson(request, length);
+  } catch {
+    return json({ error: "capability_request_body_invalid" }, 400);
+  }
   if (raw === null) return json({ error: "capability_request_size_mismatch" }, 400);
   let body: unknown;
   try {
