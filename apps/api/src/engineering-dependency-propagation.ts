@@ -16,7 +16,7 @@ export async function propagateEngineeringDependencyFailures(
     throw new Error("engineering_dependency_propagation_batch_invalid");
   }
 
-  const rows = await sql\`
+  const rows = await sql`
     with recursive candidate_runs as materialized (
       select run.id, run.owner_user_id
       from learning.engineering_runs run
@@ -36,7 +36,7 @@ export async function propagateEngineeringDependencyFailures(
           )
       )
       order by run.updated_at, run.id
-      limit \${batchSize}
+      limit ${batchSize}
     ),
     locked_tasks as materialized (
       select task.id, task.run_id, task.owner_user_id, task.status,
@@ -206,7 +206,7 @@ export async function propagateEngineeringDependencyFailures(
     select count(*)::integer as tasks_blocked
     from blocked_tasks
     where exists (select 1 from audit)
-  \`;
+  `;
 
   return { tasksBlocked: Number(rows[0]?.tasks_blocked ?? 0) };
 }
