@@ -121,6 +121,23 @@ describe("runner artifact manifest", () => {
     expect(objectStore.readObject).not.toHaveBeenCalled();
   });
 
+  it("fails closed on an invalid manifest byte size before object storage access", async () => {
+    const sql = mockSql([[
+      { object_key: objectKey, sha256: digest, size_bytes: 10 * 1024 * 1024 + 1 },
+    ]]);
+    const objectStore = { readObject: vi.fn(async () => new Uint8Array([1])) };
+    const reader = createManifestBackedEngineeringRunnerArtifactReader(sql, objectStore);
+    await expect(reader.readArtifact({
+      runId: task.run_id,
+      taskId: task.task_id,
+      ownerUserId: task.owner_user_id,
+      leaseToken: task.lease_token,
+      attestationId,
+      expectedSha256: digest,
+    })).rejects.toThrow("engineering_runner_artifact_manifest_size_invalid");
+    expect(objectStore.readObject).not.toHaveBeenCalled();
+  });
+
   it("rejects missing or incorrectly sized object bytes", async () => {
     const sql = mockSql([[
       { object_key: objectKey, sha256: digest, size_bytes: 5 },
