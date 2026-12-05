@@ -32,6 +32,8 @@ describe("engineering outbox dispatcher", () => {
     expect(exhaustion?.join(" ")).toContain("status = 'failed'");
     expect(exhaustion?.join(" ")).toContain("tasks_failed = run.tasks_failed + counts.failed_count");
     expect(exhaustion?.join(" ")).toContain("engineering_task.dispatch_exhausted");
+    expect(exhaustion?.join(" ")).toContain("dependency.status <> 'completed'");
+    expect(exhaustion?.join(" ")).toContain("then 'blocked'");
   });
 
   it("fails closed when required bindings are missing", async () => {
