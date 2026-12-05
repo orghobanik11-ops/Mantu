@@ -24,11 +24,14 @@ describe("engineering outbox dispatcher", () => {
     await expect(processEngineeringOutbox(env)).resolves.toEqual({ sent: 0, deferred: 0 });
     const exhaustion = sql.mock.calls[0]?.[0] as TemplateStringsArray | undefined;
     expect(exhaustion?.join(" ")).toContain("candidate_tasks as materialized");
+    expect(exhaustion?.join(" ")).toContain("locked_runs as materialized");
     expect(exhaustion?.join(" ")).toContain("for update of task");
+    expect(exhaustion?.join(" ")).toContain("for update of run");
     expect(exhaustion?.join(" ")).toContain("with candidate_tasks as materialized");
     expect(exhaustion?.join(" ")).toContain("engineering_dispatch_attempts_exhausted");
     const exhaustionQuery = exhaustion?.join(" ") ?? "";
-    expect(exhaustionQuery.indexOf("for update of task")).toBeLessThan(exhaustionQuery.indexOf("update learning.engineering_task_outbox"));
+    expect(exhaustionQuery.indexOf("for update of task")).toBeLessThan(exhaustionQuery.indexOf("for update of run"));
+    expect(exhaustionQuery.indexOf("for update of run")).toBeLessThan(exhaustionQuery.indexOf("update learning.engineering_task_outbox"));
     expect(exhaustion?.join(" ")).toContain("status = 'failed'");
     expect(exhaustion?.join(" ")).toContain("tasks_failed = run.tasks_failed + counts.failed_count");
     expect(exhaustion?.join(" ")).toContain("engineering_task.dispatch_exhausted");
