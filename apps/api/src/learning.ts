@@ -344,18 +344,29 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       // Idempotent cleanup: if this statement fails after the fence commits, a retry
       // can safely finish clearing task leases and pending outbox deliveries.
       const rows = await sql`
-        with task_cancel as (
-          update learning.engineering_tasks set status = 'cancelled', lease_token = null,
+        with locked_tasks as materialized (
+          select task.id
+          from learning.engineering_tasks task
+          where task.run_id = ${runId}::uuid and task.owner_user_id = ${ownerId}::uuid
+          order by task.id
+          for update of task
+        ),
+        task_cancel as (
+          update learning.engineering_tasks task
+          set status = 'cancelled', lease_token = null,
             lease_expires_at = null, worker_id = null, completed_at = now(), updated_at = now()
-          where run_id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
-            and status not in ('completed','failed','cancelled')
-          returning id
+          from locked_tasks locked
+          where task.id = locked.id and task.run_id = ${runId}::uuid
+            and task.owner_user_id = ${ownerId}::uuid
+            and task.status not in ('completed','failed','cancelled')
+          returning task.id
         ),
         outbox_cancel as (
           update learning.engineering_task_outbox set status = 'failed',
             last_error = 'Engineering run cancelled', lease_expires_at = null
           where run_id = ${runId}::uuid and owner_user_id = ${ownerId}::uuid
             and status in ('pending','dispatching','failed')
+            and (select count(*) from locked_tasks) >= 0
           returning id
         ),
         audit as (
