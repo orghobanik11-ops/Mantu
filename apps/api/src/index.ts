@@ -5,6 +5,7 @@ import { assessTask, masterBrainSystemPrompt, specialistAgentTypes } from "@mant
 import { handleLearningRequest } from "./learning.js";
 import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
+import { engineeringDispatchGateStatus, isEngineeringDispatchAllowed } from "./engineering-dispatch-gate.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
 import type { DynamicWorkerLoader } from "./sandbox.js";
@@ -46,6 +47,8 @@ export function providerEnv(env: Env): RouterEnv {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROVIDERS = new Set<ProviderName>(["gemini", "xai", "openrouter"]);
+// Keep false until a reviewed isolated runner and queue consumer are actually wired.
+const ENGINEERING_CONSUMER_WIRED = false;
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
@@ -106,7 +109,7 @@ export default {
           task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
           engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
           engineering_consumer: "not_wired",
-          engineering_dispatch: env.ENGINEERING_DISPATCH_ENABLED === "true" ? "enabled" : "disabled",
+          engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED, queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
           provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
         },
         provider_key_counts: providerStatus(providerEnv(env)),
@@ -141,7 +144,7 @@ export default {
         learning_queue: env.LEARNING_QUEUE ? "configured" : "not_configured",
         engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
         engineering_consumer: "not_wired",
-        engineering_dispatch: env.ENGINEERING_DISPATCH_ENABLED === "true" ? "enabled" : "disabled",
+        engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED, queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
         learning_database: env.LEARNING_DATABASE_URL ? "configured" : "not_configured",
         learning_source_allowlist: env.LEARNING_SOURCE_HOSTS?.trim() ? "configured" : "not_configured",
         provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
@@ -1085,7 +1088,7 @@ export default {
       const { sql } = createDatabase(learningDatabaseUrl);
       await recoverExpiredEngineeringLeases(sql);
       await reconcileEngineeringRunBudgets(sql);
-      if (env.ENGINEERING_DISPATCH_ENABLED === "true" && env.ENGINEERING_QUEUE) await processEngineeringOutbox(env);
+      if (isEngineeringDispatchAllowed({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED, queueConfigured: Boolean(env.ENGINEERING_QUEUE) })) await processEngineeringOutbox(env);
     }
     if (env.LEARNING_AUTORUN_ENABLED !== "true" || !learningDatabaseUrl || !env.LEARNING_QUEUE) return;
     const { sql } = createDatabase(learningDatabaseUrl);
