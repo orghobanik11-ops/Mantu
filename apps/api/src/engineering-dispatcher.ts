@@ -109,6 +109,7 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
           updated_at = now()
       from run_counts counts
       where run.id = counts.run_id and run.owner_user_id = counts.owner_user_id
+        and run.status in ('queued','running')
       returning run.id, run.owner_user_id
     )
     insert into learning.audit_events
