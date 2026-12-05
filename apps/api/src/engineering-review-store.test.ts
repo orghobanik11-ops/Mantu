@@ -30,7 +30,7 @@ describe("durable engineering reviewer persistence", () => {
     const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
     expect(query).toContain("engineering_provider_usage");
     expect(query).toContain("lease_expires_at > clock_timestamp()");
-    expect(query).toContain("r.status = 'running'");
+    expect(query).toContain("r.status in ('queued','running')");
     expect(query).toContain("locked_task as materialized");
     expect(query).toContain("for update of t");
     expect(query).toContain("for update of r");
