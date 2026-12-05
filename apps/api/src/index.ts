@@ -1056,13 +1056,21 @@ export default {
           fallbackCount = masterResult.fallback_count;
           inputTokens = masterResult.usage.input_tokens;
           outputTokens = masterResult.usage.output_tokens;
-          await sql`
-            update public.agent_tasks
+          const draftSaved = await sql`
+            update public.agent_tasks as task
             set status = ${reviewer_task_id ? "reviewing" : "running"},
                 output = ${JSON.stringify({ content: draftContent, provider: finalProvider, model: finalModel, input_tokens: inputTokens, output_tokens: outputTokens })}::jsonb,
                 error_report = null
-            where id = ${task_id}::uuid
+            from public.workflow_runs as workflow
+            where task.id = ${task_id}::uuid and task.workflow_run_id = workflow.id
+              and workflow.id = ${workflow_run_id}::uuid
+              and workflow.status in ('queued', 'running') and task.status = 'running'
+            returning task.id
           `;
+          if (!draftSaved.length) {
+            message.ack();
+            continue;
+          }
         }
 
         let finalContent = draftContent;
@@ -1076,10 +1084,21 @@ export default {
           `;
           if (!reviewerRows.length) throw new Error("reviewer_task_not_found");
           if (reviewerRows[0].status !== "completed") {
-            await sql`
-              update public.agent_tasks set status = 'running', started_at = coalesce(started_at, now()), retry_count = retry_count + 1
-              where id = ${reviewer_task_id}::uuid
+            const reviewerClaim = await sql`
+              update public.agent_tasks as reviewer
+              set status = 'running', started_at = coalesce(started_at, now()), retry_count = retry_count + 1
+              from public.workflow_runs as workflow
+              where reviewer.id = ${reviewer_task_id}::uuid
+                and reviewer.workflow_run_id = workflow.id
+                and workflow.id = ${workflow_run_id}::uuid
+                and workflow.status in ('queued', 'running')
+                and reviewer.status in ('queued', 'reviewing')
+              returning reviewer.id
             `;
+            if (!reviewerClaim.length) {
+              message.ack();
+              continue;
+            }
             const review = await chat(providerEnv(env), {
               messages: [
                 {
