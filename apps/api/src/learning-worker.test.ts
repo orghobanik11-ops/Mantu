@@ -66,7 +66,8 @@ describe("Learning Master worker lease fencing", () => {
 
     const retryUpdate = calls.find(call => call.query.includes("set status = 'queued', last_error"));
     expect(retryUpdate).toBeDefined();
-    expect(retryUpdate!.query).toContain("worker_id = ?");
+    expect(retryUpdate!.query).toContain("and worker_id =");
+    expect(retryUpdate!.values).toContain(workerId);
     expect(retryUpdate!.query).toContain("lease_expires_at > now()");
     expect(retryUpdate!.query).toContain("returning id");
     expect(retryUpdate!.values).toContain("learning_job_execution_failed");
