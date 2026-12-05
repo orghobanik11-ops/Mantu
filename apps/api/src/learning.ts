@@ -3,7 +3,7 @@ import { chat, type RouterEnv } from "@mantu/ai-router";
 import { buildFoundationalCurriculum, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, validateSandboxCodeArtifacts, type AssessmentQuestion, type AssessmentAnswer, type PracticalReview } from "@mantu/learning-core";
 import { validateLearningSourceUrl } from "./source-ingestion.js";
 import { executeJavaScriptInIsolate, type DynamicWorkerLoader } from "./sandbox.js";
-import { validatePlan, type WorkflowPlan } from "@mantu/orchestrator";
+import { topologicallyOrderPlan, validatePlan, type WorkflowPlan } from "@mantu/orchestrator";
 
 type LearningEnv = {
   [key: string]: unknown;
@@ -156,14 +156,21 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         return json({ error: "engineering_run_budget_invalid" }, 400);
       }
       const taskIds = new Map(planTasks.map(task => [task.id, crypto.randomUUID()]));
-      const serializedTasks = rawTasks.map((task, index) => ({
-        id: taskIds.get(planTasks[index].id),
-        sequence: index,
-        title: String(task.title).trim(),
-        instructions: String(task.instructions).trim(),
-        acceptance_criteria: task.acceptance_criteria ?? [],
-        depends_on: planTasks[index].dependsOn.map(id => taskIds.get(id)),
-      }));
+      const rawTasksById = new Map(planTasks.map((task, index) => [task.id, rawTasks[index]]));
+      // Migration 008 requires dependencies to exist before their dependent row
+      // is inserted. SQL INSERT ... SELECT does not guarantee input row order.
+      const serializedTasks = topologicallyOrderPlan(plan).map((task, index) => {
+        const rawTask = rawTasksById.get(task.id);
+        if (!rawTask) throw new Error("engineering_task_plan_mapping_missing");
+        return {
+          id: taskIds.get(task.id),
+          sequence: index,
+          title: String(rawTask.title).trim(),
+          instructions: String(rawTask.instructions).trim(),
+          acceptance_criteria: rawTask.acceptance_criteria ?? [],
+          depends_on: task.dependsOn.map(id => taskIds.get(id)),
+        };
+      });
       const rows = await sql`
         with run_insert as (
           insert into learning.engineering_runs
