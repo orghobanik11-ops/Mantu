@@ -205,8 +205,11 @@ describe("Learning Master assessment API", () => {
     const cleanup = calls.find(call => call.query.includes("engineering_run.cancelled"));
     expect(runFence!.query).toContain("status in ('draft','queued','running','paused','blocked','cancelled')");
     expect(runFence!.query).not.toContain("learning.engineering_tasks");
+    expect(cleanup!.query).toContain("locked_tasks as materialized");
+    expect(cleanup!.query).toContain("for update of task");
     expect(cleanup!.query).toContain("lease_token = null");
     expect(cleanup!.query).toContain("learning.engineering_task_outbox");
+    expect(cleanup!.query.indexOf("for update of task")).toBeLessThan(cleanup!.query.indexOf("update learning.engineering_task_outbox"));
     expect(cleanup!.query).not.toContain("learning.engineering_runs");
   });
 
