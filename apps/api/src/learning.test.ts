@@ -810,11 +810,11 @@ describe("Learning Master practical assessment API", () => {
       calls.push({ query, values });
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
       if (query.includes("for update") && query.includes("learning.knowledge_items")) return [{ id: knowledgeId }];
-      if (query.includes("count(distinct lower(trim(es.publisher)))")) {
-        return [{ publishers: 2, uris: 2, distinct_excerpts: 2, evidence_count: 2 }];
-      }
       if (query.includes("with evidence_summary as")) {
         return [{ id: knowledgeId, publishers: 2, evidence_count: 2, uris: 2, distinct_excerpts: 2 }];
+      }
+      if (query.includes("count(distinct lower(trim(es.publisher)))")) {
+        return [{ publishers: 2, uris: 2, distinct_excerpts: 2, evidence_count: 2 }];
       }
       return [];
     });
