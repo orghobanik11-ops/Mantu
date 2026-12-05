@@ -54,7 +54,7 @@ export async function recordEngineeringProviderUsage(
       select t.id, t.run_id, t.owner_user_id
       from locked_task t
       inner join learning.engineering_runs r on r.id = t.run_id and r.owner_user_id = t.owner_user_id
-      where r.status = 'running'
+      where r.status in ('queued','running')
       for update of r
     ),
     usage_insert as (
@@ -172,7 +172,7 @@ export async function renewEngineeringTaskLease(sql: LearningSql, task: Pick<Cla
     set lease_expires_at = clock_timestamp() + (${leaseSeconds}::text || ' seconds')::interval, updated_at = now()
     from learning.engineering_runs r
     where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
-      and t.run_id = r.id and r.owner_user_id = t.owner_user_id and r.status = 'running'
+      and t.run_id = r.id and r.owner_user_id = t.owner_user_id and r.status in ('queued','running')
       and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
       and t.status in ('claimed','implementing','testing','reviewing')
     returning t.id
@@ -189,7 +189,7 @@ export async function saveEngineeringCheckpoint(sql: LearningSql, task: Pick<Cla
     set checkpoint = ${serialized}::jsonb, updated_at = now()
     from learning.engineering_runs r
     where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
-      and t.run_id = r.id and r.owner_user_id = t.owner_user_id and r.status = 'running'
+      and t.run_id = r.id and r.owner_user_id = t.owner_user_id and r.status in ('queued','running')
       and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
       and t.status in ('claimed','implementing','testing','reviewing')
     returning t.id
@@ -218,7 +218,7 @@ export async function completeEngineeringTask(
       select r.id, r.owner_user_id
       from learning.engineering_runs r
       inner join candidate c on c.run_id = r.id and c.owner_user_id = r.owner_user_id
-      where r.status = 'running'
+      where r.status in ('queued','running')
       for update of r
     ),
     task_done as (
@@ -262,7 +262,7 @@ export async function completeEngineeringTask(
         completed_at = case when not exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_done) and t.status not in ('completed','failed','cancelled')) then now() else null end,
         updated_at = now()
       where r.id = (select run_id from task_done) and r.owner_user_id = (select owner_user_id from task_done)
-        and r.status = 'running'
+        and r.status in ('queued','running')
       returning r.id
     ),
     audit as (
@@ -294,7 +294,7 @@ export async function retryEngineeringTask(
       select r.id, r.owner_user_id
       from learning.engineering_runs r
       inner join candidate c on c.run_id = r.id and c.owner_user_id = r.owner_user_id
-      where r.status = 'running'
+      where r.status in ('queued','running')
       for update of r
     ),
     task_update as (
@@ -332,7 +332,7 @@ export async function retryEngineeringTask(
         completed_at = case when (select status from task_update) = 'failed' and not exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_update) and t.status not in ('completed','failed','cancelled')) then now() else r.completed_at end,
         updated_at = now()
       from task_update t where r.id = t.run_id and r.owner_user_id = t.owner_user_id
-        and r.status = 'running' returning r.id
+        and r.status in ('queued','running') returning r.id
     ),
     audit as (
       insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
