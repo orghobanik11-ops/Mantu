@@ -50,7 +50,7 @@ export async function recordVerifiedEngineeringRunnerAttestation(
       from locked_task t
       inner join learning.engineering_runs r
         on r.id = t.run_id and r.owner_user_id = t.owner_user_id
-      where r.status = 'running'
+      where r.status in ('queued','running')
       for update of r
     ),
     inserted as (
