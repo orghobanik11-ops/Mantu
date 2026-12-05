@@ -46,6 +46,21 @@ describe("Learning Master lease heartbeat", () => {
     }
   });
 
+  it("stops renewing after the worker finishes its lease-owned work", async () => {
+    vi.useFakeTimers();
+    const heartbeatSql = vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => [{ id: jobId }]);
+    const heartbeat = startLearningLeaseHeartbeat(heartbeatSql, jobId, ownerId, workerId);
+    try {
+      heartbeat.stop();
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(heartbeatSql).not.toHaveBeenCalled();
+      expect(heartbeat.isLost()).toBe(false);
+    } finally {
+      heartbeat.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("marks the lease lost when renewal no longer owns the job", async () => {
     vi.useFakeTimers();
     const heartbeatSql = vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => []);
