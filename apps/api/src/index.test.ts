@@ -80,6 +80,18 @@ describe("Engineering runner evidence upload route", () => {
     expect(await noSecret.json()).toEqual({ error: "engineering_upload_secret_not_configured" });
   });
 
+  it("fails closed when the runner-control secret is missing", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/engineering/runner/artifacts/capability", {
+      method: "POST",
+    }), {
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
+      ENGINEERING_UPLOAD_HMAC_SECRET: "test-only-worker-secret-that-is-at-least-32-bytes",
+    } as any);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "engineering_runner_control_secret_not_configured" });
+    expect(createDatabase).not.toHaveBeenCalled();
+  });
+
   it("does not attempt a database connection when the Learning DB binding is absent", async () => {
     const response = await worker.fetch(new Request("https://mantu.test/engineering/runner/artifacts", {
       method: "PUT",
