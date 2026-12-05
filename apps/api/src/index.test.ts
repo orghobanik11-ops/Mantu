@@ -229,6 +229,60 @@ describe("Platform Queue dead-letter terminal fencing", () => {
   });
 });
 
+describe("Platform Queue completion fencing", () => {
+  it("commits the final task, workflow, message, and audit only through an active-state transition", async () => {
+    const taskId = "22222222-2222-4222-8222-222222222222";
+    const workflowId = "11111111-1111-4111-8111-111111111111";
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      queries.push(query);
+      if (query.includes("with candidate as")) {
+        return [{
+          id: taskId,
+          previous_status: "queued",
+          input: { role: "master_brain", prompt: "Explain a simple concept" },
+          output: null,
+          user_id: "33333333-3333-4333-8333-333333333333",
+          conversation_id: "44444444-4444-4444-8444-444444444444",
+        }];
+      }
+      if (query.includes("count(*)::int as pending")) return [{ pending: 0 }];
+      if (query.includes("select task_name")) return [];
+      if (query.includes("select role, content")) return [];
+      if (query.includes("select category, content")) return [];
+      if (query.includes("update public.agent_tasks as task") && query.includes("returning task.id")) return [{ id: taskId }];
+      if (query.includes("with task_completed as")) return [{ id: workflowId }];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(assessTask).mockReturnValue({ category: "general", complexity: "low", maxParallelAgents: 1, requiresReview: false } as any);
+    vi.mocked(chat).mockResolvedValue({
+      content: "A concise answer.",
+      provider: "gemini",
+      model: "test-model",
+      fallback_count: 0,
+      usage: { input_tokens: 10, output_tokens: 12 },
+    } as any);
+
+    const ack = vi.fn();
+    const retry = vi.fn();
+    await worker.queue({
+      queue: "mantu-tasks",
+      messages: [{ body: { workflow_run_id: workflowId, task_id: taskId }, ack, retry }],
+    } as any, { DATABASE_URL: "postgres://test", TASK_QUEUE: { send: vi.fn() } } as any);
+
+    const finalization = queries.find(query => query.includes("with task_completed as")) ?? "";
+    expect(finalization).toContain("workflow.status in ('queued', 'running')");
+    expect(finalization).toContain("task.status in ('running', 'reviewing')");
+    expect(finalization).toContain("exists (select 1 from task_completed)");
+    expect(finalization).toContain("insert into public.messages");
+    expect(finalization).toContain("insert into public.audit_logs");
+    expect(ack).toHaveBeenCalledTimes(1);
+    expect(retry).not.toHaveBeenCalled();
+  });
+});
+
 describe("Mantu Worker readiness", () => {
   beforeEach(() => {
     vi.clearAllMocks();
