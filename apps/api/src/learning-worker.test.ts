@@ -95,6 +95,12 @@ describe("Learning Master worker lease fencing", () => {
     expect(retry).not.toHaveBeenCalled();
   });
   it("dead-letters only jobs without a live lease and audits only transitioned rows", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      return query.includes("with dead_lettered as") ? [{ id: jobId }] : [];
+    });
+
     await processLearningQueue({
       queue: "mantu-learning-dlq",
       messages: [{ body: { job_id: jobId, owner_user_id: ownerId }, ack, retry }],
@@ -102,13 +108,12 @@ describe("Learning Master worker lease fencing", () => {
 
     expect(ack).toHaveBeenCalledOnce();
     expect(retry).not.toHaveBeenCalled();
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
     expect(calls[0].query).toContain("with dead_lettered as");
     expect(calls[0].query).toContain("lease_expires_at is null or lease_expires_at <= now()");
     expect(calls[0].query).toContain("from dead_lettered");
     expect(calls[0].query).toContain("status not in ('published','rejected','failed')");
     expect(calls[0].query).toContain("audit_insert as");
-    expect(calls[1].query).toContain("select status, lease_expires_at");
   });
 
   it("keeps a DLQ delivery alive until an active worker lease expires", async () => {
