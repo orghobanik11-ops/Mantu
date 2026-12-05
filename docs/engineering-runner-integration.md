@@ -4,7 +4,7 @@
 
 The Engineering Queue producer exists, but a reviewed isolated runner and a production queue consumer are not wired. The API therefore hard-codes `ENGINEERING_CONSUMER_WIRED = false`. Do not change this constant or set `ENGINEERING_DISPATCH_ENABLED=true` as a substitute for completing the integration.
 
-The consumer core, Ed25519 attestation verifier, lease-fenced artifact manifest, bounded R2 read adapter, immutable R2 upload adapter, artifact reader interface, independent review store, and feature-branch-only GitHub executor are implemented as primitives. The R2 read adapter accepts only canonical `runner-evidence/` keys and enforces the 10 MiB limit while streaming. The upload adapter verifies byte length and SHA-256 before using conditional create, refusing to overwrite an existing object. Neither adapter is bound to a Worker bucket or authenticated upload endpoint yet; these primitives are not a deployed end-to-end runner.
+The consumer core, Ed25519 attestation verifier, lease-fenced artifact manifest, bounded R2 read adapter, immutable R2 upload adapter, artifact reader interface, independent review store, and feature-branch-only GitHub executor are implemented as primitives. The R2 read adapter accepts only canonical `runner-evidence/` keys and enforces the 10 MiB limit while streaming. The upload adapter verifies byte length and SHA-256 before using conditional create, refusing to overwrite an existing object. Neither adapter is bound to a Worker bucket or upload route yet; these primitives are not a deployed end-to-end runner. A short-lived HMAC upload-capability verifier now binds the runner's permission to one owner, run, task, lease token, attestation, object key, SHA-256 digest, and byte length. Tokens are limited to five minutes and the HMAC secret remains Worker-side. The verifier is a primitive only: a trusted capability issuer, lease/manifest authorization route, body-streaming upload handler, and secret binding still need implementation.
 
 ## Required trust boundaries
 
@@ -43,6 +43,7 @@ Do not enable dispatch until every item is verified:
 - [ ] Runner egress is restricted to required provider, GitHub, and evidence-storage endpoints.
 - [ ] A dedicated private Engineering evidence bucket exists and is not shared with user uploads.
 - [ ] Upload and read credentials are distinct, scoped, stored as secrets, and absent from logs.
+- [ ] A Worker-side capability issuer checks the live task lease and reserved manifest before minting a single-object HMAC upload token; the upload route streams and enforces the signed byte limit.
 - [ ] The runner private signing key and API trusted public key are generated and independently checked.
 - [ ] Development-only migrations 005, 006, and 007 have been reviewed and applied to the isolated development database.
 - [ ] Manifest reserve/upload/finalize/read has end-to-end tests, including expired lease, duplicate key, digest mismatch, oversize object, and cross-owner access.
