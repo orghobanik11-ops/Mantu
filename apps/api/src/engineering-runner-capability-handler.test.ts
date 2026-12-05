@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { handleEngineeringRunnerCapabilityRequest } from "./engineering-runner-capability-handler.js";
+import type { LearningSql } from "./engineering-worker.js";
+
+const control = "test-runner-control-secret-at-least-32-bytes";
+const upload = "test-upload-hmac-secret-at-least-32-bytes";
+const body = {
+  runId: "11111111-1111-4111-8111-111111111111",
+  taskId: "22222222-2222-4222-8222-222222222222",
+  ownerUserId: "33333333-3333-4333-8333-333333333333",
+  leaseToken: "44444444-4444-4444-8444-444444444444",
+  attestationId: "55555555-5555-4555-8555-555555555555",
+  objectKey: "runner-evidence/attestation-555555555555/evidence.json",
+  sha256: "a".repeat(64),
+  sizeBytes: 128,
+};
+function sqlSequence(...rows: Record<string, unknown>[][]): LearningSql {
+  let index = 0;
+  return (async () => rows[index++] ?? []) as unknown as LearningSql;
+}
+function request(value: unknown, authorization = control) {
+  const serialized = JSON.stringify(value);
+  return new Request("https://mantu.test/engineering/runner/artifacts/capability", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + authorization,
+      "content-type": "application/json",
+      "content-length": String(new TextEncoder().encode(serialized).byteLength),
+    },
+    body: serialized,
+  });
+}
+
+describe("Engineering runner capability endpoint", () => {
+  it("issues a single-artifact capability only after manifest reservation", async () => {
+    const response = await handleEngineeringRunnerCapabilityRequest(request(body), {
+      sql: sqlSequence([{ object_key: body.objectKey, status: "pending" }]),
+      uploadHmacSecret: upload,
+      runnerControlSecret: control,
+      nowSeconds: 1_900_000_000,
+    });
+    expect(response.status).toBe(201);
+    const payload = await response.json() as any;
+    expect(payload.object_key).toBe(body.objectKey);
+    expect(payload.expires_at).toBe(1_900_000_300);
+    expect(typeof payload.token).toBe("string");
+  });
+
+  it("rejects unauthenticated callers, extra fields, and invalid leases", async () => {
+    const unauthorized = await handleEngineeringRunnerCapabilityRequest(request(body, "wrong"), {
+      sql: sqlSequence(), uploadHmacSecret: upload, runnerControlSecret: control,
+    });
+    expect(unauthorized.status).toBe(401);
+
+    const extra = await handleEngineeringRunnerCapabilityRequest(request({ ...body, admin: true }), {
+      sql: sqlSequence(), uploadHmacSecret: upload, runnerControlSecret: control,
+    });
+    expect(extra.status).toBe(400);
+
+    const stale = await handleEngineeringRunnerCapabilityRequest(request(body), {
+      sql: sqlSequence([]), uploadHmacSecret: upload, runnerControlSecret: control,
+    });
+    expect(stale.status).toBe(409);
+  });
+
+  it("fails closed if either signing secret is absent", async () => {
+    const noControl = await handleEngineeringRunnerCapabilityRequest(request(body), {
+      sql: sqlSequence(), uploadHmacSecret: upload,
+    });
+    expect(noControl.status).toBe(401);
+    const noUpload = await handleEngineeringRunnerCapabilityRequest(request(body), {
+      sql: sqlSequence(), runnerControlSecret: control,
+    });
+    expect(noUpload.status).toBe(503);
+  });
+});
