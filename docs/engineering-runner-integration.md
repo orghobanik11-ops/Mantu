@@ -4,7 +4,7 @@
 
 The Engineering Queue producer exists, but a reviewed isolated runner and a production queue consumer are not wired. The API therefore hard-codes `ENGINEERING_CONSUMER_WIRED = false`. Do not change this constant or set `ENGINEERING_DISPATCH_ENABLED=true` as a substitute for completing the integration.
 
-The consumer core, Ed25519 attestation verifier, lease-fenced artifact manifest, bounded R2 read adapter, artifact reader interface, independent review store, and feature-branch-only GitHub executor are implemented as primitives. The R2 adapter accepts only canonical `runner-evidence/` keys and enforces the 10 MiB limit while streaming, before buffering the complete object. It is not bound to a Worker bucket yet, and these primitives are not a deployed end-to-end runner.
+The consumer core, Ed25519 attestation verifier, lease-fenced artifact manifest, bounded R2 read adapter, immutable R2 upload adapter, artifact reader interface, independent review store, and feature-branch-only GitHub executor are implemented as primitives. The R2 read adapter accepts only canonical `runner-evidence/` keys and enforces the 10 MiB limit while streaming. The upload adapter verifies byte length and SHA-256 before using conditional create, refusing to overwrite an existing object. Neither adapter is bound to a Worker bucket or authenticated upload endpoint yet; these primitives are not a deployed end-to-end runner.
 
 ## Required trust boundaries
 
