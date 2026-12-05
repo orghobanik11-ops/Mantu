@@ -54,6 +54,7 @@ describe("engineering dependency failure propagation", () => {
     const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
     expect(query.indexOf("locked_tasks as materialized")).toBeGreaterThan(-1);
     expect(query.indexOf("locked_runs as materialized")).toBeGreaterThan(query.indexOf("locked_tasks as materialized"));
+    expect(query.split("where run.status in ('queued','running','blocked')").length - 1).toBeGreaterThanOrEqual(2);
     expect(query).toContain("select distinct run_id, owner_user_id from locked_tasks");
     expect(query).toContain("inner join locked_runs run");
     expect(query).toContain("for update of run");
