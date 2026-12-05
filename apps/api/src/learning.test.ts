@@ -594,7 +594,9 @@ describe("Learning Master practical assessment API", () => {
     ), { LEARNING_DATABASE_URL: "postgres://learning", LOADER: loader as any },
     { subject: "auth-subject", name: null, email: null });
     expect(response!.status).toBe(429);
-    expect(calls.some(call => call.query.includes("update learning.assessments"))).toBe(false);
+    const claim = calls.find(call => call.query.includes("update learning.assessments"));
+    expect(claim?.query).toContain("practical_assessment.execution_started");
+    expect(claim?.query).toContain(") < 5");
   });
 
   it("returns 404 for an engineering run that is not owned by the authenticated user", async () => {
