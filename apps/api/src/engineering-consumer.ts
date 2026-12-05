@@ -140,12 +140,16 @@ export async function consumeEngineeringQueueMessage(
         safeFailureCode(error),
         retryDelay(task.attempts),
       );
+      if (transition === null) {
+        // The lease may have expired before the fenced retry update. Preserve
+        // this delivery so recovery or a subsequent claim can make progress.
+        message.retry({ delaySeconds: 30 });
+        return { status: "stale_lease" };
+      }
       message.ack();
       return transition === "retry_wait"
         ? { status: "retry_scheduled" }
-        : transition === "failed"
-          ? { status: "failed" }
-          : { status: "stale_lease" };
+        : { status: "failed" };
     } catch {
       // The database may be unavailable. Queue redelivery is safe: the task
       // lease prevents a second worker from executing concurrently.
@@ -156,8 +160,14 @@ export async function consumeEngineeringQueueMessage(
 
   try {
     const completed = await completeEngineeringTask(sql, task, execution.result, execution.commitSha);
+    if (!completed) {
+      // A lost lease means this worker did not commit completion. Do not drop
+      // the only queue delivery while the task may still need recovery.
+      message.retry({ delaySeconds: 30 });
+      return { status: "stale_lease" };
+    }
     message.ack();
-    return completed ? { status: "completed" } : { status: "stale_lease" };
+    return { status: "completed" };
   } catch {
     // If completion cannot be persisted, leave the lease to expire. Recovery
     // fences this worker and safely schedules another attempt.
