@@ -27,8 +27,10 @@ function providerEnv(env: WorkerEnv): RouterEnv {
   return values;
 }
 
+type LearningLeaseSql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>;
+
 /** Renews a claimed job lease while provider calls are in flight. A lost lease remains fail-closed. */
-export function startLearningLeaseHeartbeat(sql: any, jobId: string, ownerId: string, workerId: string): {
+export function startLearningLeaseHeartbeat(sql: LearningLeaseSql, jobId: string, ownerId: string, workerId: string): {
   stop(): void;
   isLost(): boolean;
 } {
@@ -244,7 +246,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         message.retry({ delaySeconds: 30 });
         continue;
       }
-      const heartbeat = startLearningLeaseHeartbeat(sql, jobId, ownerId, workerId);
+      const heartbeat = startLearningLeaseHeartbeat(sql as unknown as LearningLeaseSql, jobId, ownerId, workerId);
       stopHeartbeat = heartbeat.stop;
       heartbeatLost = heartbeat.isLost;
 
