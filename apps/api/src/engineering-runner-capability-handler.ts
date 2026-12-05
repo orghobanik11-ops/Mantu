@@ -16,6 +16,18 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
+function constantTimeSecretMatch(expected: string, provided: string): boolean {
+  const encoder = new TextEncoder();
+  const left = encoder.encode(expected);
+  const right = encoder.encode(provided);
+  let difference = left.length ^ right.length;
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    difference |= (left[index] ?? 0) ^ (right[index] ?? 0);
+  }
+  return difference === 0;
+}
+
 async function readBoundedJson(request: Request, expectedBytes: number): Promise<string | null> {
   if (!request.body) return null;
   const reader = request.body.getReader();
@@ -62,7 +74,7 @@ export async function handleEngineeringRunnerCapabilityRequest(
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const authorization = request.headers.get("authorization") ?? "";
   if (!dependencies.runnerControlSecret || dependencies.runnerControlSecret.length < 32
-    || authorization !== `Bearer ${dependencies.runnerControlSecret}`) {
+    || !constantTimeSecretMatch(dependencies.runnerControlSecret, authorization.startsWith("Bearer ") ? authorization.slice(7) : "")) {
     return json({ error: "runner_authentication_failed" }, 401);
   }
   if (!dependencies.uploadHmacSecret || dependencies.uploadHmacSecret.length < 32) {
