@@ -28,7 +28,7 @@ function providerEnv(env: WorkerEnv): RouterEnv {
 }
 
 /** Renews a claimed job lease while provider calls are in flight. A lost lease remains fail-closed. */
-function startLearningLeaseHeartbeat(sql: any, jobId: string, ownerId: string, workerId: string): {
+export function startLearningLeaseHeartbeat(sql: any, jobId: string, ownerId: string, workerId: string): {
   stop(): void;
   isLost(): boolean;
 } {
