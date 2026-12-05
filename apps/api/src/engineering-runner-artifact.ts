@@ -68,10 +68,18 @@ export async function readAndVerifyEngineeringRunnerArtifact(
   request: EngineeringRunnerArtifactReadRequest,
   expectedSha256: string,
 ): Promise<VerifiedEngineeringRunnerArtifact> {
+  if (typeof expectedSha256 !== "string" || !SHA256.test(expectedSha256)
+    || typeof request?.expectedSha256 !== "string" || !SHA256.test(request.expectedSha256)
+    || request.expectedSha256.toLowerCase() !== expectedSha256.toLowerCase()) {
+    throw new Error("engineering_runner_artifact_digest_context_mismatch");
+  }
   if (!reader || typeof reader.readArtifact !== "function") {
     throw new Error("engineering_runner_artifact_storage_unconfigured");
   }
-  const bytes = await reader.readArtifact(request);
+  const bytes = await reader.readArtifact({
+    ...request,
+    expectedSha256: expectedSha256.toLowerCase(),
+  });
   if (bytes === null) throw new Error("engineering_runner_artifact_missing");
   return verifyEngineeringRunnerArtifactBytes(bytes, expectedSha256);
 }
