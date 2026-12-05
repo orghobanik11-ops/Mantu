@@ -69,8 +69,10 @@ export async function verifyEngineeringRunnerUploadToken(
 
     const keyBytes = new TextEncoder().encode(secret);
     const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    const signatureBuffer = new ArrayBuffer(signature.byteLength);
+    new Uint8Array(signatureBuffer).set(signature);
     const verified = await crypto.subtle.verify(
-      "HMAC", key, signature, new TextEncoder().encode(parts[0]),
+      "HMAC", key, signatureBuffer, new TextEncoder().encode(parts[0]),
     );
     return verified ? payload : null;
   } catch {
