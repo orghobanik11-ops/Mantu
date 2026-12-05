@@ -27,6 +27,47 @@ function providerEnv(env: WorkerEnv): RouterEnv {
   return values;
 }
 
+/** Renews a claimed job lease while provider calls are in flight. A lost lease remains fail-closed. */
+function startLearningLeaseHeartbeat(sql: any, jobId: string, ownerId: string, workerId: string): {
+  stop(): void;
+  isLost(): boolean;
+} {
+  let stopped = false;
+  let inFlight = false;
+  let lost = false;
+  const timer = setInterval(() => {
+    if (stopped || inFlight || lost) return;
+    inFlight = true;
+    void (async () => {
+      try {
+        const renewed = await sql`
+          update learning.jobs
+          set lease_expires_at = now() + interval '5 minutes', updated_at = now()
+          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+            and worker_id = ${workerId} and lease_expires_at > now()
+            and status in ('claimed','collecting','verifying','assessing')
+          returning id
+        `;
+        if (!renewed.length) lost = true;
+      } catch {
+        // A transient renewal error is retried on the next tick. The final
+        // write still requires an unexpired lease and matching worker ID.
+      } finally {
+        inFlight = false;
+      }
+    })();
+  }, 60_000);
+  return {
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+    },
+    isLost() {
+      return lost;
+    },
+  };
+}
+
 function parseJson(value: unknown): Record<string, unknown> {
   if (typeof value === "string") {
     try { return JSON.parse(value) as Record<string, unknown>; } catch { return {}; }
@@ -77,6 +118,8 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
     }
     let workerId: string | null = null;
     let ownsLease = false;
+    let stopHeartbeat: (() => void) | null = null;
+    let heartbeatLost: (() => boolean) | null = null;
     try {
       if (batch.queue === "mantu-learning-dlq") {
         const deadLettered = await sql`
@@ -201,6 +244,9 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         message.retry({ delaySeconds: 30 });
         continue;
       }
+      const heartbeat = startLearningLeaseHeartbeat(sql, jobId, ownerId, workerId);
+      stopHeartbeat = heartbeat.stop;
+      heartbeatLost = heartbeat.isLost;
 
       const panel = selectTeacherPanel([
         { provider: "gemini", modelId: "gemini-2.5-flash", enabled: true, role: "instructor" },
@@ -264,6 +310,11 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         })),
         { provider: result.provider, model_id: result.model, session_kind: "review", result_summary: jobType === "assess" ? "Assessment schema validated and stored. Answer key is not shown in teacher session history." : result.content.slice(0, 1200) },
       ];
+      if (heartbeatLost?.()) {
+        stopHeartbeat?.();
+        message.retry({ delaySeconds: 30 });
+        continue;
+      }
       const finalized = await sql`
         with finalized as (
           update learning.jobs
@@ -346,6 +397,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         )
         select finalized.id, (select id from assessment_insert limit 1) as assessment_id from finalized
       `;
+      stopHeartbeat?.();
       if (!finalized.length) {
         // A lost lease must not turn an unfinished job into an acknowledged
         // delivery. The next delivery will safely re-check/claim the job.
@@ -353,6 +405,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         continue;
       }
     } catch {
+      stopHeartbeat?.();
       // Before a successful claim response, a transient database failure is
       // not evidence that this delivery is stale. Keep it retryable.
       if (!ownsLease) {
