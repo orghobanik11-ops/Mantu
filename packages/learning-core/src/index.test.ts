@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { buildFoundationalCurriculum, canTransitionJob, selectTeacherPanel, summarizeDebate, transitionLearningJob, validateKnowledgeCandidate, parseAssessmentDraft, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, validateSandboxCodeArtifacts, PRACTICAL_SANDBOX_POLICY, type LearningJob } from "./index";
+import { buildFoundationalCurriculum, canTransitionJob, selectTeacherPanel, summarizeDebate, transitionLearningJob, validateKnowledgeCandidate, parseAssessmentDraft, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, validateSandboxCodeArtifacts, PRACTICAL_SANDBOX_POLICY, calculateLearningRetryDelay, type LearningJob } from "./index";
+describe("learning retry policy", () => {
+ it("does not schedule another retry after the final allowed attempt", () => {
+  const policy = { maxAttempts: 3, baseDelaySeconds: 30, maxDelaySeconds: 1800 };
+  expect(calculateLearningRetryDelay(1, policy)).toBe(30);
+  expect(calculateLearningRetryDelay(2, policy)).toBe(60);
+  expect(calculateLearningRetryDelay(3, policy)).toBe(0);
+  expect(calculateLearningRetryDelay(4, policy)).toBe(0);
+ });
+});
 describe("learning job lifecycle", () => {
  const job: LearningJob = { id:"job-1", topic:"testing", status:"queued", attempts:0, idempotencyKey:"topic:testing:v1" };
  it("supports checkpointed progress",()=>{ expect(canTransitionJob("queued","claimed")).toBe(true); expect(transitionLearningJob(job,"claimed","lease").checkpoint).toBe("lease"); });
