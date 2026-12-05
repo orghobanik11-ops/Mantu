@@ -177,9 +177,10 @@ describe("Learning Master worker lease fencing", () => {
 
     await run();
 
-    expect(ack).toHaveBeenCalledOnce();
-    expect(retry).not.toHaveBeenCalled();
+    expect(ack).not.toHaveBeenCalled();
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 30 });
   });
+
   it("dead-letters only jobs without a live lease and audits only transitioned rows", async () => {
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = strings.join(" ");
