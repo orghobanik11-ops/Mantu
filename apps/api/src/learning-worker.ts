@@ -78,7 +78,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
     let workerId: string | null = null;
     try {
       if (batch.queue === "mantu-learning-dlq") {
-        await sql`
+        const deadLettered = await sql`
           with dead_lettered as (
             update learning.jobs
             set status = 'failed', last_error = coalesce(last_error, 'Moved to learning dead-letter queue'),
@@ -87,12 +87,31 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
               and status not in ('published','rejected','failed')
               and (lease_expires_at is null or lease_expires_at <= now())
             returning id
+          ),
+          audit_insert as (
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            select ${ownerId}::uuid, 'worker', 'learning_job.dead_lettered', 'learning_job', ${jobId}, '{}'::jsonb
+            from dead_lettered
+            returning id
           )
-          insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-          select ${ownerId}::uuid, 'worker', 'learning_job.dead_lettered', 'learning_job', ${jobId}, '{}'::jsonb
-          from dead_lettered
+          select dead_lettered.id from dead_lettered
         `;
-        message.ack();
+        if (deadLettered.length) {
+          message.ack();
+        } else {
+          const current = await sql`
+            select status, lease_expires_at from learning.jobs
+            where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid limit 1
+          `;
+          const row = current[0];
+          if (row && !["published","rejected","failed","paused"].includes(String(row.status))
+            && row.lease_expires_at && new Date(String(row.lease_expires_at)).getTime() > Date.now()) {
+            const remaining = Math.ceil((new Date(String(row.lease_expires_at)).getTime() - Date.now()) / 1000);
+            message.retry({ delaySeconds: Math.max(5, Math.min(300, remaining)) });
+          } else {
+            message.ack();
+          }
+        }
         continue;
       }
 
