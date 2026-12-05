@@ -30,18 +30,23 @@ export async function reserveEngineeringRunnerArtifact(
   }
 
   const inserted = await sql`
-    with live_lease as (
+    with locked_task as materialized (
       select t.id, t.run_id, t.owner_user_id
       from learning.engineering_tasks t
-      join learning.engineering_runs r
-        on r.id = t.run_id and r.owner_user_id = t.owner_user_id
       where t.id = ${task.task_id}::uuid and t.run_id = ${task.run_id}::uuid
         and t.owner_user_id = ${task.owner_user_id}::uuid
         and t.lease_token = ${task.lease_token}::uuid
         and t.lease_expires_at > clock_timestamp()
         and t.status in ('claimed','implementing','testing','reviewing')
-        and r.status = 'running'
-      for update of t, r
+      for update of t
+    ),
+    live_lease as materialized (
+      select t.id, t.run_id, t.owner_user_id
+      from locked_task t
+      inner join learning.engineering_runs r
+        on r.id = t.run_id and r.owner_user_id = t.owner_user_id
+      where r.status = 'running'
+      for update of r
     )
     insert into learning.engineering_runner_artifacts (
       owner_user_id, run_id, task_id, attestation_id, object_key, sha256, size_bytes
