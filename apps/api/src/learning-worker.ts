@@ -298,7 +298,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         message.ack();
         continue;
       }
-    } catch (error) {
+    } catch {
       const current = await sql`
         select attempts, max_attempts from learning.jobs
         where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
