@@ -3,6 +3,7 @@ import worker, { providerEnv } from "./index";
 import { checkDatabase, createDatabase } from "@mantu/db";
 import { providerStatus } from "@mantu/ai-router";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
+import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
 
 vi.mock("@mantu/db", () => ({
   createDatabase: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("@mantu/orchestrator", () => ({
 vi.mock("./engineering-dispatcher.js", () => ({ processEngineeringOutbox: vi.fn() }));
 vi.mock("./engineering-recovery.js", () => ({ recoverExpiredEngineeringLeases: vi.fn() }));
 vi.mock("./engineering-run-reconciliation.js", () => ({ reconcileEngineeringRunBudgets: vi.fn() }));
+vi.mock("./engineering-dependency-propagation.js", () => ({ propagateEngineeringDependencyFailures: vi.fn() }));
 
 const providerCounts = {
   total: 11,
@@ -136,6 +138,7 @@ describe("Engineering scheduled dispatch safety", () => {
       ENGINEERING_DISPATCH_ENABLED: "true",
       ENGINEERING_QUEUE: queue,
     } as any);
+    expect(propagateEngineeringDependencyFailures).toHaveBeenCalledTimes(1);
     expect(processEngineeringOutbox).not.toHaveBeenCalled();
     expect(queue.send).not.toHaveBeenCalled();
   });
