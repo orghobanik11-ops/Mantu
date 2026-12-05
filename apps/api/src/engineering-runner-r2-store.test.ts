@@ -24,6 +24,11 @@ describe("Engineering runner R2 object-store adapter", () => {
     expect(bucket.get).toHaveBeenCalledWith(key);
   });
 
+  it("accepts an object whose size is exactly the configured limit", async () => {
+    const expected = new Uint8Array([1, 2, 3, 4]);
+    const store = createEngineeringRunnerR2ObjectStore({ get: async () => ({ body: streamOf(expected) }) });
+    await expect(store.readObject(key, expected.byteLength)).resolves.toEqual(expected);
+  });
   it("returns null for a missing object", async () => {
     const store = createEngineeringRunnerR2ObjectStore({ get: async () => null });
     await expect(store.readObject(key, 64)).resolves.toBeNull();
