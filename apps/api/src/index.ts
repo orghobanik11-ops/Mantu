@@ -12,6 +12,7 @@ import type { LearningSql } from "./engineering-worker.js";
 import { engineeringDispatchGateStatus, isEngineeringDispatchAllowed } from "./engineering-dispatch-gate.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
+import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
 import type { DynamicWorkerLoader } from "./sandbox.js";
 
 type Env = {
@@ -1133,6 +1134,7 @@ export default {
       const { sql } = createDatabase(learningDatabaseUrl);
       await recoverExpiredEngineeringLeases(sql);
       await reconcileEngineeringRunBudgets(sql);
+      await propagateEngineeringDependencyFailures(sql);
       if (isEngineeringDispatchAllowed({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED, queueConfigured: Boolean(env.ENGINEERING_QUEUE) })) await processEngineeringOutbox(env);
     }
     if (env.LEARNING_AUTORUN_ENABLED !== "true" || !learningDatabaseUrl || !env.LEARNING_QUEUE) return;
