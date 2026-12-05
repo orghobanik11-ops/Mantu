@@ -154,7 +154,10 @@ describe("Learning Master assessment API", () => {
       const query = strings.join("?");
       calls.push({ query, values });
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
-      if (query.includes("engineering_run.cancelled")) return [{ id: "00000000-0000-4000-8000-000000000010", tasks_cancelled: 2 }];
+      if (query.includes("update learning.engineering_runs") && query.includes("status = 'cancelled'")) {
+        return [{ id: "00000000-0000-4000-8000-000000000010" }];
+      }
+      if (query.includes("engineering_run.cancelled")) return [{ tasks_cancelled: 2 }];
       return [];
     });
     const response = await handleLearningRequest(new Request(
@@ -163,9 +166,13 @@ describe("Learning Master assessment API", () => {
     ), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
     expect(response!.status).toBe(200);
     expect(await response!.json()).toMatchObject({ status: "cancelled", tasks_cancelled: 2 });
-    const update = calls.find(call => call.query.includes("engineering_run.cancelled"));
-    expect(update!.query).toContain("lease_token = null");
-    expect(update!.query).toContain("learning.engineering_task_outbox");
+    const runFence = calls.find(call => call.query.includes("update learning.engineering_runs") && call.query.includes("status = 'cancelled'"));
+    const cleanup = calls.find(call => call.query.includes("engineering_run.cancelled"));
+    expect(runFence!.query).toContain("status in ('draft','queued','running','paused','blocked','cancelled')");
+    expect(runFence!.query).not.toContain("learning.engineering_tasks");
+    expect(cleanup!.query).toContain("lease_token = null");
+    expect(cleanup!.query).toContain("learning.engineering_task_outbox");
+    expect(cleanup!.query).not.toContain("learning.engineering_runs");
   });
 
   it("does not expose assessment answer keys before submission", async () => {
