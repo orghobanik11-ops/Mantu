@@ -94,4 +94,19 @@ describe("Learning Master worker lease fencing", () => {
     expect(ack).toHaveBeenCalledOnce();
     expect(retry).not.toHaveBeenCalled();
   });
+  it("dead-letters only jobs without a live lease and audits only transitioned rows", async () => {
+    await processLearningQueue({
+      queue: "mantu-learning-dlq",
+      messages: [{ body: { job_id: jobId, owner_user_id: ownerId }, ack, retry }],
+    }, { LEARNING_DATABASE_URL: "postgres://learning" });
+
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].query).toContain("with dead_lettered as");
+    expect(calls[0].query).toContain("lease_expires_at is null or lease_expires_at <= now()");
+    expect(calls[0].query).toContain("from dead_lettered");
+    expect(calls[0].query).toContain("status not in ('published','rejected','failed')");
+  });
+
 });
