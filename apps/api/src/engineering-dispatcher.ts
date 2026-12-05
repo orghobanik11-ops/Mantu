@@ -32,7 +32,8 @@ export async function processEngineeringOutbox(env: DispatcherEnv): Promise<{ se
             or (outbox.status = 'dispatching' and outbox.lease_expires_at < clock_timestamp()))
       )
       order by task.id
-      for update of task
+      limit 100
+      for update of task skip locked
     ),
     locked_runs as materialized (
       select run.id, run.owner_user_id
