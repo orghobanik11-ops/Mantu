@@ -38,7 +38,7 @@ async function readBoundedJson(request: Request, expectedBytes: number): Promise
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (!(value instanceof Uint8Array)) return null;
+      if (!(value instanceof Uint8Array)) throw new Error("capability_request_chunk_invalid");
       total += value.byteLength;
       if (total > MAX_BODY_BYTES || total > expectedBytes) {
         cancelled = true;
