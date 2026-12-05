@@ -32,6 +32,7 @@ describe("engineering outbox dispatcher", () => {
     expect(exhaustion?.join(" ")).toContain("with candidate_tasks as materialized");
     expect(exhaustion?.join(" ")).toContain("engineering_dispatch_attempts_exhausted");
     const exhaustionQuery = exhaustion?.join(" ") ?? "";
+    expect(exhaustionQuery.indexOf("run.status in ('queued','running')")).toBeLessThan(exhaustionQuery.indexOf("for update of task"));
     expect(exhaustionQuery.indexOf("for update of task")).toBeLessThan(exhaustionQuery.indexOf("for update of run"));
     expect(exhaustionQuery.indexOf("for update of run")).toBeLessThan(exhaustionQuery.indexOf("update learning.engineering_task_outbox"));
     expect(exhaustion?.join(" ")).toContain("status = 'failed'");
