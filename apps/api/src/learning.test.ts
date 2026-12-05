@@ -838,4 +838,39 @@ describe("Learning Master practical assessment API", () => {
     expect(transition?.query).toContain("distinct_excerpts >= 2");
   });
 
+
+  it("rejects evidence when the locked knowledge item is already reviewed", async () => {
+    const knowledgeId = "00000000-0000-4000-8000-000000000081";
+    const transaction = vi.fn(async (queries: Array<Promise<unknown>>) => {
+      const results: unknown[] = [];
+      for (const query of queries) results.push(await query);
+      return results;
+    });
+    (sql as any).transaction = transaction;
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("for update") && query.includes("learning.knowledge_items")) {
+        return [{ id: knowledgeId, verification_status: "corroborated" }];
+      }
+      return [];
+    });
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/evidence", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        knowledge_id: knowledgeId, source_kind: "documentation",
+        uri: "https://docs.example.org/reference", title: "Reference",
+        publisher: "Example Docs", excerpt: "A sufficiently long evidence excerpt that supports the submitted knowledge claim.",
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" },
+    { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(409);
+    expect(await response!.json()).toMatchObject({ error: "knowledge_item_not_pending_review" });
+    expect(calls.some(call => call.query.includes("insert into learning.evidence_sources"))).toBe(true);
+    expect(calls.find(call => call.query.includes("insert into learning.evidence_sources"))?.query)
+      .toContain("verification_status = 'unverified'");
+  });
+
 });
