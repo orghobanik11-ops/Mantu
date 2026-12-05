@@ -76,6 +76,27 @@ export async function recoverExpiredEngineeringLeases(
                 and t.lease_expires_at > clock_timestamp()
             ) then 'running'
             when c.retry_count > 0 then 'queued'
+            when exists (
+              select 1 from learning.engineering_tasks t
+              where t.run_id = r.id and t.owner_user_id = r.owner_user_id
+                and t.status = 'retry_wait'
+            ) then 'queued'
+            when exists (
+              select 1 from learning.engineering_tasks t
+              where t.run_id = r.id and t.owner_user_id = r.owner_user_id
+                and t.status = 'queued'
+                and not exists (
+                  select 1 from unnest(t.depends_on) dep(dependency_id)
+                  left join learning.engineering_tasks dependency
+                    on dependency.id = dep.dependency_id and dependency.run_id = t.run_id
+                  where dependency.id is null or dependency.status <> 'completed'
+                )
+            ) then 'queued'
+            when exists (
+              select 1 from learning.engineering_tasks t
+              where t.run_id = r.id and t.owner_user_id = r.owner_user_id
+                and t.status not in ('completed','failed','cancelled')
+            ) then 'blocked'
             when c.failed_count > 0 and not exists (
               select 1 from learning.engineering_tasks t
               where t.run_id = r.id and t.owner_user_id = r.owner_user_id
