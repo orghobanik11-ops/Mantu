@@ -180,7 +180,8 @@ describe("Learning Master assessment API", () => {
     expect(resume!.query).toContain("status in ('sent','dispatching','failed')");
     expect(resume!.query).toContain("attempts >= 10");
     expect(resume!.query).toContain("lease_expires_at = null");
-    expect(resume!.query).toContain("sent_at = null");
+    expect(resume!.query).toContain("sent_at = case when learning.engineering_task_outbox.attempts >= 10");
+    expect(resume!.query).toContain("then learning.engineering_task_outbox.sent_at else null end");
     expect(resume!.query).toContain("greatest(learning.engineering_task_outbox.next_attempt_at, excluded.next_attempt_at)");
     expect(resume!.query).not.toContain("update learning.engineering_runs");
   });
