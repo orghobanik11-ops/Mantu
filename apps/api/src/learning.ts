@@ -913,37 +913,55 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
       if (!uuid.test(assessmentId)) return json({ error: "invalid_assessment_id" }, 400);
       if (!env.LOADER) return json({ error: "sandbox_loader_not_configured" }, 503);
-      const recentExecutions = await sql`
-        select count(*)::int as count from learning.audit_events
-        where owner_user_id = ${ownerId}::uuid
-          and action in ('practical_assessment.executed','practical_assessment.execution_failed')
-          and created_at > now() - interval '1 minute'
-      `;
+      const [, recentExecutions, claimed] = await sql.transaction([
+        sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 0))`,
+        sql`
+          select count(*)::int as count from learning.audit_events
+          where owner_user_id = ${ownerId}::uuid
+            and action = 'practical_assessment.execution_started'
+            and created_at > now() - interval '1 minute'
+        `,
+        sql`
+          with claimed as (
+            update learning.assessments
+            set evaluation = evaluation
+              || jsonb_build_object('practical_status', 'executing')
+              || jsonb_build_object('runtime_execution', jsonb_build_object(
+                'status', 'running', 'started_at', now(), 'runtime', 'cloudflare_dynamic_worker',
+                'previous_practical_status', case when evaluation->>'practical_status' = 'executing'
+                  then coalesce(evaluation->'runtime_execution'->>'previous_practical_status', 'submitted')
+                  else evaluation->>'practical_status' end)),
+              assessed_at = now()
+            where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
+              and assessment_type = 'practical'
+              and (
+                (evaluation->>'practical_status' in ('submitted','review_needs_revision')
+                  and (evaluation->'runtime_execution' is null or evaluation->'runtime_execution'->>'status' = 'failed'))
+                or (evaluation->>'practical_status' = 'executing'
+                  and evaluation->'runtime_execution'->>'status' = 'running'
+                  and (evaluation->'runtime_execution'->>'started_at')::timestamptz < now() - interval '10 minutes')
+              )
+              and (
+                select count(*) from learning.audit_events
+                where owner_user_id = ${ownerId}::uuid
+                  and action = 'practical_assessment.execution_started'
+                  and created_at > now() - interval '1 minute'
+              ) < 5
+            returning id, questions, answers, evaluation
+          ),
+          audit as (
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            select ${ownerId}::uuid, 'sandbox', 'practical_assessment.execution_started', 'assessment',
+              claimed.id::text, jsonb_build_object('runtime', 'cloudflare_dynamic_worker')
+            from claimed
+            returning id
+          )
+          select claimed.* from claimed inner join audit on true
+        `,
+      ]);
       if (Number(recentExecutions[0]?.count ?? 0) >= 5) {
         return json({ error: "sandbox_rate_limit_exceeded", retry_after_seconds: 60 }, 429);
       }
-
-      const claimed = await sql`
-        update learning.assessments
-        set evaluation = evaluation
-          || jsonb_build_object('practical_status', 'executing')
-          || jsonb_build_object('runtime_execution', jsonb_build_object(
-            'status', 'running', 'started_at', now(), 'runtime', 'cloudflare_dynamic_worker',
-            'previous_practical_status', case when evaluation->>'practical_status' = 'executing'
-              then coalesce(evaluation->'runtime_execution'->>'previous_practical_status', 'submitted')
-              else evaluation->>'practical_status' end)),
-          assessed_at = now()
-        where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
-          and assessment_type = 'practical'
-          and (
-            (evaluation->>'practical_status' in ('submitted','review_needs_revision')
-              and (evaluation->'runtime_execution' is null or evaluation->'runtime_execution'->>'status' = 'failed'))
-            or (evaluation->>'practical_status' = 'executing'
-              and evaluation->'runtime_execution'->>'status' = 'running'
-              and (evaluation->'runtime_execution'->>'started_at')::timestamptz < now() - interval '10 minutes')
-          )
-        returning id, questions, answers, evaluation
-      `;
       if (!claimed.length) {
         const exists = await sql`
           select id from learning.assessments
