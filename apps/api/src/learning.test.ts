@@ -154,9 +154,10 @@ describe("Learning Master assessment API", () => {
       const query = strings.join("?");
       calls.push({ query, values });
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
-      if (query.includes("engineering_run.resumed")) {
-        return [{ id: "00000000-0000-4000-8000-000000000010", dispatch_rows_created: 2 }];
+      if (query.includes("update learning.engineering_runs") && query.includes("status = 'queued'")) {
+        return [{ id: "00000000-0000-4000-8000-000000000010", owner_user_id: ownerId }];
       }
+      if (query.includes("engineering_run.resumed")) return [{ dispatch_rows_created: 2 }];
       return [];
     });
     const response = await handleLearningRequest(new Request(
@@ -165,7 +166,12 @@ describe("Learning Master assessment API", () => {
     ), { LEARNING_DATABASE_URL: "postgres://learning" }, { subject: "auth-subject", name: null, email: null });
     expect(response!.status).toBe(200);
     expect(await response!.json()).toMatchObject({ status: "queued", dispatch_rows_created: 2 });
+    const runFence = calls.find(call => call.query.includes("update learning.engineering_runs") && call.query.includes("status = 'queued'"));
     const resume = calls.find(call => call.query.includes("engineering_run.resumed"));
+    expect(runFence!.query).toContain("status in ('paused','queued')");
+    expect(runFence!.query).not.toContain("learning.engineering_tasks");
+    expect(runFence!.query).not.toContain("learning.engineering_task_outbox");
+    expect(resume!.query).toContain("r.status = 'queued'");
     expect(resume!.query).toContain("t.status in ('queued','retry_wait')");
     expect(resume!.query).toContain("t.next_run_at");
     expect(resume!.query).toContain("on conflict (idempotency_key) do update");
@@ -175,6 +181,7 @@ describe("Learning Master assessment API", () => {
     expect(resume!.query).toContain("lease_expires_at = null");
     expect(resume!.query).toContain("sent_at = null");
     expect(resume!.query).toContain("greatest(learning.engineering_task_outbox.next_attempt_at, excluded.next_attempt_at)");
+    expect(resume!.query).not.toContain("update learning.engineering_runs");
   });
 
   it("cancels an engineering run, clears leases, and cancels pending outbox entries", async () => {
