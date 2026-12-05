@@ -48,7 +48,8 @@ async function readBounded(response: Response): Promise<string> {
       if (done) break;
       total += value.byteLength;
       if (total > MAX_BYTES) {
-        await reader.cancel();
+        // Preserve the size-limit failure even if the upstream stream refuses cancellation.
+        void reader.cancel().catch(() => undefined);
         throw new Error("source_too_large");
       }
       chunks.push(value);
