@@ -39,6 +39,18 @@ describe("Learning Master assessment API", () => {
     });
   });
 
+  it("rejects oversized Learning API request bodies before parsing or database access", async () => {
+    const oversized = "x".repeat(256 * 1024 + 1);
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/chat", {
+      method: "POST", headers: { "content-type": "application/json" }, body: oversized,
+    }), { LEARNING_DATABASE_URL: "postgres://learning" },
+    { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(413);
+    expect(await response!.json()).toMatchObject({ error: "request_body_too_large", max_bytes: 256 * 1024 });
+    expect(calls).toHaveLength(0);
+  });
+
   it("creates an owner-scoped engineering run with dependency-aware outbox entries", async () => {
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = strings.join("?");
