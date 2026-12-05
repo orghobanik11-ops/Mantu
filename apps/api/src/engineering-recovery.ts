@@ -30,7 +30,7 @@ export async function recoverExpiredEngineeringLeases(
       where t.status in ('claimed','implementing','testing','reviewing')
         and t.lease_expires_at is not null and t.lease_expires_at <= clock_timestamp()
         and r.status in ('running','queued')
-      order by t.lease_expires_at, t.id
+      order by t.run_id, t.id
       for update of t skip locked
       limit ${batchSize}
     ),
@@ -64,6 +64,14 @@ export async function recoverExpiredEngineeringLeases(
         count(*) filter (where status = 'failed')::integer as failed_count,
         count(*) filter (where status = 'retry_wait')::integer as retry_count
       from recovered group by run_id, owner_user_id
+    ),
+    locked_runs as materialized (
+      select r.id, r.owner_user_id, c.failed_count, c.retry_count
+      from learning.engineering_runs r
+      inner join run_counts c on c.run_id = r.id and c.owner_user_id = r.owner_user_id
+      where r.status in ('running','queued')
+      order by r.id
+      for update of r
     ),
     run_updates as (
       update learning.engineering_runs r
@@ -113,9 +121,8 @@ export async function recoverExpiredEngineeringLeases(
             else r.completed_at
           end,
           updated_at = now()
-      from run_counts c
-      where r.id = c.run_id and r.owner_user_id = c.owner_user_id
-        and r.status in ('running','queued')
+      from locked_runs c
+      where r.id = c.id and r.owner_user_id = c.owner_user_id
       returning r.id
     ),
     audit as (
