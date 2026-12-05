@@ -21,6 +21,9 @@ describe("engineering expired lease recovery", () => {
     expect(statement).toContain("lease_token = null");
     expect(statement).toContain("on conflict (idempotency_key) do nothing");
     expect(statement).toContain("engineering_task.lease_recovered");
+    // Resuming a paused run sets it to queued; expired in-flight leases must
+    // still be recovered or the run can remain stuck with an unclaimable task.
+    expect(statement).toContain("r.status in ('running','queued')");
   });
 
   it("returns zero when no expired leases exist", async () => {
