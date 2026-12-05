@@ -93,7 +93,7 @@ export async function handleEngineeringRunnerUpload(
   } catch {
     return json({ error: "upload_manifest_unavailable" }, 503);
   }
-  if (!reservation.reserved || reservation.status !== "pending"
+  if (!reservation.reserved || (reservation.status !== "pending" && reservation.status !== "ready")
     || reservation.objectKey !== claims.objectKey) {
     return json({ error: "upload_lease_or_manifest_invalid" }, 409);
   }
@@ -105,6 +105,34 @@ export async function handleEngineeringRunnerUpload(
     return json({ error: "upload_body_invalid" }, 400);
   }
   if (!bytes) return json({ error: "upload_body_size_mismatch" }, 400);
+
+  // A duplicate request may arrive after the first request fully finalized.
+  // Treat it as idempotent only when both the retried body and the ready R2
+  // object independently match the immutable manifest capability.
+  if (reservation.status === "ready") {
+    try {
+      await verifyEngineeringRunnerArtifactBytes(bytes, claims.sha256, claims.sizeBytes);
+      if (typeof dependencies.bucket.get !== "function") {
+        return json({ error: "upload_ready_object_unverifiable" }, 409);
+      }
+      const readStore = createEngineeringRunnerR2ObjectStore({
+        get: (key) => dependencies.bucket.get!(key),
+      });
+      const existingBytes = await readStore.readObject(claims.objectKey, claims.sizeBytes);
+      if (existingBytes === null) return json({ error: "upload_ready_object_missing" }, 409);
+      await verifyEngineeringRunnerArtifactBytes(existingBytes, claims.sha256, claims.sizeBytes);
+      if (existingBytes.byteLength !== claims.sizeBytes) {
+        return json({ error: "upload_ready_object_size_mismatch" }, 409);
+      }
+      return json({
+        status: "recovered",
+        size_bytes: existingBytes.byteLength,
+        etag: null,
+      }, 200);
+    } catch {
+      return json({ error: "upload_ready_object_unverified" }, 409);
+    }
+  }
 
   let uploaded: { created: true; etag: string } | null = null;
   try {
