@@ -913,6 +913,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
       if (!uuid.test(assessmentId)) return json({ error: "invalid_assessment_id" }, 400);
       if (!env.LOADER) return json({ error: "sandbox_loader_not_configured" }, 503);
+      const executionClaimToken = crypto.randomUUID();
       const [, recentExecutions, claimed] = await sql.transaction([
         sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 0))`,
         sql`
@@ -930,7 +931,8 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
                 'status', 'running', 'started_at', now(), 'runtime', 'cloudflare_dynamic_worker',
                 'previous_practical_status', case when evaluation->>'practical_status' = 'executing'
                   then coalesce(evaluation->'runtime_execution'->>'previous_practical_status', 'submitted')
-                  else evaluation->>'practical_status' end)),
+                  else evaluation->>'practical_status' end,
+                'claim_token', ${executionClaimToken})),
               assessed_at = now()
             where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
               and assessment_type = 'practical'
@@ -982,6 +984,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
             assessed_at = now()
           where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
             and evaluation->'runtime_execution'->>'status' = 'running'
+            and evaluation->'runtime_execution'->>'claim_token' = ${executionClaimToken}
         `;
         return json({ error: "sandbox_artifacts_invalid", reasons: validation.reasons }, 400);
       }
@@ -1005,6 +1008,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
               assessed_at = now()
             where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
               and evaluation->'runtime_execution'->>'status' = 'running'
+              and evaluation->'runtime_execution'->>'claim_token' = ${executionClaimToken}
             returning id, evaluation
           ),
           skill_update as (
@@ -1040,6 +1044,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
             assessed_at = now()
           where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
             and evaluation->'runtime_execution'->>'status' = 'running'
+            and evaluation->'runtime_execution'->>'claim_token' = ${executionClaimToken}
           returning id, evaluation
         ),
         skill_update as (
@@ -1067,9 +1072,11 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       const assessmentId = practicalReviewMatch[1];
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
       if (!uuid.test(assessmentId)) return json({ error: "invalid_assessment_id" }, 400);
+      const reviewClaimToken = crypto.randomUUID();
       const owned = await sql`
         update learning.assessments
-        set evaluation = evaluation || '{"practical_status":"reviewing"}'::jsonb, assessed_at = now()
+        set evaluation = evaluation || jsonb_build_object('practical_status', 'reviewing',
+          'review_claim_token', ${reviewClaimToken}), assessed_at = now()
         where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
           and assessment_type = 'practical'
           and (
@@ -1130,6 +1137,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
             and assessment_type = 'practical' and score is null
             and evaluation->>'practical_status' = 'reviewing'
+            and evaluation->>'review_claim_token' = ${reviewClaimToken}
           returning id
         ),
         skill_update as (
