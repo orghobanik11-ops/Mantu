@@ -61,9 +61,44 @@ function parsePracticalReviewResult(raw: string, provider: string, modelId: stri
     majorConcerns: stringList(value.majorConcerns, "major_concerns"),
     limitations: stringList(value.limitations, "limitations") };
 }
+async function enforceLearningBodyLimit(request: Request, maxBytes = 256 * 1024): Promise<Request | Response> {
+  if (request.method === "GET" || request.method === "HEAD" || !request.body) return request;
+  const declaredLength = Number(request.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    return json({ error: "request_body_too_large", max_bytes: maxBytes }, 413);
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return json({ error: "request_body_too_large", max_bytes: maxBytes }, 413);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new Request(request, { body });
+}
+
 export async function handleLearningRequest(request: Request, env: LearningEnv, identity: Identity): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/learning/")) return null;
+  const boundedRequest = await enforceLearningBodyLimit(request);
+  if (boundedRequest instanceof Response) return boundedRequest;
+  request = boundedRequest;
   const databaseUrl = env.LEARNING_DATABASE_URL;
   if (!databaseUrl) return json({ error: "learning_database_not_configured" }, 503);
 
