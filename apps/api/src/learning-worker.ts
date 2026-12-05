@@ -370,11 +370,21 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
       let transitioned: unknown[];
       if (delaySeconds === 0) {
         transitioned = await sql`
-          update learning.jobs set status = 'failed', last_error = ${safeMessage},
-            lease_expires_at = null, completed_at = now(), updated_at = now()
-          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
-            and worker_id = ${workerId} and lease_expires_at > now()
-          returning id
+          with failed_job as (
+            update learning.jobs set status = 'failed', last_error = ${safeMessage},
+              lease_expires_at = null, completed_at = now(), updated_at = now()
+            where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+              and worker_id = ${workerId} and lease_expires_at > now()
+            returning id
+          ),
+          audit_insert as (
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            select ${ownerId}::uuid, 'worker', 'learning_job.failed', 'learning_job', ${jobId},
+              jsonb_build_object('error_code', ${safeMessage})
+            from failed_job
+            returning id
+          )
+          select id from failed_job
         `;
         if (!transitioned.length) {
           message.ack();
@@ -383,12 +393,22 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         message.ack();
       } else {
         transitioned = await sql`
-          update learning.jobs set status = 'queued', last_error = ${safeMessage},
-            next_run_at = now() + (${delaySeconds}::text || ' seconds')::interval,
-            lease_expires_at = null, updated_at = now()
-          where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
-            and worker_id = ${workerId} and lease_expires_at > now()
-          returning id
+          with queued_job as (
+            update learning.jobs set status = 'queued', last_error = ${safeMessage},
+              next_run_at = now() + (${delaySeconds}::text || ' seconds')::interval,
+              lease_expires_at = null, updated_at = now()
+            where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
+              and worker_id = ${workerId} and lease_expires_at > now()
+            returning id
+          ),
+          audit_insert as (
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            select ${ownerId}::uuid, 'worker', 'learning_job.retry_scheduled', 'learning_job', ${jobId},
+              jsonb_build_object('error_code', ${safeMessage}, 'delay_seconds', ${delaySeconds})
+            from queued_job
+            returning id
+          )
+          select id from queued_job
         `;
         if (!transitioned.length) {
           message.ack();
