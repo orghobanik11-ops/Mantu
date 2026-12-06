@@ -8,14 +8,19 @@ export type HyperdriveDriverClient = {
 };
 export type HyperdriveClientFactory = (connectionString: string) => HyperdriveDriverClient;
 
+const MAX_SQL_LENGTH = 64 * 1024;
+const MAX_QUERY_PARAMETERS = 1_000;
+
 /**
  * Adapts a Worker Hyperdrive binding to the Learning Cycle Pool contract.
- * Hyperdrive owns the remote connection pool; each checkout creates one logical
- * driver Client, pins all transaction statements to it, then awaits Client.end().
+ * One logical driver Client is pinned to each checkout. Query operations are
+ * serialized per client, and release waits for an already-running query before
+ * closing the driver connection. New queries are rejected as soon as release
+ * begins.
  *
  * The factory is injected so unit tests do not pretend to prove Worker driver
- * compatibility. Production should use the documented node-postgres Client
- * factory and a real Hyperdrive binding.
+ * compatibility. Production still requires a real Hyperdrive binding and a
+ * Worker-compatible node-postgres Client factory.
  */
 export function createHyperdriveLearningCyclePool(
   binding: HyperdriveBinding,
@@ -41,22 +46,41 @@ export function createHyperdriveLearningCyclePool(
         }
         throw new Error("learning_cycle_hyperdrive_connect_failed");
       }
+
       const connectedClient = client;
-      let ended = false;
+      let closing = false;
+      let releasePromise: Promise<void> | undefined;
+      let operationTail: Promise<void> = Promise.resolve();
+
       return {
-        async query<Row = Record<string, unknown>>(text: string, values?: unknown[]) {
-          if (ended) throw new Error("learning_cycle_hyperdrive_client_released");
-          const result = await connectedClient.query<Row>(text, values);
-          if (!result || !Array.isArray(result.rows) ||
-              (result.rowCount !== null && !Number.isSafeInteger(result.rowCount))) {
-            throw new Error("learning_cycle_hyperdrive_query_result_invalid");
+        async query<Row = Record<string, unknown>>(text: string, values?: unknown[]): Promise<LearningCycleSqlResult<Row>> {
+          if (closing) throw new Error("learning_cycle_hyperdrive_client_released");
+          if (typeof text !== "string" || !text.trim() || text.length > MAX_SQL_LENGTH ||
+              (values !== undefined && (!Array.isArray(values) || values.length > MAX_QUERY_PARAMETERS))) {
+            throw new Error("learning_cycle_hyperdrive_query_invalid");
           }
-          return result;
+
+          const operation = operationTail.then(async () => {
+            if (closing) throw new Error("learning_cycle_hyperdrive_client_released");
+            const result = await connectedClient.query<Row>(text, values);
+            if (!result || !Array.isArray(result.rows) ||
+                (result.rowCount !== null &&
+                  (!Number.isSafeInteger(result.rowCount) || result.rowCount < 0))) {
+              throw new Error("learning_cycle_hyperdrive_query_result_invalid");
+            }
+            return result;
+          });
+          operationTail = operation.then(() => undefined, () => undefined);
+          return operation;
         },
-        async release() {
-          if (ended) return;
-          ended = true;
-          await connectedClient.end();
+        async release(): Promise<void> {
+          if (releasePromise) return releasePromise;
+          closing = true;
+          releasePromise = (async () => {
+            await operationTail;
+            await connectedClient.end();
+          })();
+          return releasePromise;
         },
       };
     },
