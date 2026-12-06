@@ -37,19 +37,27 @@ export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { acc
     return { accepted: false, reasons: ["candidate_invalid"] };
   }
   const reasons: string[] = [];
-  if (typeof candidate.topic !== "string" || !candidate.topic.trim()) reasons.push("missing_topic");
-  if (typeof candidate.claim !== "string" || !candidate.claim.trim()) reasons.push("missing_claim");
-  if (typeof candidate.explanation !== "string" || !candidate.explanation.trim()) reasons.push("missing_explanation");
+  if (typeof candidate.id !== "string" || !/^[a-z0-9_-]{1,80}$/i.test(candidate.id)) reasons.push("candidate_id_invalid");
+  if (typeof candidate.topic !== "string" || !candidate.topic.trim() || candidate.topic.length > 180) reasons.push("missing_topic");
+  if (typeof candidate.claim !== "string" || !candidate.claim.trim() || candidate.claim.length > 2_000) reasons.push("missing_claim");
+  if (typeof candidate.explanation !== "string" || !candidate.explanation.trim() || candidate.explanation.length > 8_000) reasons.push("missing_explanation");
   const sources = Array.isArray(candidate.sources) ? candidate.sources : [];
-  if (!Array.isArray(candidate.sources)) reasons.push("invalid_provenance");
+  if (!Array.isArray(candidate.sources) || sources.length > 20) reasons.push("invalid_provenance");
   if (!sources.length) reasons.push("missing_provenance");
+  if (candidate.reviewedAt !== undefined && (typeof candidate.reviewedAt !== "string" || !Number.isFinite(Date.parse(candidate.reviewedAt)))) reasons.push("review_timestamp_invalid");
   if (!["unverified", "corroborated", "tested", "rejected"].includes(candidate.verification)) {
     reasons.push("verification_status_invalid");
   }
   if (!Number.isFinite(candidate.confidence) || candidate.confidence < 0 || candidate.confidence > 1) reasons.push("confidence_out_of_range");
   if (candidate.verification === "unverified" || candidate.verification === "rejected") reasons.push("not_verified");
-  const validSources = sources.filter(source => !!source && typeof source === "object" &&
-    typeof source.id === "string" && !!source.id.trim() && typeof source.kind === "string" && ["documentation", "research", "repository", "educational_media", "teacher_model", "practical_test"].includes(source.kind) && typeof source.title === "string" && typeof source.retrievedAt === "string");
+  const validSources = sources.filter(source => !!source && typeof source === "object" && !Array.isArray(source) &&
+    typeof source.id === "string" && !!source.id.trim() && source.id.length <= 160 &&
+    typeof source.kind === "string" && ["documentation", "research", "repository", "educational_media", "teacher_model", "practical_test"].includes(source.kind) &&
+    typeof source.title === "string" && source.title.length <= 300 && typeof source.retrievedAt === "string" &&
+    (source.publisher === undefined || (typeof source.publisher === "string" && source.publisher.length <= 200)) &&
+    (source.license === undefined || (typeof source.license === "string" && source.license.length <= 200)) &&
+    (source.contentHash === undefined || (typeof source.contentHash === "string" && /^[a-f0-9]{64}$/i.test(source.contentHash))) &&
+    (source.uri === undefined || (typeof source.uri === "string" && (() => { try { const url = new URL(source.uri); return url.protocol === "https:" && !url.username && !url.password; } catch { return false; } })()));
   if (validSources.length !== sources.length || validSources.some(source => !source.title.trim() || !source.retrievedAt.trim() || !Number.isFinite(Date.parse(source.retrievedAt))) ||
       new Set(validSources.map(source => source.id.trim().toLowerCase())).size !== validSources.length) {
     reasons.push("incomplete_source_metadata");
@@ -117,7 +125,7 @@ export function createLearningIdempotencyKey(ownerId: string, topicId: string, j
   return [...parts.map(value => value.trim()), curriculumVersion].join(":");
 }
 export function calculateLearningRetryDelay(attempt: number, policy: LearningRetryPolicy): number {
-  if (!Number.isInteger(attempt) || attempt < 1 || !Number.isInteger(policy.maxAttempts) || policy.maxAttempts < 1 || policy.maxAttempts > 20 ||
+  if (!policy || typeof policy !== "object" || !Number.isInteger(attempt) || attempt < 1 || !Number.isInteger(policy.maxAttempts) || policy.maxAttempts < 1 || policy.maxAttempts > 20 ||
       !Number.isFinite(policy.baseDelaySeconds) || policy.baseDelaySeconds < 1 || policy.baseDelaySeconds > 3600 ||
       !Number.isFinite(policy.maxDelaySeconds) || policy.maxDelaySeconds < policy.baseDelaySeconds || policy.maxDelaySeconds > 86400) {
     throw new Error("invalid_learning_retry_policy");
@@ -152,6 +160,7 @@ export type AssessmentGrade = {
 
 /** Parse a model-generated objective assessment without trusting malformed or oversized output. */
 export function parseAssessmentDraft(raw: string): { title: string; instructions: string; questions: AssessmentQuestion[] } {
+  if (typeof raw !== "string") throw new Error("assessment_output_must_be_json");
   if (raw.length > 40_000) throw new Error("assessment_output_too_large");
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { throw new Error("assessment_output_must_be_json"); }
@@ -185,13 +194,13 @@ export function gradeAssessment(questions: AssessmentQuestion[], answers: Assess
       !Array.isArray(questions) || questions.length < 1 || questions.length > 20 ||
       questions.some(question => !question || typeof question.id !== "string" ||
         !/^[a-z0-9_-]{1,40}$/i.test(question.id) || !question.id.trim() ||
-        typeof question.prompt !== "string" || !question.prompt.trim() ||
+        typeof question.prompt !== "string" || !question.prompt.trim() || question.prompt.length > 1200 ||
         !Array.isArray(question.options) || question.options.length < 2 || question.options.length > 6 ||
-        question.options.some(option => typeof option !== "string" || !option.trim()) ||
+        question.options.some(option => typeof option !== "string" || !option.trim() || option.length > 300) ||
         new Set(question.options.map(option => option.trim().toLowerCase())).size !== question.options.length ||
         !Number.isInteger(question.correctOptionIndex) ||
         question.correctOptionIndex < 0 || question.correctOptionIndex >= question.options.length ||
-        typeof question.explanation !== "string" || !question.explanation.trim())) throw new Error("assessment_grading_config_invalid");
+        typeof question.explanation !== "string" || !question.explanation.trim() || question.explanation.length > 1000)) throw new Error("assessment_grading_config_invalid");
   if (new Set(questions.map(question => question.id.toLowerCase())).size !== questions.length) {
     throw new Error("assessment_grading_config_invalid");
   }
@@ -333,7 +342,7 @@ export function summarizePracticalReviews(reviews: PracticalReview[], threshold 
   const valid = Array.isArray(reviews) ? reviews.filter(review =>
     !!review && typeof review.reviewerId === "string" && !!review.reviewerId.trim() &&
     typeof review.provider === "string" && !!review.provider.trim() &&
-    typeof review.modelId === "string" && !!review.modelId.trim() &&
+    typeof review.modelId === "string" && !!review.modelId.trim() && review.modelId.length <= 160 && review.reviewerId.length <= 160 && review.provider.length <= 80 &&
     Number.isFinite(review.score) && review.score >= 0 && review.score <= 100 &&
     Array.isArray(review.evidence) && review.evidence.length > 0 && review.evidence.length <= 20 &&
     review.evidence.every(item => typeof item === "string" && !!item.trim() && item.length <= 2_000) &&
