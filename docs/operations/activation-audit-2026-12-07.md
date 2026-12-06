@@ -61,7 +61,7 @@ The 11 workstream roles in `docs/engineering/agent-team-operating-model.md` are 
 
 ## Activation blockers and safe next steps
 
-1. Obtain approval for a non-production deployment of the current branch and confirm the deployment workflow's required repository secrets exist.
+1. Do not run the existing deployment workflow as a staging deployment: it targets the live `mantu` Worker and its 100%-traffic public endpoint. Obtain explicit approval before that live deployment, or first create a separate staging Worker with isolated credentials and deployment configuration.
 2. After deployment, check `/ready` and verify the Worker reports Gemini 4, xAI 5, OpenRouter 2, total 11, active total 6, and xAI disabled.
 3. From the authenticated Mantu session, call `POST /providers/verify` and record redacted per-key statuses. Do not publish secret values.
 4. Keep xAI disabled unless the owner separately approves paid/free-credit use.
