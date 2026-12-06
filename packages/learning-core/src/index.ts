@@ -14,10 +14,23 @@ const transitions: Record<LearningJobStatus, LearningJobStatus[]> = {
   collecting: ["verifying", "queued", "failed"], verifying: ["assessing", "queued", "failed"],
   assessing: ["published", "rejected", "queued", "failed"], published: [], rejected: [], failed: ["queued"],
 };
-export function canTransitionJob(from: LearningJobStatus, to: LearningJobStatus): boolean { return transitions[from].includes(to); }
+export function canTransitionJob(from: LearningJobStatus, to: LearningJobStatus): boolean {
+  return Object.prototype.hasOwnProperty.call(transitions, from) &&
+    Object.prototype.hasOwnProperty.call(transitions, to) && transitions[from].includes(to);
+}
 export function transitionLearningJob(job: LearningJob, next: LearningJobStatus, checkpoint?: string): LearningJob {
+  if (!job || typeof job !== "object" || typeof job.status !== "string" ||
+      !Number.isInteger(job.attempts) || job.attempts < 0 ||
+      typeof job.id !== "string" || !job.id.trim() ||
+      typeof job.topic !== "string" || !job.topic.trim() ||
+      typeof job.idempotencyKey !== "string" || !job.idempotencyKey.trim()) {
+    throw new Error("learning_job_invalid");
+  }
   if (!canTransitionJob(job.status, next)) throw new Error(`Invalid learning job transition: ${job.status} -> ${next}`);
-  return { ...job, status: next, attempts: next === "queued" && job.status !== "queued" ? job.attempts + 1 : job.attempts, ...(checkpoint ? { checkpoint } : {}) };
+  if (checkpoint !== undefined && (typeof checkpoint !== "string" || checkpoint.length > 2_000)) {
+    throw new Error("learning_checkpoint_invalid");
+  }
+  return { ...job, status: next, attempts: next === "queued" && job.status !== "queued" ? job.attempts + 1 : job.attempts, ...(checkpoint !== undefined ? { checkpoint } : {}) };
 }
 export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { accepted: boolean; reasons: string[] } {
   if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
@@ -50,10 +63,19 @@ export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { acc
   return { accepted: reasons.length === 0, reasons: [...new Set(reasons)] };
 }
 export function summarizeDebate(positions: DebatePosition[]) {
-  const evidenceIds = new Set(positions.flatMap(position => position.evidenceSourceIds));
-  const unsupported = positions.filter(position => position.evidenceSourceIds.length === 0).map(position => position.participant);
-  const uncertainties = [...new Set(positions.flatMap(position => position.uncertainty))];
-  return { participantCount: positions.length, distinctEvidenceCount: evidenceIds.size, unsupportedParticipants: unsupported, unresolvedUncertainties: uncertainties, requiresHumanReview: positions.length > 1 && (unsupported.length > 0 || uncertainties.length > 0) };
+  const valid = Array.isArray(positions) ? positions.filter(position =>
+    !!position && typeof position === "object" &&
+    typeof position.participant === "string" && !!position.participant.trim() &&
+    typeof position.claim === "string" &&
+    Array.isArray(position.evidenceSourceIds) &&
+    position.evidenceSourceIds.every(id => typeof id === "string") &&
+    Array.isArray(position.uncertainty) &&
+    position.uncertainty.every(item => typeof item === "string")
+  ) : [];
+  const evidenceIds = new Set(valid.flatMap(position => position.evidenceSourceIds.map(id => id.trim()).filter(Boolean)));
+  const unsupported = valid.filter(position => !position.evidenceSourceIds.some(id => id.trim())).map(position => position.participant.trim());
+  const uncertainties = [...new Set(valid.flatMap(position => position.uncertainty.map(item => item.trim()).filter(Boolean)))];
+  return { participantCount: valid.length, distinctEvidenceCount: evidenceIds.size, unsupportedParticipants: unsupported, unresolvedUncertainties: uncertainties, requiresHumanReview: valid.length > 1 && (unsupported.length > 0 || uncertainties.length > 0) };
 }
 export function buildFoundationalCurriculum(topic: string): CurriculumUnit[] {
   const normalized = topic.trim();
@@ -67,10 +89,16 @@ export function buildFoundationalCurriculum(topic: string): CurriculumUnit[] {
 }
 /** Model IDs only: credentials remain in server-side provider secrets. */
 export function selectTeacherPanel(teachers: TeacherDescriptor[], roles: TeacherDescriptor["role"][] = ["instructor", "critic", "examiner"]): TeacherDescriptor[] {
+  if (!Array.isArray(teachers) || !Array.isArray(roles)) return [];
+  const valid = teachers.filter(item => !!item && typeof item === "object" &&
+    item.enabled === true && ["gemini", "xai", "openrouter"].includes(item.provider) &&
+    typeof item.modelId === "string" && !!item.modelId.trim() &&
+    ["instructor", "critic", "examiner", "reviewer"].includes(item.role));
   const selected: TeacherDescriptor[] = [], seen = new Set<string>();
   for (const role of roles) {
-    const teacher = teachers.find(item => item.enabled && item.role === role && !seen.has(`${item.provider}:${item.modelId}`));
-    if (teacher) { selected.push(teacher); seen.add(`${teacher.provider}:${teacher.modelId}`); }
+    if (!["instructor", "critic", "examiner", "reviewer"].includes(role)) continue;
+    const teacher = valid.find(item => item.role === role && !seen.has(`${item.provider}:${item.modelId.trim().toLowerCase()}`));
+    if (teacher) { selected.push(teacher); seen.add(`${teacher.provider}:${teacher.modelId.trim().toLowerCase()}`); }
   }
   return selected;
 }
@@ -79,10 +107,12 @@ export type LearningRetryPolicy = { maxAttempts: number; baseDelaySeconds: numbe
 export type WorkerLease = { workerId: string; expiresAt: string };
 /** Stable key prevents duplicate learning tasks when schedulers retry enqueue operations. */
 export function createLearningIdempotencyKey(ownerId: string, topicId: string, jobType: string, curriculumVersion: number): string {
-  if (![ownerId, topicId, jobType].every(value => value.trim()) || !Number.isInteger(curriculumVersion) || curriculumVersion < 1) {
+  const parts = [ownerId, topicId, jobType];
+  if (!parts.every(value => typeof value === "string" && !!value.trim() && !value.includes(":")) ||
+      !Number.isInteger(curriculumVersion) || curriculumVersion < 1) {
     throw new Error("invalid_learning_idempotency_parts");
   }
-  return [ownerId, topicId, jobType, curriculumVersion].join(":");
+  return [...parts.map(value => value.trim()), curriculumVersion].join(":");
 }
 export function calculateLearningRetryDelay(attempt: number, policy: LearningRetryPolicy): number {
   if (!Number.isInteger(attempt) || attempt < 1 || !Number.isInteger(policy.maxAttempts) || policy.maxAttempts < 1 ||
@@ -94,6 +124,8 @@ export function calculateLearningRetryDelay(attempt: number, policy: LearningRet
   return Math.min(policy.maxDelaySeconds, policy.baseDelaySeconds * (2 ** (attempt - 1)));
 }
 export function isLearningLeaseExpired(lease: WorkerLease, now = Date.now()): boolean {
+  if (!lease || typeof lease !== "object" || typeof lease.workerId !== "string" ||
+      !lease.workerId.trim() || typeof lease.expiresAt !== "string" || !Number.isFinite(now)) return true;
   const expiry = Date.parse(lease.expiresAt);
   return !Number.isFinite(expiry) || expiry <= now;
 }
@@ -150,11 +182,15 @@ export function gradeAssessment(questions: AssessmentQuestion[], answers: Assess
   if (!Number.isFinite(threshold) || threshold < 1 || threshold > 100 ||
       !Array.isArray(questions) || questions.length < 1 || questions.length > 20 ||
       questions.some(question => !question || typeof question.id !== "string" ||
-        !question.id.trim() || !Array.isArray(question.options) ||
+        !/^[a-z0-9_-]{1,40}$/i.test(question.id) || !question.id.trim() ||
+        typeof question.prompt !== "string" || !question.prompt.trim() ||
+        !Array.isArray(question.options) || question.options.length < 2 || question.options.length > 6 ||
+        question.options.some(option => typeof option !== "string" || !option.trim()) ||
+        new Set(question.options.map(option => option.trim().toLowerCase())).size !== question.options.length ||
         !Number.isInteger(question.correctOptionIndex) ||
         question.correctOptionIndex < 0 || question.correctOptionIndex >= question.options.length ||
-        typeof question.explanation !== "string")) throw new Error("assessment_grading_config_invalid");
-  if (new Set(questions.map(question => question.id)).size !== questions.length) {
+        typeof question.explanation !== "string" || !question.explanation.trim())) throw new Error("assessment_grading_config_invalid");
+  if (new Set(questions.map(question => question.id.toLowerCase())).size !== questions.length) {
     throw new Error("assessment_grading_config_invalid");
   }
   if (!Array.isArray(answers) || answers.length !== questions.length) throw new Error("assessment_answers_incomplete");
@@ -262,12 +298,12 @@ export function validatePracticalSubmission(challenge: PracticalChallenge, artif
     return { accepted: false, reasons: ["practical_challenge_invalid"] };
   }
   if (!Array.isArray(artifacts) || artifacts.length !== challenge.tasks.length) return { accepted: false, reasons: ["practical_artifacts_incomplete"] };
-  const expected = new Set(challenge.tasks.map(task => task.id));
+  const expected = new Set(challenge.tasks.map(task => task.id.toLowerCase()));
   const seen = new Set<string>();
   let totalArtifactCharacters = 0;
   for (const item of artifacts) {
-    if (!item || !expected.has(item.taskId) || seen.has(item.taskId)) { reasons.push("practical_artifact_task_invalid"); continue; }
-    seen.add(item.taskId);
+    if (!item || typeof item.taskId !== "string" || !expected.has(item.taskId.toLowerCase()) || seen.has(item.taskId.toLowerCase())) { reasons.push("practical_artifact_task_invalid"); continue; }
+    seen.add(item.taskId.toLowerCase());
     if (!["text", "code", "url"].includes(item.artifactType)) reasons.push("practical_artifact_type_invalid");
     if (typeof item.artifact !== "string" || item.artifact.trim().length < 40 || item.artifact.length > 20_000) reasons.push("practical_artifact_size_invalid");
     else {
