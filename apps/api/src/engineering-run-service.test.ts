@@ -43,6 +43,12 @@ describe("native engineering run persistence", () => {
       status: "queued",
     });
     expect((sql as unknown as ReturnType<typeof vi.fn>)).toHaveBeenCalledTimes(1);
+    const query = (sql as any).mock.calls[0][0].join(" ");
+    expect(query).toContain("jsonb_to_recordset");
+    expect(query).toContain("insert into learning.engineering_runs");
+    expect(query).toContain("insert into learning.engineering_tasks");
+    expect(query).toContain("insert into learning.engineering_task_outbox");
+    expect(query).toContain("allowed_path_patterns");
   });
 
   it("rejects incomplete plans before issuing a database query", async () => {
