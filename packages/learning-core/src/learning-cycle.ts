@@ -2,7 +2,7 @@ import { validateCurriculumGraph, type CurriculumNode, type ObjectiveMastery, ty
 
 export type CycleStatus = "planned" | "active" | "paused" | "completed" | "cancelled";
 export type CycleObjectiveStatus = "locked" | "ready" | "in_progress" | "completed" | "blocked";
-export type CycleObjective = { objectiveId: string; prerequisiteIds: string[]; status: CycleObjectiveStatus; attempts: number; evidenceIds: string[]; completedAt: string | null };
+export type CycleObjective = { objectiveId: string; prerequisiteIds: string[]; status: CycleObjectiveStatus; attempts: number; evidenceIds: string[]; masteryEvidenceCount: number; completedAt: string | null };
 export type LearningCycle = {
   id: string; ownerId: string; curriculumId: string; version: number; status: CycleStatus;
   objectiveIds: string[]; objectives: CycleObjective[]; createdAt: string; updatedAt: string;
@@ -30,7 +30,7 @@ export function validateLearningCycle(input: unknown): { valid: boolean; reasons
   if (!Number.isSafeInteger(c.version) || c.version < 1) reasons.push("learning_cycle_version_invalid");
   if (!STATUSES.includes(c.status)) reasons.push("learning_cycle_status_invalid");
   if (!Array.isArray(c.objectiveIds) || c.objectiveIds.length < 1 || c.objectiveIds.length > 500 || c.objectiveIds.some(id => !validId(id)) || new Set(c.objectiveIds.map(id => id.toLowerCase())).size !== c.objectiveIds.length) reasons.push("learning_cycle_objectives_invalid");
-  if (!Array.isArray(c.objectives) || c.objectives.length !== c.objectiveIds?.length || c.objectives.some(o => !o || !validId(o.objectiveId) || !Array.isArray(o.prerequisiteIds) || o.prerequisiteIds.length > 30 || o.prerequisiteIds.some(id => !validId(id)) || !OBJECTIVE_STATUSES.includes(o.status) || !Number.isSafeInteger(o.attempts) || o.attempts < 0 || o.attempts > 1000 || !Array.isArray(o.evidenceIds) || o.evidenceIds.length > 100 || o.evidenceIds.some(id => !validId(id)) || new Set(o.evidenceIds).size !== o.evidenceIds.length || !(o.completedAt === null || validDate(o.completedAt)))) reasons.push("learning_cycle_objective_state_invalid");
+  if (!Array.isArray(c.objectives) || c.objectives.length !== c.objectiveIds?.length || c.objectives.some(o => !o || !validId(o.objectiveId) || !Array.isArray(o.prerequisiteIds) || o.prerequisiteIds.length > 30 || o.prerequisiteIds.some(id => !validId(id)) || !OBJECTIVE_STATUSES.includes(o.status) || !Number.isSafeInteger(o.attempts) || o.attempts < 0 || o.attempts > 1000 || !Array.isArray(o.evidenceIds) || o.evidenceIds.length > 100 || o.evidenceIds.some(id => !validId(id)) || new Set(o.evidenceIds).size !== o.evidenceIds.length || !Number.isSafeInteger(o.masteryEvidenceCount) || o.masteryEvidenceCount < 0 || o.masteryEvidenceCount > 1000 || !(o.completedAt === null || validDate(o.completedAt)))) reasons.push("learning_cycle_objective_state_invalid");
   if (Array.isArray(c.objectiveIds) && Array.isArray(c.objectives) && c.objectiveIds.length === c.objectives.length) {
     const positions = new Map(c.objectiveIds.map((id, i) => [String(id).toLowerCase(), i]));
     if (c.objectiveIds.some((id, i) => typeof id !== "string" || id.toLowerCase() !== c.objectives[i]?.objectiveId?.toLowerCase())) reasons.push("learning_cycle_objective_order_invalid");
@@ -47,11 +47,32 @@ export function validateLearningCycle(input: unknown): { valid: boolean; reasons
   if (["active", "paused", "completed"].includes(c.status) && !c.startedAt) reasons.push("learning_cycle_started_timestamp_required");
   if (c.status === "active" && (c.completedAt || c.cancelledAt)) reasons.push("learning_cycle_active_terminal_timestamp");
   if (c.status === "paused" && (c.completedAt || c.cancelledAt)) reasons.push("learning_cycle_paused_terminal_timestamp");
-  if (c.status === "completed" && (c.cancelledAt || Date.parse(c.completedAt ?? "") < Date.parse(c.startedAt ?? ""))) reasons.push("learning_cycle_completed_timestamp_invalid");
-  if (c.status === "cancelled" && Date.parse(c.cancelledAt ?? "") < Date.parse(c.createdAt)) reasons.push("learning_cycle_cancelled_timestamp_invalid");
-  if (Array.isArray(c.objectives)) for (const item of c.objectives) {
-    if (item && ((item.status === "completed") !== (item.completedAt !== null))) reasons.push("learning_cycle_objective_completion_timestamp_invariant");
-    if (item && item.prerequisiteIds?.some(id => typeof id === "string" && id.toLowerCase() === item.objectiveId.toLowerCase())) reasons.push("learning_cycle_objective_self_dependency");
+  if (c.startedAt && (Date.parse(c.startedAt) < Date.parse(c.createdAt) || Date.parse(c.startedAt) > Date.parse(c.updatedAt))) reasons.push("learning_cycle_started_timestamp_out_of_bounds");
+  if (c.completedAt && (Date.parse(c.completedAt) < Date.parse(c.startedAt ?? "") || Date.parse(c.completedAt) > Date.parse(c.updatedAt))) reasons.push("learning_cycle_completed_timestamp_invalid");
+  if (c.cancelledAt && (Date.parse(c.cancelledAt) < Date.parse(c.createdAt) || Date.parse(c.cancelledAt) > Date.parse(c.updatedAt))) reasons.push("learning_cycle_cancelled_timestamp_invalid");
+  if (Array.isArray(c.objectives)) {
+    const completedIds = new Set(c.objectives.filter(item => item && item.status === "completed").map(item => item.objectiveId.toLowerCase()));
+    const inProgress = c.objectives.filter(item => item && item.status === "in_progress");
+    if (inProgress.length > 1) reasons.push("learning_cycle_multiple_objectives_in_progress");
+    if (inProgress.length && !["active", "paused"].includes(c.status)) reasons.push("learning_cycle_in_progress_status_invalid");
+    const seenEvidence = new Set<string>();
+    for (const item of c.objectives) {
+      if (!item) continue;
+      if ((item.status === "completed") !== (item.completedAt !== null)) reasons.push("learning_cycle_objective_completion_timestamp_invariant");
+      if (item.status === "completed" && item.evidenceIds.length + item.masteryEvidenceCount < 1) reasons.push("learning_cycle_completed_objective_without_evidence");
+      if (item.status !== "completed" && item.masteryEvidenceCount !== 0) reasons.push("learning_cycle_noncompleted_mastery_evidence_invalid");
+      if (item.status === "in_progress" && item.attempts < 1) reasons.push("learning_cycle_in_progress_attempt_invalid");
+      if (item.prerequisiteIds?.some(id => typeof id === "string" && id.toLowerCase() === item.objectiveId.toLowerCase())) reasons.push("learning_cycle_objective_self_dependency");
+      if (item.prerequisiteIds?.some(id => typeof id === "string" && !completedIds.has(id.toLowerCase())) && ["ready", "completed"].includes(item.status)) reasons.push("learning_cycle_prerequisite_state_invalid");
+      if (item.status === "locked" && item.prerequisiteIds?.every(id => completedIds.has(id.toLowerCase()))) reasons.push("learning_cycle_locked_objective_ready");
+      for (const evidenceId of item.evidenceIds ?? []) {
+        if (seenEvidence.has(evidenceId.toLowerCase())) reasons.push("learning_cycle_duplicate_evidence_reference");
+        seenEvidence.add(evidenceId.toLowerCase());
+      }
+      if (item.completedAt && (Date.parse(item.completedAt) < Date.parse(c.createdAt) || Date.parse(item.completedAt) > Date.parse(c.updatedAt))) reasons.push("learning_cycle_objective_timestamp_out_of_bounds");
+    }
+    if (c.status === "completed" && c.objectives.some(item => item.status !== "completed")) reasons.push("learning_cycle_completed_with_open_objectives");
+    if (c.status === "active" && c.objectives.every(item => item.status === "completed")) reasons.push("learning_cycle_active_after_all_objectives_completed");
   }
   return { valid: reasons.length === 0, reasons: [...new Set(reasons)] };
 }
@@ -68,11 +89,14 @@ export function createLearningCycle(input: { id: string; ownerId: string; curric
   const masteryById = new Map(input.mastery.map(m => [m.objectiveId.toLowerCase(), m]));
   const objectiveIds = graph.topologicalOrder;
   const nodesById = new Map(input.nodes.map(node => [node.id.toLowerCase(), node]));
+  const precompletedIds = new Set<string>();
   const objectives = objectiveIds.map(objectiveId => {
     const m = masteryById.get(objectiveId);
     const prerequisiteIds = [...(nodesById.get(objectiveId)?.prerequisites ?? [])].map(id => id.toLowerCase());
-    const completed = !!m && m.status === "mastered" && m.evidenceCount > 0 && m.confidence >= 0.85 && m.score >= 85;
-    return { objectiveId, prerequisiteIds, status: completed ? "completed" as const : "locked" as const, attempts: 0, evidenceIds: [], completedAt: completed ? now.toISOString() : null };
+    const prerequisitesMet = prerequisiteIds.every(id => precompletedIds.has(id));
+    const completed = prerequisitesMet && !!m && m.status === "mastered" && m.evidenceCount > 0 && m.confidence >= 0.85 && m.score >= 85;
+    if (completed) precompletedIds.add(objectiveId.toLowerCase());
+    return { objectiveId, prerequisiteIds, status: completed ? "completed" as const : "locked" as const, attempts: 0, evidenceIds: [], masteryEvidenceCount: completed ? m!.evidenceCount : 0, completedAt: completed ? now.toISOString() : null };
   });
   const cycle: LearningCycle = { id: input.id, ownerId: input.ownerId, curriculumId: input.curriculumId, version: 1, status: "planned", objectiveIds, objectives, createdAt: now.toISOString(), updatedAt: now.toISOString(), startedAt: null, completedAt: null, cancelledAt: null };
   refreshReadyObjectives(cycle);
@@ -121,7 +145,7 @@ export function completeCycleObjective(current: LearningCycle, input: { ownerId:
     if (!e || typeof e !== "object" || !validId(e.id) || !validId(e.objectiveId) || e.objectiveId.toLowerCase() !== item.objectiveId.toLowerCase() || !["quiz", "practical", "explanation", "review"].includes(e.kind) || !Number.isFinite(e.score) || e.score < 0 || e.score > 100 || !Number.isFinite(e.reliability) || e.reliability < 0 || e.reliability > 1 || !validDate(e.observedAt) || Date.parse(e.observedAt) > now.getTime() || !["system", "teacher", "human"].includes(e.reviewer) || evidenceIds.has(e.id)) throw new Error("learning_cycle_evidence_invalid");
     evidenceIds.add(e.id);
   }
-  item.status = "completed"; item.evidenceIds = [...evidenceIds]; item.completedAt = now.toISOString(); next.updatedAt = now.toISOString(); next.version++;
+  item.status = "completed"; item.evidenceIds = [...evidenceIds]; item.masteryEvidenceCount = input.evidence.length; item.completedAt = now.toISOString(); next.updatedAt = now.toISOString(); next.version++;
   // A cycle only advances when the evidence set contains at least one credible, passing observation.
   if (!input.evidence.some(e => e.score >= 70 && e.reliability >= 0.7)) throw new Error("learning_cycle_evidence_below_threshold");
   refreshReadyObjectives(next);
@@ -155,7 +179,8 @@ export function summarizeLearningCycle(cycle: LearningCycle, ownerId: string): {
 export function validateCycleEvent(input: unknown, expectedOwnerId: string): boolean {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const e = input as CycleEvent;
-  return validId(expectedOwnerId) && e.ownerId === expectedOwnerId && validId(e.id) && validId(e.cycleId) && ["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"].includes(e.type) && validDate(e.occurredAt) && (e.objectiveId === undefined || validId(e.objectiveId));
+  const objectiveEvent = ["objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled"].includes(e.type);
+  return validId(expectedOwnerId) && e.ownerId === expectedOwnerId && validId(e.id) && validId(e.cycleId) && ["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"].includes(e.type) && validDate(e.occurredAt) && (objectiveEvent ? validId(e.objectiveId) : e.objectiveId === undefined);
 }
 
 /** Reopens an explicitly blocked objective only after every prerequisite has completed. */
