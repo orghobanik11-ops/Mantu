@@ -33,7 +33,7 @@ export function validateLearningCycle(input: unknown): { valid: boolean; reasons
   if (!Array.isArray(c.objectives) || c.objectives.length !== c.objectiveIds?.length || c.objectives.some(o => !o || !validId(o.objectiveId) || !Array.isArray(o.prerequisiteIds) || o.prerequisiteIds.length > 30 || o.prerequisiteIds.some(id => !validId(id)) || !OBJECTIVE_STATUSES.includes(o.status) || !Number.isSafeInteger(o.attempts) || o.attempts < 0 || o.attempts > 1000 || !Array.isArray(o.evidenceIds) || o.evidenceIds.length > 100 || o.evidenceIds.some(id => !validId(id)) || new Set(o.evidenceIds).size !== o.evidenceIds.length || !Number.isSafeInteger(o.masteryEvidenceCount) || o.masteryEvidenceCount < 0 || o.masteryEvidenceCount > 1000 || !(o.completedAt === null || validDate(o.completedAt)))) reasons.push("learning_cycle_objective_state_invalid");
   if (Array.isArray(c.objectiveIds) && Array.isArray(c.objectives) && c.objectiveIds.length === c.objectives.length) {
     const positions = new Map(c.objectiveIds.map((id, i) => [String(id).toLowerCase(), i]));
-    if (c.objectiveIds.some((id, i) => typeof id !== "string" || id.toLowerCase() !== c.objectives[i]?.objectiveId?.toLowerCase())) reasons.push("learning_cycle_objective_order_invalid");
+    if (c.objectiveIds.some((id, i) => typeof id !== "string" || id.toLowerCase() !== (typeof c.objectives[i]?.objectiveId === "string" ? c.objectives[i].objectiveId.toLowerCase() : ""))) reasons.push("learning_cycle_objective_order_invalid");
     for (let i = 0; i < c.objectives.length; i++) {
       const item = c.objectives[i];
       if (Array.isArray(item?.prerequisiteIds) && item.prerequisiteIds.some(id => !positions.has(String(id).toLowerCase()) || (positions.get(String(id).toLowerCase()) ?? i) >= i)) reasons.push("learning_cycle_prerequisite_order_invalid");
@@ -65,14 +65,14 @@ export function validateLearningCycle(input: unknown): { valid: boolean; reasons
       if (typeof item.objectiveId === "string" && Array.isArray(item.prerequisiteIds) && item.prerequisiteIds.some(id => typeof id === "string" && id.toLowerCase() === item.objectiveId.toLowerCase())) reasons.push("learning_cycle_objective_self_dependency");
       if (Array.isArray(item.prerequisiteIds) && item.prerequisiteIds.some(id => typeof id === "string" && !completedIds.has(id.toLowerCase())) && ["ready", "completed"].includes(item.status)) reasons.push("learning_cycle_prerequisite_state_invalid");
       if (item.status === "locked" && Array.isArray(item.prerequisiteIds) && item.prerequisiteIds.every(id => typeof id === "string" && completedIds.has(id.toLowerCase()))) reasons.push("learning_cycle_locked_objective_ready");
-      for (const evidenceId of item.evidenceIds ?? []) {
+      for (const evidenceId of Array.isArray(item.evidenceIds) ? item.evidenceIds : []) {
         if (seenEvidence.has(evidenceId.toLowerCase())) reasons.push("learning_cycle_duplicate_evidence_reference");
         seenEvidence.add(evidenceId.toLowerCase());
       }
       if (item.completedAt && (Date.parse(item.completedAt) < Date.parse(c.createdAt) || Date.parse(item.completedAt) > Date.parse(c.updatedAt))) reasons.push("learning_cycle_objective_timestamp_out_of_bounds");
     }
-    if (c.status === "completed" && c.objectives.some(item => item.status !== "completed")) reasons.push("learning_cycle_completed_with_open_objectives");
-    if (c.status === "active" && c.objectives.every(item => item.status === "completed")) reasons.push("learning_cycle_active_after_all_objectives_completed");
+    if (c.status === "completed" && c.objectives.some(item => !item || item.status !== "completed")) reasons.push("learning_cycle_completed_with_open_objectives");
+    if (c.status === "active" && c.objectives.every(item => !!item && item.status === "completed")) reasons.push("learning_cycle_active_after_all_objectives_completed");
   }
   return { valid: reasons.length === 0, reasons: [...new Set(reasons)] };
 }
