@@ -577,3 +577,19 @@ describe("Learning Master source ingestion safety", () => {
   });
 
 });
+
+describe("Learning source fingerprint deduplication", () => {
+  it("stores only one source when different URLs return identical extracted content", async () => {
+    const body = "<html><head><title>Shared lesson</title></head><body><p>" + "The same verified-looking text is still unverified. ".repeat(5) + "</p></body></html>";
+    const fetcher = vi.fn(async () => new Response(body, {
+      status: 200, headers: { "content-type": "text/html" },
+    }));
+    const result = await fetchLearningSources([
+      "https://docs.example.org/lesson-a", "https://mirror.example.org/lesson-b",
+    ], "docs.example.org,mirror.example.org", fetcher as any);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.sources).toHaveLength(1);
+    expect(result.sources[0].contentHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(result.failures).toHaveLength(0);
+  });
+});
