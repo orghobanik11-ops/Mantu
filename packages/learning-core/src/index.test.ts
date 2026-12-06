@@ -21,6 +21,16 @@ describe("evidence gates",()=>{
  it("rejects unverified teacher output",()=>expect(validateKnowledgeCandidate(candidate([source("1","a")],"unverified")).accepted).toBe(false));
  it("requires distinct publishers",()=>expect(validateKnowledgeCandidate(candidate([source("1","same"),source("2","same")])).reasons).toContain("needs_independent_corroboration"));
  it("accepts independently corroborated claims",()=>expect(validateKnowledgeCandidate(candidate([source("1","a"),source("2","b")])).accepted).toBe(true));
+ it("fails closed on malformed provenance and unknown verification states", () => {
+  const malformed = candidate([], "corroborated") as any;
+  malformed.sources = null;
+  expect(validateKnowledgeCandidate(malformed).reasons).toContain("invalid_provenance");
+  const unknown = candidate([source("1", "a"), source("2", "b")]) as any;
+  unknown.verification = "teacher_says_verified";
+  expect(validateKnowledgeCandidate(unknown).reasons).toContain("verification_status_invalid");
+  expect(validateKnowledgeCandidate(null as any).reasons).toContain("candidate_invalid");
+ });
+
  it("requires practical evidence for tested claims",()=>expect(validateKnowledgeCandidate(candidate([source("1","a")],"tested")).reasons).toContain("tested_claim_requires_test_evidence"));
  it("accepts practical evidence",()=>expect(validateKnowledgeCandidate(candidate([source("1","test","practical_test")],"tested")).accepted).toBe(true));
 });
