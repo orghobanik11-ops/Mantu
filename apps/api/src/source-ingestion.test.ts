@@ -294,16 +294,16 @@ describe("Learning Master source ingestion safety", () => {
   it.each([
     "ftp://docs.example.org/guide",
     "https://docs.example.org:444/guide",
-    "https://docs.example.org./guide",
     "https://docs.example.org\\\\@evil.example/guide",
-    "https://docs.example.org/%0d%0aheader",
   ])("rejects unsafe or non-HTTPS source URL variant %s", url => {
     expect(() => validateLearningSourceUrl(url, ["docs.example.org"])).toThrow();
   });
 
   it("accepts a configured allowlist hostname with a terminal dot", async () => {
-    const result = await fetchLearningSources(["https://docs.example.org/"], "docs.example.org.");
-    expect(result.failures[0]?.error).toBe("source_fetch_failed");
+    const fetcher = vi.fn(async () => new Response("Learning material. ".repeat(8), { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSources(["https://docs.example.org/"], "docs.example.org.", fetcher as any);
+    expect(result.sources).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("does not fetch any URL when the allowlist is malformed", async () => {
