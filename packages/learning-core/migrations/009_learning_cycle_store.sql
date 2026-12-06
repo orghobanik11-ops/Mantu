@@ -14,7 +14,7 @@ create table if not exists learning.learning_cycles (
   primary key (owner_user_id, id),
   check ((aggregate->>'id') = id),
   check ((aggregate->>'ownerId') = owner_user_id::text),
-  check ((aggregate->>'version')::integer = version),
+  check (aggregate->>'version' = version::text),
   check ((aggregate->>'status') = status)
 );
 
@@ -52,7 +52,7 @@ create table if not exists learning.learning_cycle_outbox (
   aggregate_version integer not null check (aggregate_version >= 2),
   occurred_at timestamptz not null,
   status text not null default 'pending' check (status in ('pending','leased','delivered','dead')),
-  attempts integer not null default 0 check (attempts >= 0),
+  attempts integer not null default 0 check (attempts between 0 and 8),
   available_at timestamptz not null default now(),
   lease_token uuid,
   lease_expires_at timestamptz,
@@ -60,6 +60,7 @@ create table if not exists learning.learning_cycle_outbox (
   last_error text check (last_error is null or length(last_error) <= 120),
   created_at timestamptz not null default now(),
   unique (owner_user_id, cycle_id, event_id),
+  check (idempotency_key = 'cycle-event:' || lower(owner_user_id::text) || ':' || lower(cycle_id) || ':' || lower(event_id)),
   foreign key (owner_user_id, cycle_id, event_id)
     references learning.learning_cycle_events(owner_user_id, cycle_id, event_id) on delete cascade,
   check (
@@ -76,6 +77,47 @@ create index if not exists learning_cycle_outbox_pending_idx
 grant select, insert, update, delete on
   learning.learning_cycles, learning.learning_cycle_events, learning.learning_cycle_outbox to mantu_app;
 grant usage, select on sequence learning.learning_cycle_outbox_id_seq to mantu_app;
+
+
+-- Defense in depth: an outbox row must describe the exact immutable source event.
+create or replace function learning.enforce_learning_cycle_outbox_event_identity()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, learning
+as $
+declare
+  source_event jsonb;
+  source_type text;
+  source_occurred_at timestamptz;
+begin
+  select event, event_type, occurred_at
+    into source_event, source_type, source_occurred_at
+    from learning.learning_cycle_events
+   where owner_user_id = new.owner_user_id
+     and cycle_id = new.cycle_id
+     and event_id = new.event_id;
+  if not found
+     or source_event is distinct from (
+       select event from learning.learning_cycle_events
+        where owner_user_id = new.owner_user_id
+          and cycle_id = new.cycle_id
+          and event_id = new.event_id
+     )
+     or source_type is distinct from new.event_type
+     or source_occurred_at is distinct from new.occurred_at
+     or new.idempotency_key is distinct from
+       ('cycle-event:' || lower(new.owner_user_id::text) || ':' || lower(new.cycle_id) || ':' || lower(new.event_id)) then
+    raise exception 'learning_cycle_outbox_source_event_mismatch';
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists learning_cycle_outbox_event_identity on learning.learning_cycle_outbox;
+create trigger learning_cycle_outbox_event_identity
+before insert or update of idempotency_key, owner_user_id, cycle_id, event_id, event_type, occurred_at
+on learning.learning_cycle_outbox
+for each row execute function learning.enforce_learning_cycle_outbox_event_identity();
 
 -- Keep the event log append-only for the application role.
 revoke delete on table learning.learning_cycles from mantu_app;
