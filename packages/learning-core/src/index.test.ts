@@ -70,6 +70,17 @@ describe("assessment parsing and grading", () => {
    { questionId: "q3", selectedOptionIndex: 1 }
   ]).passed).toBe(false);
  });
+ it("rejects duplicate question IDs and malformed grading configurations", () => {
+  const questions = parseAssessmentDraft(valid).questions;
+  expect(() => gradeAssessment([{ ...questions[0] }, { ...questions[0] }], [
+   { questionId: "q1", selectedOptionIndex: 1 },
+   { questionId: "q1", selectedOptionIndex: 1 }
+  ])).toThrow("assessment_grading_config_invalid");
+  expect(() => gradeAssessment(Array.from({ length: 21 }, (_, i) => ({
+   ...questions[i % questions.length], id: "q" + i
+  })), [])).toThrow("assessment_grading_config_invalid");
+  expect(() => gradeAssessment([{ ...questions[0], correctOptionIndex: 9 }], [])).toThrow("assessment_grading_config_invalid");
+ });
  it("rejects missing, duplicate, or forged answer IDs", () => {
   const questions = parseAssessmentDraft(valid).questions;
   expect(() => gradeAssessment(questions, [])).toThrow("assessment_answers_incomplete");
