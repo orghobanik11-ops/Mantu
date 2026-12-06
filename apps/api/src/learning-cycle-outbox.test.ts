@@ -155,4 +155,23 @@ describe("Learning Cycle outbox dispatcher", () => {
     expect(queue.send).not.toHaveBeenCalled();
     expect(result.dead).toBe(1);
   });
+
+  it("normalizes pool acquisition failure before claiming any rows", async () => {
+    const pool = { connect: vi.fn().mockRejectedValue(new Error("credential-bearing driver detail")) };
+    await expect(dispatchLearningCycleOutbox({ pool, queue: { send: vi.fn() } })).rejects.toThrow("learning_cycle_pool_connection_failed");
+    expect(pool.connect).toHaveBeenCalledOnce();
+  });
+  it("treats acknowledgement connection failure after queue send as uncertain delivery", async () => {
+    const pool = new OutboxPool(); pool.claimedRows = [row];
+    const original = pool.connect.bind(pool); let count = 0;
+    pool.connect = async () => {
+      count++;
+      if (count === 2) throw new Error("temporary connection failure");
+      return original();
+    };
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    await expect(dispatchLearningCycleOutbox({ pool, queue })).rejects.toThrow("learning_cycle_pool_connection_failed");
+    expect(queue.send).toHaveBeenCalledOnce();
+    expect(pool.statements.some(item => item.text.includes("queue_delivery_failed"))).toBe(false);
+  });
 });
