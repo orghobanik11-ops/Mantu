@@ -26,7 +26,7 @@ describe("Neon Learning Cycle adapter", () => {
     const pool = new FakePool();
     const repository = createNeonLearningCycleRepository(pool);
     await repository.transaction(async () => "ok");
-    expect(pool.statements.map(item => item.text)).toEqual(["begin", "set local transaction isolation level read committed", "commit"]);
+    expect(pool.statements.map(item => item.text)).toEqual(["begin", "set transaction isolation level read committed", "commit"]);
     expect(pool.released).toBe(1);
   });
 
@@ -34,7 +34,7 @@ describe("Neon Learning Cycle adapter", () => {
     const pool = new FakePool();
     const repository = createNeonLearningCycleRepository(pool);
     await expect(repository.transaction(async () => { throw new Error("transition_failed"); })).rejects.toThrow("transition_failed");
-    expect(pool.statements.map(item => item.text)).toEqual(["begin", "set local transaction isolation level read committed", "rollback"]);
+    expect(pool.statements.map(item => item.text)).toEqual(["begin", "set transaction isolation level read committed", "rollback"]);
     expect(pool.released).toBe(1);
   });
 
