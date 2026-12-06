@@ -3,6 +3,15 @@ import { createDatabase } from "@mantu/db";
 import { processLearningQueue, startLearningLeaseHeartbeat } from "./learning-worker.js";
 
 vi.mock("@mantu/db", () => ({ createDatabase: vi.fn() }));
+vi.mock("@mantu/ai-router", () => ({
+  chat: vi.fn(async () => ({
+    provider: "gemini",
+    model: "gemini-2.5-flash",
+    content: "A structured learning draft.",
+    usage: { input_tokens: 10, output_tokens: 20 },
+    fallback_count: 0,
+  })),
+}));
 
 const jobId = "00000000-0000-4000-8000-000000000001";
 const ownerId = "00000000-0000-4000-8000-000000000002";
@@ -143,6 +152,30 @@ describe("Learning Master worker lease fencing", () => {
       messages: [{ body: { job_id: jobId, owner_user_id: ownerId }, ack, retry }],
     }, { LEARNING_DATABASE_URL: "postgres://learning" });
   }
+
+  it("acknowledges the queue message after successful fenced finalization", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) {
+        return [{ id: jobId, topic_id: jobId, job_type: "discover", attempts: 1, max_attempts: 5, input: {} }];
+      }
+      if (query.includes("from learning.curriculum_topics t")) {
+        return [{ title: "Topic", description: "Objective", level: 1, curriculum_title: "Course" }];
+      }
+      if (query.includes("set status =") && query.includes("checkpoint = jsonb_build_object('phase'")) {
+        return [{ id: jobId }];
+      }
+      if (query.includes("with finalized as")) return [{ id: jobId, assessment_id: null }];
+      return [];
+    });
+
+    await run();
+
+    expect(calls.some(call => call.query.includes("with finalized as"))).toBe(true);
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+  });
 
   it("retries the delivery when the database fails during the initial claim", async () => {
     sql.mockImplementationOnce(async (strings: TemplateStringsArray, ...values: unknown[]) => {
