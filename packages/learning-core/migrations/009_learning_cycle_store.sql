@@ -34,7 +34,8 @@ create table if not exists learning.learning_cycle_events (
     references learning.learning_cycles(owner_user_id, id) on delete cascade,
   check ((event->>'ownerId') = owner_user_id::text),
   check ((event->>'cycleId') = cycle_id::text),
-  check ((event->>'id') = event_id::text)
+  check ((event->>'id') = event_id::text),
+  check ((event->>'type') = event_type)
 );
 
 create index if not exists learning_cycle_events_history_idx
@@ -68,3 +69,10 @@ create index if not exists learning_cycle_outbox_pending_idx
 grant select, insert, update, delete on
   learning.learning_cycles, learning.learning_cycle_events, learning.learning_cycle_outbox to mantu_app;
 grant usage, select on sequence learning.learning_cycle_outbox_id_seq to mantu_app;
+
+-- Preserve the append-only event log and prevent application-side aggregate
+-- deletion from cascading through the event/outbox audit trail. Account-level
+-- deletion remains a separately reviewed privileged operation.
+revoke delete on table learning.learning_cycles from mantu_app;
+revoke update, delete on table learning.learning_cycle_events from mantu_app;
+revoke delete on table learning.learning_cycle_outbox from mantu_app;
