@@ -33,7 +33,7 @@ describe("Learning Cycle transaction-capable pool boundary", () => {
   });
   it("releases a malformed acquired client when possible", async () => {
     const release = vi.fn();
-    const pool = { connect: async () => ({ release }) };
+    const pool = { connect: async () => ({ release }) } as unknown as LearningCycleSqlPool;
     await expect(connectLearningCycleClient(pool)).rejects.toThrow("learning_cycle_pool_client_invalid");
     expect(release).toHaveBeenCalledOnce();
   });
