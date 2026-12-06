@@ -42,6 +42,10 @@ describe("native 11-agent team", () => {
       { id: "a", title: "A", description: "A", requiredCapabilities: [], dependsOn: ["missing"] },
     ])).toThrow(/dependency_invalid/);
     expect(() => planNativeAgentWork([
+      { id: "a", title: "A", description: "A", requiredCapabilities: [], dependsOn: ["b"] },
+      { id: "b", title: "B", description: "B", requiredCapabilities: [], dependsOn: ["a"] },
+    ])).toThrow(/dependency_cycle/);
+    expect(() => planNativeAgentWork([
       { id: "a", title: "API", description: "A", requiredCapabilities: ["api"] },
       { id: "b", title: "UI", description: "B", requiredCapabilities: ["react"] },
     ], { maxParallelAgents: 1 })).toThrow(/parallel_limit/);
