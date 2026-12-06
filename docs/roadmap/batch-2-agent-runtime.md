@@ -64,7 +64,7 @@ Status: batch scope. A task is complete only when code, acceptance criteria and 
 
 ## Current implementation snapshot
 
-Implemented foundations are present in `packages/orchestrator/src/agents.ts`, with regression coverage in `packages/orchestrator/src/agents.test.ts`:
+Implementation foundations have been added for task groups 051–064, 071–078, 081–087 and 091–097 (35 task scopes), in `packages/orchestrator/src/agents.ts`, with regression coverage in `packages/orchestrator/src/agents.test.ts`. These are implementation foundations—not accepted/completed tasks until validation and service integration are complete:
 
 - Agent manifest validation, immutable in-memory registry, duplicate/replacement rules, capability/tool matching, availability filtering, deterministic priority ordering and concurrency-aware assignment.
 - Deny-by-default tool authorization with explicit-deny precedence, risk ceiling and approval gates.
