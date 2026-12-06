@@ -306,6 +306,71 @@ describe("Learning Core defensive input boundaries", () => {
   });
 });
 
+
+describe("Learning Core additional boundary regressions", () => {
+  it("rejects case-colliding assessment IDs during parsing", () => {
+    const draft = JSON.parse(validAssessmentFixture());
+    draft.questions[1].id = "Q1";
+    expect(() => parseAssessmentDraft(JSON.stringify(draft))).toThrow("assessment_question_id_invalid");
+  });
+
+  it("rejects case-colliding practical rubric identifiers", () => {
+    const draft = {
+      title: "Challenge", instructions: "Complete the work.",
+      tasks: [{ id: "t1", prompt: "Do this", expectedArtifact: "A report", acceptanceCriteria: ["One", "Two"] }],
+      rubric: [
+        { id: "Quality", description: "Quality", weight: 50 },
+        { id: "quality", description: "Accuracy", weight: 50 },
+      ],
+    };
+    expect(() => parsePracticalChallengeDraft(JSON.stringify(draft))).toThrow("practical_rubric_id_invalid");
+  });
+
+  it("rejects malformed artifacts and invalid task identifiers in practical submissions", () => {
+    const challenge = { tasks: [{ id: "valid_task" }] } as any;
+    expect(validatePracticalSubmission(challenge, [null as any]).accepted).toBe(false);
+    expect(validatePracticalSubmission({ tasks: [{ id: "bad id" }] } as any, []).reasons).toContain("practical_challenge_invalid");
+  });
+
+  it("rejects malformed review concern and limitation entries", () => {
+    const reviews = [
+      { reviewerId: "r1", provider: "gemini", modelId: "m1", score: 90, evidence: ["e"], majorConcerns: [null], limitations: [] },
+      { reviewerId: "r2", provider: "openrouter", modelId: "m2", score: 90, evidence: ["e"], majorConcerns: [], limitations: [] },
+    ] as any;
+    expect(summarizePracticalReviews(reviews).reviewCount).toBe(1);
+    expect(summarizePracticalReviews(reviews).eligibleForHumanApproval).toBe(false);
+  });
+
+  it("rejects unreasonable retry policy ceilings", () => {
+    expect(() => calculateLearningRetryDelay(1, { maxAttempts: 21, baseDelaySeconds: 1, maxDelaySeconds: 2 })).toThrow("invalid_learning_retry_policy");
+    expect(() => calculateLearningRetryDelay(1, { maxAttempts: 2, baseDelaySeconds: 3601, maxDelaySeconds: 4000 })).toThrow("invalid_learning_retry_policy");
+  });
+
+  it("rejects control characters and oversized identity components", () => {
+    expect(() => createLearningIdempotencyKey("owner\nx", "topic", "quiz", 1)).toThrow("invalid_learning_idempotency_parts");
+    expect(() => createLearningIdempotencyKey("o".repeat(161), "topic", "quiz", 1)).toThrow("invalid_learning_idempotency_parts");
+  });
+
+  it("rejects malformed or overlong lease identities", () => {
+    expect(isLearningLeaseExpired({ workerId: "w".repeat(161), expiresAt: "2030-01-01T00:00:00Z" })).toBe(true);
+    expect(isLearningLeaseExpired({ workerId: "w", expiresAt: "x".repeat(65) })).toBe(true);
+  });
+
+  it("normalizes sandbox task identifiers before duplicate detection", () => {
+    const result = validateSandboxCodeArtifacts([
+      { taskId: "Build", artifactType: "code", artifact: "const a = 1;" },
+      { taskId: "build", artifactType: "code", artifact: "const b = 2;" },
+    ]);
+    expect(result.accepted).toBe(false);
+    expect(result.reasons).toContain("sandbox_artifact_task_invalid");
+  });
+
+  it("rejects blank debate claims and caps foundational topic size", () => {
+    expect(summarizeDebate([{ participant: "A", claim: "  ", evidenceSourceIds: ["s"], uncertainty: [] } as any]).participantCount).toBe(0);
+    expect(() => buildFoundationalCurriculum("x".repeat(181))).toThrow("topic_required");
+  });
+});
+
 function validAssessmentFixture(): string {
   return JSON.stringify({
     title: "Fixture", instructions: "Choose one answer.",
