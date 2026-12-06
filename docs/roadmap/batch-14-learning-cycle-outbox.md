@@ -40,3 +40,8 @@
 
 - Latest Mantu CI run `47659951465` failed at job `146114962932`; the job has `steps: null`, the step endpoint returned an empty list, and the log artifact returned `BlobNotFound`. This provides no evidence that checkout, install, typecheck or tests executed. Treat validation as inconclusive—not green and not a confirmed code failure. Tests in this batch remain authored, not executed.
 - Migration `009` remains unapplied. PR #5 remains Draft/Open. No secrets, queue bindings, routes, schedules or production resources were changed.
+
+
+## Latest validation refresh
+
+- After the final schema/dispatcher corrections, Mantu CI run `47660103160` failed in job `146115448273`; the job reported `steps: null` and the step endpoint returned an empty list. The deploy workflow also failed with no usable job diagnostics. No test output exists, so this remains inconclusive and no test is claimed as passed.
