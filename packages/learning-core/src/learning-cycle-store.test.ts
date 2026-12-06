@@ -152,4 +152,17 @@ describe("Learning Cycle transactional repository orchestration", () => {
       .rejects.toThrow("learning_cycle_event_without_valid_aggregate");
   });
 
+  it("does not execute domain logic again for an identical replay", async () => {
+    const repo = new MemoryRepository();
+    await executeLearningCycleCommand({ repository: repo, expectedOwnerId: "owner-1", command: startCommand(), transition: startTransition });
+    let called = false;
+    const result = await executeLearningCycleCommand({ repository: repo, expectedOwnerId: "owner-1", command: startCommand(),
+      transition: current => { called = true; return startLearningCycle(current, "owner-1", "event-1", now); } });
+    expect(result.status).toBe("replayed"); expect(called).toBe(false);
+  });
+  it("rejects malformed cursor timestamps and event identifiers", () => {
+    expect(validateCycleEventPageRequest({ ownerId: "owner-1", cycleId: "cycle-1", limit: 20, cursor: { occurredAt: "bad", eventId: "event-1" } })).toBe(false);
+    expect(validateCycleEventPageRequest({ ownerId: "owner-1", cycleId: "cycle-1", limit: 20, cursor: { occurredAt: now.toISOString(), eventId: "bad id" } })).toBe(false);
+  });
+
 });
