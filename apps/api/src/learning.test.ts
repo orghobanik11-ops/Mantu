@@ -1092,4 +1092,51 @@ describe("Learning Master practical assessment API", () => {
       .toContain("verification_status = 'unverified'");
   });
 
+
+describe("engineering run task input boundaries", () => {
+  async function submit(tasks: unknown[]) {
+    return handleLearningRequest(new Request("https://mantu.test/learning/engineering-runs", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        goal: "Validate task plan", repository: "orghobanik11-ops/Mantu",
+        base_ref: "feature/base", work_branch: "feature/work", tasks,
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" },
+    { subject: "auth-subject", name: null, email: null });
+  }
+  const task = (id: string, depends_on?: string[]) => ({
+    id, title: "Task " + id, instructions: "Implement the task safely.",
+    ...(depends_on ? { depends_on } : {}),
+  });
+
+  it("rejects task IDs that collide case-insensitively", async () => {
+    const response = await submit([task("Build"), task("build")]);
+    expect(response!.status).toBe(400);
+    expect(calls.some(call => call.query.includes("with run_insert as"))).toBe(false);
+  });
+
+  it("rejects duplicate dependency references", async () => {
+    const response = await submit([task("base"), task("next", ["base", "BASE"])]);
+    expect(response!.status).toBe(400);
+  });
+
+  it("rejects self-dependencies before creating the run", async () => {
+    const response = await submit([task("loop", ["loop"])]);
+    expect(response!.status).toBe(400);
+    expect(calls.some(call => call.query.includes("with run_insert as"))).toBe(false);
+  });
+
+  it("rejects dependency arrays larger than the task limit", async () => {
+    const response = await submit([task("root"), task("dependent", Array.from({ length: 41 }, (_, i) => "d" + i))]);
+    expect(response!.status).toBe(400);
+  });
+
+  it("rejects control characters in task instructions and acceptance criteria", async () => {
+    const badInstructions = await submit([{ ...task("one"), instructions: "safe\nforged" }]);
+    expect(badInstructions!.status).toBe(400);
+    const badCriteria = await submit([{ ...task("two"), acceptance_criteria: ["valid", "bad\u0000value"] }]);
+    expect(badCriteria!.status).toBe(400);
+  });
+});
+
 });
