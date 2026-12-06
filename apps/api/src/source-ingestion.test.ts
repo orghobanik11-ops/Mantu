@@ -181,4 +181,143 @@ describe("Learning Master source ingestion safety", () => {
     expect(result.sources).toHaveLength(1);
   });
 
+
+  it("canonicalizes hostname case and a terminal DNS dot", () => {
+    const url = validateLearningSourceUrl("https://DOCS.EXAMPLE.ORG./guide", ["docs.example.org"]);
+    expect(url.hostname).toBe("docs.example.org");
+    expect(url.toString()).toBe("https://docs.example.org/guide");
+  });
+
+  it("normalizes an explicit default HTTPS port", () => {
+    expect(validateLearningSourceUrl("https://docs.example.org:443/guide", ["docs.example.org"]).port).toBe("");
+  });
+
+  it("preserves query parameters while removing fragments", () => {
+    const url = validateLearningSourceUrl("https://docs.example.org/guide?version=2#section", ["docs.example.org"]);
+    expect(url.search).toBe("?version=2");
+    expect(url.hash).toBe("");
+  });
+
+  it("deduplicates case and trailing-dot variants of the same source", async () => {
+    const fetcher = vi.fn(async () => new Response("<p>" + "Learning material. ".repeat(10) + "</p>", { headers: { "content-type": "text/html" } }));
+    const result = await fetchLearningSources(
+      ["https://DOCS.EXAMPLE.ORG./guide#one", "https://docs.example.org/guide#two"],
+      "docs.example.org",
+      fetcher as any,
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(result.sources).toHaveLength(1);
+    expect(result.sources[0]?.uri).toBe("https://docs.example.org/guide");
+  });
+
+  it("accepts XHTML and extracts its text as HTML", async () => {
+    const fetcher = vi.fn(async () => new Response("<html><head><title>XHTML guide</title></head><body><p>" + "Useful XHTML lesson. ".repeat(8) + "</p></body></html>", { headers: { "content-type": "application/xhtml+xml" } }));
+    const result = await fetchLearningSource("https://docs.example.org/xhtml", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.title).toBe("XHTML guide");
+  });
+
+  it("rejects an empty response body", async () => {
+    const fetcher = vi.fn(async () => new Response(null, { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/empty", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_fetch_failed" });
+  });
+
+  it("rejects extracted text shorter than the minimum", async () => {
+    const fetcher = vi.fn(async () => new Response("Only a few words.", { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/short", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_text_too_short" });
+  });
+
+  it("enforces the streamed byte limit when content-length understates the body", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array(257 * 1024)); },
+    });
+    const fetcher = vi.fn(async () => new Response(body, { headers: { "content-type": "text/plain", "content-length": "1" } }));
+    const result = await fetchLearningSource("https://docs.example.org/underreported", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_too_large" });
+  });
+
+  it("rejects a source list containing more than five URLs before fetching", async () => {
+    const fetcher = vi.fn();
+    const result = await fetchLearningSources(Array.from({ length: 6 }, (_, i) => `https://docs.example.org/${i}`), "docs.example.org", fetcher as any);
+    expect(result.failures[0]?.error).toBe("source_list_must_contain_1_to_5_urls");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("rejects non-string URL entries before fetching", async () => {
+    const fetcher = vi.fn();
+    const result = await fetchLearningSources(["https://docs.example.org/", null], "docs.example.org", fetcher as any);
+    expect(result.failures[0]?.error).toBe("source_list_must_contain_1_to_5_urls");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("reports malformed URLs independently without calling the fetcher", async () => {
+    const fetcher = vi.fn();
+    const result = await fetchLearningSources(["not a URL"], "docs.example.org", fetcher as any);
+    expect(result.sources).toHaveLength(0);
+    expect(result.failures[0]?.error).toBe("source_url_invalid");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("passes an abort signal to the upstream fetch and hides transport details", async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      throw new Error("socket details must not escape");
+    });
+    const result = await fetchLearningSource("https://docs.example.org/timeout", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_fetch_failed" });
+  });
+
+  it("bounds fallback titles derived from long URL path segments", async () => {
+    const segment = "a".repeat(500);
+    const fetcher = vi.fn(async () => new Response("Learning text. ".repeat(8), { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource(`https://docs.example.org/${segment}`, ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.title).toHaveLength(300);
+  });
+
+  it("caps extracted source content at twenty thousand characters", async () => {
+    const fetcher = vi.fn(async () => new Response("Learning material. ".repeat(2_000), { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/long", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.content).toHaveLength(20_000);
+  });
+
+  it("uses the normalized hostname as the provenance publisher", async () => {
+    const fetcher = vi.fn(async () => new Response("Learning material. ".repeat(8), { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://DOCS.EXAMPLE.ORG./guide", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.publisher).toBe("docs.example.org");
+  });
+
+  it.each([
+    "ftp://docs.example.org/guide",
+    "https://docs.example.org:444/guide",
+    "https://docs.example.org./guide",
+    "https://docs.example.org\\\\@evil.example/guide",
+    "https://docs.example.org/%0d%0aheader",
+  ])("rejects unsafe or non-HTTPS source URL variant %s", url => {
+    expect(() => validateLearningSourceUrl(url, ["docs.example.org"])).toThrow();
+  });
+
+  it("accepts a configured allowlist hostname with a terminal dot", async () => {
+    const result = await fetchLearningSources(["https://docs.example.org/"], "docs.example.org.");
+    expect(result.failures[0]?.error).toBe("source_fetch_failed");
+  });
+
+  it("does not fetch any URL when the allowlist is malformed", async () => {
+    const fetcher = vi.fn();
+    const result = await fetchLearningSources(["https://docs.example.org/"], "docs.example.org/path", fetcher as any);
+    expect(result.failures[0]?.error).toBe("source_allowlist_invalid");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("uses a stable canonical URI in the returned source record", async () => {
+    const fetcher = vi.fn(async () => new Response("Learning material. ".repeat(8), { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://DOCS.EXAMPLE.ORG./lesson#part", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.uri).toBe("https://docs.example.org/lesson");
+  });
+
 });
