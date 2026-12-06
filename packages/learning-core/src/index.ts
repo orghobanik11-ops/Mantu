@@ -20,10 +20,10 @@ export function canTransitionJob(from: LearningJobStatus, to: LearningJobStatus)
 }
 export function transitionLearningJob(job: LearningJob, next: LearningJobStatus, checkpoint?: string): LearningJob {
   if (!job || typeof job !== "object" || typeof job.status !== "string" ||
-      !Number.isInteger(job.attempts) || job.attempts < 0 ||
-      typeof job.id !== "string" || !job.id.trim() ||
-      typeof job.topic !== "string" || !job.topic.trim() ||
-      typeof job.idempotencyKey !== "string" || !job.idempotencyKey.trim()) {
+      !Number.isInteger(job.attempts) || job.attempts < 0 || job.attempts > 100 ||
+      typeof job.id !== "string" || !job.id.trim() || job.id.length > 160 ||
+      typeof job.topic !== "string" || !job.topic.trim() || job.topic.length > 180 ||
+      typeof job.idempotencyKey !== "string" || !job.idempotencyKey.trim() || job.idempotencyKey.length > 512) {
     throw new Error("learning_job_invalid");
   }
   if (!canTransitionJob(job.status, next)) throw new Error(`Invalid learning job transition: ${job.status} -> ${next}`);
@@ -72,14 +72,15 @@ export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { acc
   return { accepted: reasons.length === 0, reasons: [...new Set(reasons)] };
 }
 export function summarizeDebate(positions: DebatePosition[]) {
-  const valid = Array.isArray(positions) ? positions.filter(position =>
+  const valid = Array.isArray(positions) ? positions.slice(0, 20).filter(position =>
     !!position && typeof position === "object" &&
     typeof position.participant === "string" && !!position.participant.trim() &&
     typeof position.claim === "string" && !!position.claim.trim() &&
-    Array.isArray(position.evidenceSourceIds) &&
-    position.evidenceSourceIds.every(id => typeof id === "string") &&
-    Array.isArray(position.uncertainty) &&
-    position.uncertainty.every(item => typeof item === "string")
+    position.participant.length <= 160 && position.claim.length <= 2_000 &&
+    Array.isArray(position.evidenceSourceIds) && position.evidenceSourceIds.length <= 50 &&
+    position.evidenceSourceIds.every(id => typeof id === "string" && id.length <= 160) &&
+    Array.isArray(position.uncertainty) && position.uncertainty.length <= 20 &&
+    position.uncertainty.every(item => typeof item === "string" && item.length <= 500)
   ) : [];
   const evidenceIds = new Set(valid.flatMap(position => position.evidenceSourceIds.map(id => id.trim()).filter(Boolean)));
   const unsupported = valid.filter(position => !position.evidenceSourceIds.some(id => id.trim())).map(position => position.participant.trim());
@@ -99,7 +100,7 @@ export function buildFoundationalCurriculum(topic: string): CurriculumUnit[] {
 }
 /** Model IDs only: credentials remain in server-side provider secrets. */
 export function selectTeacherPanel(teachers: TeacherDescriptor[], roles: TeacherDescriptor["role"][] = ["instructor", "critic", "examiner"]): TeacherDescriptor[] {
-  if (!Array.isArray(teachers) || !Array.isArray(roles)) return [];
+  if (!Array.isArray(teachers) || !Array.isArray(roles) || roles.length > 4) return [];
   const valid = teachers.filter(item => !!item && typeof item === "object" &&
     item.enabled === true && ["gemini", "xai", "openrouter"].includes(item.provider) &&
     typeof item.modelId === "string" && !!item.modelId.trim() &&
@@ -264,6 +265,7 @@ export type PracticalReviewSummary = {
 
 /** Strictly parses a practical task and weighted rubric without accepting model claims as results. */
 export function parsePracticalChallengeDraft(raw: string): PracticalChallenge {
+  if (typeof raw !== "string") throw new Error("practical_challenge_must_be_json");
   if (raw.length > 30_000) throw new Error("practical_challenge_too_large");
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { throw new Error("practical_challenge_must_be_json"); }
@@ -339,7 +341,8 @@ export function validatePracticalSubmission(challenge: PracticalChallenge, artif
 export function summarizePracticalReviews(reviews: PracticalReview[], threshold = 85): PracticalReviewSummary {
   const reasons: string[] = [];
   if (!Number.isFinite(threshold) || threshold < 1 || threshold > 100) throw new Error("practical_review_threshold_invalid");
-  const valid = Array.isArray(reviews) ? reviews.filter(review =>
+  const tooManyReviews = Array.isArray(reviews) && reviews.length > 20;
+  const valid = Array.isArray(reviews) ? reviews.slice(0, 20).filter(review =>
     !!review && typeof review.reviewerId === "string" && !!review.reviewerId.trim() &&
     typeof review.provider === "string" && !!review.provider.trim() &&
     typeof review.modelId === "string" && !!review.modelId.trim() && review.modelId.length <= 160 && review.reviewerId.length <= 160 && review.provider.length <= 80 &&
@@ -355,6 +358,7 @@ export function summarizePracticalReviews(reviews: PracticalReview[], threshold 
   const reviewers = new Set(valid.map(reviewerKey));
   const providers = new Set(valid.map(providerKey));
   const models = new Set(valid.map(modelKey));
+  if (tooManyReviews) reasons.push("too_many_practical_reviews");
   if (valid.length < 2 || reviewers.size < 2) reasons.push("needs_two_independent_reviews");
   if (reviewers.size !== valid.length) reasons.push("duplicate_reviewer_submissions");
   if (providers.size < 2 || models.size < 2) reasons.push("needs_two_independent_providers");
