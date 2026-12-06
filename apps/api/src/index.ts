@@ -9,7 +9,7 @@ import { handleEngineeringRunnerUpload } from "./engineering-runner-upload-handl
 import { handleEngineeringRunnerCapabilityRequest } from "./engineering-runner-capability-handler.js";
 import type { EngineeringRunnerR2WritableBucket } from "./engineering-runner-r2-upload.js";
 import type { LearningSql } from "./engineering-worker.js";
-import { createNativeEngineeringRun, getNativeEngineeringRun } from "./engineering-run-service.js";
+import { createNativeEngineeringRun, getNativeEngineeringRun, listNativeEngineeringRuns } from "./engineering-run-service.js";
 import { engineeringDispatchGateStatus, isEngineeringDispatchAllowed } from "./engineering-dispatch-gate.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
@@ -155,6 +155,24 @@ export default {
         }, 202);
       } catch {
         return json({ error: "engineering_run_creation_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/engineering/runs" && request.method === "GET") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
+      const rawLimit = new URL(request.url).searchParams.get("limit");
+      const limit = rawLimit === null ? 20 : Number(rawLimit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        return json({ error: "engineering_run_list_limit_invalid" }, 400);
+      }
+      try {
+        const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
+        const runs = await listNativeEngineeringRuns(sql as LearningSql, identity.subject, limit);
+        return json({ runs });
+      } catch {
+        return json({ error: "engineering_run_list_unavailable" }, 503);
       }
     }
 
