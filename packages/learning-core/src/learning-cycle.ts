@@ -263,6 +263,13 @@ export function canApplyCycleCommand(cycle: LearningCycle, command: unknown, exp
   if (!validateCycleCommandEnvelope(command, expectedOwnerId)) return { accepted: false, reason: "command_invalid" };
   if (cycle.ownerId !== expectedOwnerId || command.ownerId !== cycle.ownerId || command.cycleId !== cycle.id) return { accepted: false, reason: "owner_or_cycle_mismatch" };
   if (command.expectedVersion !== cycle.version) return { accepted: false, reason: "version_conflict" };
+  const allowedStatuses: Record<CycleEvent["type"], CycleStatus[]> = {
+    started: ["planned"], paused: ["active"], resumed: ["paused"],
+    objective_started: ["active"], objective_completed: ["active"], objective_blocked: ["active"],
+    objective_unblocked: ["active"], objective_retry_scheduled: ["active"],
+    completed: ["planned", "active"], cancelled: ["planned", "active", "paused"],
+  };
+  if (!allowedStatuses[command.type]?.includes(cycle.status)) return { accepted: false, reason: "command_transition_not_allowed" };
   if (isLearningCycleTerminal(cycle)) return { accepted: false, reason: "cycle_terminal" };
   if (Date.parse(command.occurredAt) < Date.parse(cycle.updatedAt)) return { accepted: false, reason: "command_timestamp_stale" };
   if (command.objectiveId && !cycle.objectiveIds.some(id => id.toLowerCase() === command.objectiveId!.toLowerCase())) return { accepted: false, reason: "objective_not_in_cycle" };
