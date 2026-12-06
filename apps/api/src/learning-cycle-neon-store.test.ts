@@ -90,4 +90,20 @@ describe("Neon Learning Cycle adapter", () => {
     expect(pool.statements[0].text).toContain("owner_user_id = $1::uuid");
     expect(pool.released).toBe(1);
   });
+
+  it("accepts Learning Core slug IDs without casting them to UUID", async () => {
+    const pool = new FakePool();
+    const repository = createNeonLearningCycleRepository(pool);
+    await repository.transaction(unit => unit.getEvent(owner, "cycle_alpha-01", "event_start_01"));
+    const query = pool.statements.find(item => item.text.includes("learning_cycle_events"));
+    expect(query?.text).toContain("cycle_id = $2 and event_id = $3");
+    expect(query?.values).toEqual([owner, "cycle_alpha-01", "event_start_01"]);
+  });
+
+  it("rejects malformed cycle slugs before issuing a database query", async () => {
+    const pool = new FakePool();
+    const repository = createNeonLearningCycleRepository(pool);
+    await expect(repository.transaction(unit => unit.getEvent(owner, "bad/cycle", "event_01"))).rejects.toThrow("learning_cycle_cycle_id_invalid");
+    expect(pool.statements.some(item => item.text.includes("learning_cycle_events"))).toBe(false);
+  });
 });
