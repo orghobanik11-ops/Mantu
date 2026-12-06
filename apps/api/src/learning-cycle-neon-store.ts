@@ -92,7 +92,8 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
           async saveCycle(ownerId, cycleId, expectedVersion, next) {
             assertOwnerUuid(ownerId);
             assertIdentifier(cycleId, "cycle_id");
-            if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
+            if (!next || typeof next !== "object" || Array.isArray(next) ||
+                !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
                 next.ownerId !== ownerId || next.id !== cycleId || next.version !== expectedVersion + 1) {
               throw new Error("learning_cycle_save_identity_invalid");
             }
@@ -104,6 +105,10 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
             return result.rowCount === 1;
           },
           async appendEvent(record) {
+            if (!record || typeof record !== "object" || !record.event ||
+                typeof record.event !== "object" || Array.isArray(record.event)) {
+              throw new Error("learning_cycle_event_record_invalid");
+            }
             const event = record.event;
             assertOwnerUuid(event.ownerId);
             assertIdentifier(event.cycleId, "cycle_id");
@@ -126,6 +131,7 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
             return result.rowCount === 1;
           },
           async insertOutbox(record: CycleOutboxRecord) {
+            if (!record || typeof record !== "object") throw new Error("learning_cycle_outbox_record_invalid");
             assertOwnerUuid(record.ownerId);
             assertIdentifier(record.cycleId, "cycle_id");
             assertIdentifier(record.eventId, "event_id");
