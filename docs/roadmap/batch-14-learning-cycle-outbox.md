@@ -45,3 +45,5 @@
 ## Latest validation refresh
 
 - After the final schema/dispatcher corrections, Mantu CI run `47660103160` failed in job `146115448273`; the job reported `steps: null` and the step endpoint returned an empty list. The deploy workflow also failed with no usable job diagnostics. No test output exists, so this remains inconclusive and no test is claimed as passed.
+
+- A later CI run for the adapter input-hardening commit `53aca18` (run `47660234544`, job `146115862876`) also reported failure with `steps: null` and an empty step endpoint. There are still no logs or test execution records; acceptance remains pending.
