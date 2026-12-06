@@ -71,6 +71,34 @@ describe("native engineering run persistence", () => {
     expect((sql as unknown as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
   });
 
+  it("rejects an incomplete database insert result instead of reporting a queued run", async () => {
+    const sql = mockSql([{ run_id: "22222222-2222-4222-8222-222222222222", task_count: 10, outbox_count: 11 }]);
+    await expect(createNativeEngineeringRun(sql, owner, plan))
+      .rejects.toThrow("engineering_run_persistence_incomplete");
+  });
+
+  it("rejects a task scope that differs from the canonical specialist registry", async () => {
+    const sql = mockSql([]);
+    const altered = {
+      ...plan,
+      tasks: plan.tasks.map((task, index) => index === 0
+        ? { ...task, allowedPathPatterns: ["apps/**"] }
+        : task),
+    };
+    await expect(createNativeEngineeringRun(sql, owner, altered as unknown as NativeEngineeringPlan))
+      .rejects.toThrow("engineering_plan_task_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("returns owner-scoped run progress", async () => {
+    const row = { id: "33333333-3333-4333-8333-333333333333", status: "queued", tasks: [] };
+    const sql = mockSql([row]);
+    await expect(getNativeEngineeringRun(sql, owner, row.id)).resolves.toEqual(row);
+    const query = (sql as any).mock.calls[0][0].join(" ");
+    expect(query).toContain("r.owner_user_id =");
+    expect(query).toContain("t.checkpoint->>'agent_id'");
+  });
+
   it("returns no run when the owner does not match", async () => {
     const sql = mockSql([]);
     await expect(getNativeEngineeringRun(sql, owner, "33333333-3333-4333-8333-333333333333"))
