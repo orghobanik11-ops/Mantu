@@ -255,6 +255,12 @@ export function parsePracticalChallengeDraft(raw: string): PracticalChallenge {
 /** Validates that a learner supplied an artifact for every task; it does not grade quality. */
 export function validatePracticalSubmission(challenge: PracticalChallenge, artifacts: PracticalArtifact[]): { accepted: boolean; reasons: string[] } {
   const reasons: string[] = [];
+  if (!challenge || typeof challenge !== "object" || !Array.isArray(challenge.tasks) ||
+      challenge.tasks.length < 1 || challenge.tasks.length > 5 ||
+      challenge.tasks.some(task => !task || typeof task.id !== "string" || !task.id.trim()) ||
+      new Set(challenge.tasks.map(task => task.id)).size !== challenge.tasks.length) {
+    return { accepted: false, reasons: ["practical_challenge_invalid"] };
+  }
   if (!Array.isArray(artifacts) || artifacts.length !== challenge.tasks.length) return { accepted: false, reasons: ["practical_artifacts_incomplete"] };
   const expected = new Set(challenge.tasks.map(task => task.id));
   const seen = new Set<string>();
