@@ -107,7 +107,22 @@ export async function dispatchLearningCycleOutbox(input: {
 
   let sent = 0, deferred = 0, dead = 0;
   for (const row of rows) {
-    const event = parseOutboxEvent(row.event);
+    let event: Record<string, unknown>;
+    try { event = parseOutboxEvent(row.event); }
+    catch {
+      const poisonClient = await pool.connect();
+      try {
+        const poisoned = await poisonClient.query(
+          `update learning.learning_cycle_outbox
+           set status = 'dead', lease_token = null, lease_expires_at = null,
+               last_error = 'event_payload_invalid'
+           where id = $1 and status = 'leased' and lease_token = $2::uuid
+             and lease_expires_at > clock_timestamp()`,
+          [row.id, row.lease_token]);
+        if (poisoned.rowCount === 1) dead += 1; else deferred += 1;
+      } finally { poisonClient.release(); }
+      continue;
+    }
     const message = {
       idempotency_key: row.idempotency_key,
       owner_user_id: row.owner_user_id,
