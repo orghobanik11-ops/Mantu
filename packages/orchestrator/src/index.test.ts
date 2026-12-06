@@ -67,6 +67,12 @@ describe("Master Brain task assessment", () => {
     expect(profile.category).toBe("engineering");
     expect(profile.complexity).toBe("high");
   });
+  it("routes Bengali Mantu development requests to the full specialist team", () => {
+    const profile = assessTask("Mantu-এর সম্পূর্ণ সিস্টেম ডেভেলপমেন্ট করো");
+    expect(profile.category).toBe("engineering");
+    expect(profile.complexity).toBe("high");
+    expect(specialistAgentTypes(profile)).toHaveLength(11);
+  });
   it("creates a policy prompt without exposing chain of thought", () => {
     const prompt = masterBrainSystemPrompt(assessTask("Research and compare AI agent frameworks"));
     expect(prompt).toContain("Master Brain");
