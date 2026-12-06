@@ -168,3 +168,23 @@ describe("Mantu eleven-key provider routing", () => {
     expect(JSON.stringify(result)).not.toContain('"x1"');
   });
 });
+
+describe("runtime request admission", () => {
+  it("rejects malformed requests before any provider request is sent", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(chat({ GEMINI_API_KEY1: "test-key" }, {
+      messages: [{ role: "system", content: "system only" }],
+    })).rejects.toThrow("model_user_message_required");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects excessive message payloads before provider routing", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(chat({ GEMINI_API_KEY1: "test-key" }, {
+      messages: [{ role: "user", content: "x".repeat(32_001) }],
+    })).rejects.toThrow("model_message_invalid");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
