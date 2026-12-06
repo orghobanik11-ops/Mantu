@@ -35,6 +35,22 @@ describe("engineering task lease fencing", () => {
     expect(query).toContain("r.status in ('queued','running')");
     expect(query).toContain("lease_expires_at = clock_timestamp()");
   });
+  it("returns the persisted specialist scope as part of the fenced lease", async () => {
+    const metadata = {
+      sequence: 3,
+      title: "Backend API Agent",
+      instructions: "Implement API work",
+      acceptance_criteria: ["Validate authorization"],
+      checkpoint: { agent_id: "backend_api", allowed_path_patterns: ["apps/api/src/**"] },
+    };
+    const sql = mockSql([[{ ...lease, run_id: envelope.run_id, attempts: 1,
+      lease_expires_at: "2026-12-03T00:05:00Z", ...metadata }]]);
+    const claimed = await claimEngineeringTask(sql, envelope, "worker-a");
+    expect(claimed).toMatchObject(metadata);
+    const query = sql.mock.calls[0][0].join(" ");
+    expect(query).toContain("t.allowed_path_patterns");
+    expect(query).toContain("t.checkpoint");
+  });
   it("returns null for duplicate, paused, expired, or otherwise ineligible deliveries", async () => {
     const sql = mockSql([[]]);
     await expect(claimEngineeringTask(sql, envelope, "worker-a")).resolves.toBeNull();
@@ -90,6 +106,11 @@ describe("engineering task lease fencing", () => {
     expect(checkpointQuery).toContain("r.status in ('queued','running')");
     expect(checkpointQuery.indexOf("for update of t")).toBeLessThan(checkpointQuery.indexOf("for update of r"));
     await expect(saveEngineeringCheckpoint(mockSql([[]]), lease, { phase: "planning" })).resolves.toBe(false);
+    expect(checkpointQuery).toContain("t.checkpoint ||");
+    const protectedSql = mockSql([]);
+    await expect(saveEngineeringCheckpoint(protectedSql, lease, { agent_id: "attacker" }))
+      .rejects.toThrow("engineering_checkpoint_reserved_field");
+    expect(protectedSql).not.toHaveBeenCalled();
     await expect(saveEngineeringCheckpoint(mockSql([]), lease, { data: "x".repeat(30_001) })).rejects.toThrow("engineering_checkpoint_too_large");
   });
 });
