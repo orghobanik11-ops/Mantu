@@ -15,6 +15,7 @@ export type PracticeEvaluation = {
   overallScore: number; majorConcerns: string[]; limitations: string[];
 };
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const validId = (value: unknown): value is string => typeof value === "string" && ID.test(value);
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const cleanText = (value: unknown, max: number): value is string =>
   typeof value === "string" && !!value.trim() && value.length <= max && !CONTROL.test(value);
@@ -23,15 +24,15 @@ export function validatePracticeExercise(input: unknown): { valid: boolean; reas
   const reasons: string[] = [];
   if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, reasons: ["practice_exercise_invalid"] };
   const item = input as PracticeExercise;
-  if (!ID.test(item.id) || !ID.test(item.objectiveId)) reasons.push("practice_identity_invalid");
+  if (!validId(item.id) || !validId(item.objectiveId)) reasons.push("practice_identity_invalid");
   if (!cleanText(item.title, 180) || !cleanText(item.instructions, 3000)) reasons.push("practice_content_invalid");
   if (!Number.isInteger(item.difficulty) || item.difficulty < 1 || item.difficulty > 5) reasons.push("practice_difficulty_invalid");
   if (!Number.isInteger(item.estimatedMinutes) || item.estimatedMinutes < 1 || item.estimatedMinutes > 480) reasons.push("practice_duration_invalid");
   if (!Array.isArray(item.prerequisites) || item.prerequisites.length > 20 ||
-    item.prerequisites.some(id => !ID.test(id)) || new Set(item.prerequisites).size !== item.prerequisites.length ||
+    item.prerequisites.some(id => !validId(id)) || new Set(item.prerequisites).size !== item.prerequisites.length ||
     item.prerequisites.includes(item.objectiveId)) reasons.push("practice_prerequisites_invalid");
   if (!Array.isArray(item.criteria) || item.criteria.length < 2 || item.criteria.length > 12 ||
-    item.criteria.some(c => !c || !ID.test(c.id) || !cleanText(c.description, 500) ||
+    item.criteria.some(c => !c || !validId(c.id) || !cleanText(c.description, 500) ||
       !Number.isInteger(c.weight) || c.weight < 1 || c.weight > 100 || typeof c.required !== "boolean") ||
     (Array.isArray(item.criteria) && new Set(item.criteria.map(c => c?.id?.toLowerCase())).size !== item.criteria.length) ||
     (Array.isArray(item.criteria) && item.criteria.reduce((sum, c) => sum + (Number.isInteger(c?.weight) ? c.weight : 0), 0) !== 100)) reasons.push("practice_rubric_invalid");
@@ -39,7 +40,7 @@ export function validatePracticeExercise(input: unknown): { valid: boolean; reas
 }
 
 export function createPracticeAttempt(input: Omit<PracticeAttempt, "state" | "attemptNumber"> & { attemptNumber?: number }): PracticeAttempt {
-  if (!input || !ID.test(input.id) || !ID.test(input.ownerId) || !ID.test(input.exerciseId) ||
+  if (!input || !validId(input.id) || !validId(input.ownerId) || !validId(input.exerciseId) ||
     !Number.isFinite(Date.parse(input.createdAt)) || !Number.isFinite(Date.parse(input.updatedAt)) ||
     Date.parse(input.updatedAt) < Date.parse(input.createdAt) ||
     (input.attemptNumber !== undefined && (!Number.isInteger(input.attemptNumber) || input.attemptNumber < 1 || input.attemptNumber > 20))) {
@@ -54,7 +55,7 @@ const transitions: Record<PracticeState, PracticeState[]> = {
   needs_revision: ["in_progress", "abandoned"], accepted: [], abandoned: [],
 };
 export function transitionPracticeAttempt(attempt: PracticeAttempt, next: PracticeState, now = new Date()): PracticeAttempt {
-  if (!attempt || !ID.test(attempt.id) || !transitions[attempt.state]?.includes(next) ||
+  if (!attempt || !validId(attempt.id) || !transitions[attempt.state]?.includes(next) ||
     !(now instanceof Date) || !Number.isFinite(now.getTime()) ||
     !Number.isFinite(Date.parse(attempt.createdAt)) || now.getTime() < Date.parse(attempt.createdAt)) {
     throw new Error("practice_transition_invalid");
@@ -66,12 +67,12 @@ export function validatePracticeResponse(input: unknown, maxBytes = 24_000): { v
   if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, reasons: ["practice_response_invalid"] };
   const response = input as { attemptId: string; exerciseId: string; answers: Array<{ criterionId: string; response: string; artifactType: string }> };
   const reasons: string[] = [];
-  if (!ID.test(response.attemptId) || !ID.test(response.exerciseId)) reasons.push("practice_response_identity_invalid");
+  if (!validId(response.attemptId) || !validId(response.exerciseId)) reasons.push("practice_response_identity_invalid");
   if (!Array.isArray(response.answers) || response.answers.length < 1 || response.answers.length > 12) return { valid: false, reasons: [...reasons, "practice_answers_invalid"] };
   const ids = new Set<string>();
   let total = 0;
   for (const answer of response.answers) {
-    if (!answer || !ID.test(answer.criterionId) || ids.has(answer.criterionId.toLowerCase()) ||
+    if (!answer || !validId(answer.criterionId) || ids.has(answer.criterionId.toLowerCase()) ||
       !cleanText(answer.response, 12_000) || !["text", "code", "url"].includes(answer.artifactType)) {
       reasons.push("practice_answer_invalid"); continue;
     }
@@ -94,7 +95,7 @@ export function validateCriterionResults(exercise: PracticeExercise, results: Cr
   const expected = new Set(exercise.criteria.map(c => c.id.toLowerCase()));
   const seen = new Set<string>();
   for (const result of results) {
-    if (!result || !ID.test(result.criterionId) || !expected.has(result.criterionId.toLowerCase()) ||
+    if (!result || !validId(result.criterionId) || !expected.has(result.criterionId.toLowerCase()) ||
       seen.has(result.criterionId.toLowerCase()) || !Number.isFinite(result.score) || result.score < 0 || result.score > 100 ||
       !cleanText(result.evidence, 1200) || typeof result.passed !== "boolean") reasons.push("practice_result_invalid");
     else seen.add(result.criterionId.toLowerCase());
@@ -120,7 +121,7 @@ export function validatePracticeEvaluation(input: unknown, exercise: PracticeExe
   if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, reasons: ["practice_evaluation_invalid"] };
   const review = input as PracticeEvaluation;
   const reasons: string[] = [];
-  if (!ID.test(review.evaluatorId) || !cleanText(review.providerId, 80) || !cleanText(review.modelId, 160)) reasons.push("practice_evaluator_identity_invalid");
+  if (!validId(review.evaluatorId) || !cleanText(review.providerId, 80) || !cleanText(review.modelId, 160)) reasons.push("practice_evaluator_identity_invalid");
   const result = validateCriterionResults(exercise, review.results);
   if (!result.valid) reasons.push(...result.reasons);
   if (!Number.isFinite(review.overallScore) || review.overallScore < 0 || review.overallScore > 100) reasons.push("practice_overall_score_invalid");
@@ -176,8 +177,8 @@ export function identifyPracticeGaps(exercise: PracticeExercise, results: Criter
 export function buildRemediationPlan(input: {
   exerciseId: string; gaps: string[]; maxActivities?: number; availableMinutes: number;
 }): { exerciseId: string; activities: Array<{ criterionId: string; minutes: number; action: string }>; totalMinutes: number } {
-  if (!input || !ID.test(input.exerciseId) || !Array.isArray(input.gaps) || input.gaps.length < 1 || input.gaps.length > 12 ||
-    input.gaps.some(id => !ID.test(id)) || new Set(input.gaps).size !== input.gaps.length ||
+  if (!input || !validId(input.exerciseId) || !Array.isArray(input.gaps) || input.gaps.length < 1 || input.gaps.length > 12 ||
+    input.gaps.some(id => !validId(id)) || new Set(input.gaps).size !== input.gaps.length ||
     !Number.isInteger(input.availableMinutes) || input.availableMinutes < 1 || input.availableMinutes > 480 ||
     (input.maxActivities !== undefined && (!Number.isInteger(input.maxActivities) || input.maxActivities < 1 || input.maxActivities > 12))) {
     throw new Error("remediation_plan_invalid");
@@ -205,7 +206,7 @@ export function adjustPracticeDifficulty(current: number, recentScores: number[]
 }
 
 export function detectRepeatedPracticeError(history: Array<{ code: string; observedAt: string }>): string[] {
-  if (!Array.isArray(history) || history.length > 100 || history.some(item => !item || !ID.test(item.code) || !Number.isFinite(Date.parse(item.observedAt)))) {
+  if (!Array.isArray(history) || history.length > 100 || history.some(item => !item || !validId(item.code) || !Number.isFinite(Date.parse(item.observedAt)))) {
     throw new Error("practice_error_history_invalid");
   }
   const counts = new Map<string, number>();
@@ -215,7 +216,7 @@ export function detectRepeatedPracticeError(history: Array<{ code: string; obser
 
 export function buildReflectionPrompt(input: { score: number; gaps: string[]; strengths: string[] }): string[] {
   if (!input || !Number.isFinite(input.score) || input.score < 0 || input.score > 100 ||
-    !Array.isArray(input.gaps) || input.gaps.length > 12 || input.gaps.some(v => !ID.test(v)) ||
+    !Array.isArray(input.gaps) || input.gaps.length > 12 || input.gaps.some(v => !validId(v)) ||
     !Array.isArray(input.strengths) || input.strengths.length > 12 || input.strengths.some(v => !cleanText(v, 160))) {
     throw new Error("reflection_inputs_invalid");
   }
@@ -229,7 +230,7 @@ export function createPracticeEvidence(input: {
   id: string; ownerId: string; objectiveId: string; exerciseId: string; attemptId: string;
   score: number; confidence: number; observedAt: string; artifactDigest: string;
 }): { id: string; ownerId: string; objectiveId: string; exerciseId: string; attemptId: string; score: number; confidence: number; observedAt: string; artifactDigest: string } {
-  if (!input || ![input.id, input.ownerId, input.objectiveId, input.exerciseId, input.attemptId].every(ID.test) ||
+  if (!input || ![input.id, input.ownerId, input.objectiveId, input.exerciseId, input.attemptId].every(validId) ||
     !Number.isFinite(input.score) || input.score < 0 || input.score > 100 ||
     !Number.isFinite(input.confidence) || input.confidence < 0 || input.confidence > 1 ||
     !Number.isFinite(Date.parse(input.observedAt)) || !/^[a-f0-9]{64}$/i.test(input.artifactDigest)) {
@@ -265,7 +266,7 @@ export function estimatePracticeConfidence(input: { reviewCount: number; provide
 
 export function buildPracticeQueue(input: Array<{ exerciseId: string; dueAt: string; priority: number }>, now = new Date()): string[] {
   if (!Array.isArray(input) || input.length > 100 || !(now instanceof Date) || !Number.isFinite(now.getTime()) ||
-    input.some(item => !item || !ID.test(item.exerciseId) || !Number.isFinite(Date.parse(item.dueAt)) ||
+    input.some(item => !item || !validId(item.exerciseId) || !Number.isFinite(Date.parse(item.dueAt)) ||
       !Number.isFinite(item.priority) || item.priority < 0 || item.priority > 100) ||
     new Set(input.map(item => item.exerciseId)).size !== input.length) throw new Error("practice_queue_invalid");
   return [...input].sort((a, b) => {
@@ -279,9 +280,9 @@ export function validatePracticePlan(input: { objectiveIds: string[]; exerciseId
 } {
   const reasons: string[] = [];
   if (!input || !Array.isArray(input.objectiveIds) || input.objectiveIds.length < 1 || input.objectiveIds.length > 20 ||
-    input.objectiveIds.some(id => !ID.test(id)) || new Set(input.objectiveIds).size !== input.objectiveIds.length) reasons.push("practice_plan_objectives_invalid");
+    input.objectiveIds.some(id => !validId(id)) || new Set(input.objectiveIds).size !== input.objectiveIds.length) reasons.push("practice_plan_objectives_invalid");
   if (!input || !Array.isArray(input.exerciseIds) || input.exerciseIds.length < 1 || input.exerciseIds.length > 50 ||
-    input.exerciseIds.some(id => !ID.test(id)) || new Set(input.exerciseIds).size !== input.exerciseIds.length) reasons.push("practice_plan_exercises_invalid");
+    input.exerciseIds.some(id => !validId(id)) || new Set(input.exerciseIds).size !== input.exerciseIds.length) reasons.push("practice_plan_exercises_invalid");
   if (!input || !Number.isInteger(input.totalMinutes) || input.totalMinutes < 1 || input.totalMinutes > 100_000 ||
     !Number.isInteger(input.dailyMinutes) || input.dailyMinutes < 1 || input.dailyMinutes > 480) reasons.push("practice_plan_budget_invalid");
   return { valid: !reasons.length, reasons, estimatedDays: reasons.length ? null : Math.ceil(input.totalMinutes / input.dailyMinutes) };
@@ -305,7 +306,7 @@ export function selectNextPracticeAction(input: { state: PracticeState; score?: 
 } {
   if (!input || !Number.isInteger(input.attemptsRemaining) || input.attemptsRemaining < 0 || input.attemptsRemaining > 20 ||
     (input.score !== undefined && (!Number.isFinite(input.score) || input.score < 0 || input.score > 100)) ||
-    (input.gaps !== undefined && (!Array.isArray(input.gaps) || input.gaps.length > 12 || input.gaps.some(id => !ID.test(id))))) {
+    (input.gaps !== undefined && (!Array.isArray(input.gaps) || input.gaps.length > 12 || input.gaps.some(id => !validId(id))))) {
     throw new Error("practice_action_inputs_invalid");
   }
   if (input.state === "accepted") return { action: "review", reason: "accepted_attempt_retrieval" };
@@ -335,9 +336,9 @@ export function detectPracticeAnomalies(input: { attemptCount: number; submissio
 export function buildPracticeSessionSummary(input: {
   exerciseId: string; attemptNumber: number; score: number | null; gaps: string[]; strengths: string[]; nextAction: string;
 }): { exerciseId: string; attemptNumber: number; score: number | null; gaps: string[]; strengths: string[]; nextAction: string } {
-  if (!input || !ID.test(input.exerciseId) || !Number.isInteger(input.attemptNumber) || input.attemptNumber < 1 || input.attemptNumber > 20 ||
+  if (!input || !validId(input.exerciseId) || !Number.isInteger(input.attemptNumber) || input.attemptNumber < 1 || input.attemptNumber > 20 ||
     (input.score !== null && (!Number.isFinite(input.score) || input.score < 0 || input.score > 100)) ||
-    !Array.isArray(input.gaps) || input.gaps.length > 12 || input.gaps.some(id => !ID.test(id)) ||
+    !Array.isArray(input.gaps) || input.gaps.length > 12 || input.gaps.some(id => !validId(id)) ||
     !Array.isArray(input.strengths) || input.strengths.length > 12 || input.strengths.some(v => !cleanText(v, 300)) ||
     !cleanText(input.nextAction, 500)) throw new Error("practice_summary_invalid");
   return { ...input, gaps: [...new Set(input.gaps)], strengths: input.strengths.map(v => v.trim()), nextAction: input.nextAction.trim() };
@@ -356,8 +357,8 @@ export function calculateLearningWorkload(input: { exercises: Array<{ estimatedM
 }
 
 export function verifyPracticeEvidenceLink(input: { ownerId: string; attemptOwnerId: string; exerciseId: string; attemptExerciseId: string; digest: string }): boolean {
-  return !!input && ID.test(input.ownerId) && ID.test(input.attemptOwnerId) && ID.test(input.exerciseId) &&
-    ID.test(input.attemptExerciseId) && input.ownerId === input.attemptOwnerId && input.exerciseId === input.attemptExerciseId &&
+  return !!input && validId(input.ownerId) && validId(input.attemptOwnerId) && validId(input.exerciseId) &&
+    validId(input.attemptExerciseId) && input.ownerId === input.attemptOwnerId && input.exerciseId === input.attemptExerciseId &&
     /^[a-f0-9]{64}$/i.test(input.digest);
 }
 
@@ -365,7 +366,7 @@ export function calculateObjectiveCoverage(exercises: PracticeExercise[], object
   covered: string[]; uncovered: string[]; coveragePercent: number;
 } {
   if (!Array.isArray(exercises) || exercises.length > 200 || exercises.some(e => !validatePracticeExercise(e).valid) ||
-    !Array.isArray(objectiveIds) || objectiveIds.length > 50 || objectiveIds.some(id => !ID.test(id)) ||
+    !Array.isArray(objectiveIds) || objectiveIds.length > 50 || objectiveIds.some(id => !validId(id)) ||
     new Set(objectiveIds).size !== objectiveIds.length) throw new Error("objective_coverage_inputs_invalid");
   const available = new Set(exercises.map(e => e.objectiveId));
   const covered = objectiveIds.filter(id => available.has(id));
