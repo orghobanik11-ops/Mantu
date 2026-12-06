@@ -61,6 +61,7 @@ export async function dispatchLearningCycleOutbox(input: {
   }
   const client = await pool.connect();
   let rows: ClaimedOutboxRow[] = [];
+  let exhaustedCount = 0;
   try {
     await client.query("begin");
     const claimed = await client.query<ClaimedOutboxRow>(
@@ -105,7 +106,7 @@ export async function dispatchLearningCycleOutbox(input: {
     client.release();
   }
 
-  let sent = 0, deferred = 0, dead = 0;
+  let sent = 0, deferred = 0, dead = exhaustedCount;
   for (const row of rows) {
     let event: Record<string, unknown>;
     try { event = parseOutboxEvent(row.event); }
