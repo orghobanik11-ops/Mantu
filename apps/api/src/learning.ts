@@ -1018,16 +1018,37 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
 
       const validation = validateSandboxCodeArtifacts(claimed[0].answers);
       if (!validation.accepted) {
-        await sql`
-          update learning.assessments
-          set evaluation = evaluation || jsonb_build_object(
-            'practical_status', coalesce(evaluation->'runtime_execution'->>'previous_practical_status', 'submitted'),
-            'runtime_execution', jsonb_build_object('status', 'failed', 'error', ${validation.reasons[0]}, 'finished_at', now())),
-            assessed_at = now()
-          where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
-            and evaluation->'runtime_execution'->>'status' = 'running'
-            and evaluation->'runtime_execution'->>'claim_token' = ${executionClaimToken}
+        const failure = { status: "failed", runtime: "cloudflare_dynamic_worker", error: validation.reasons[0],
+          finished_at: new Date().toISOString() };
+        const failed = await sql`
+          with saved as (
+            update learning.assessments
+            set evaluation = evaluation || jsonb_build_object(
+              'practical_status', coalesce(evaluation->'runtime_execution'->>'previous_practical_status', 'submitted'),
+              'runtime_execution', ${JSON.stringify(failure)}::jsonb),
+              assessed_at = now()
+            where id = ${assessmentId}::uuid and owner_user_id = ${ownerId}::uuid
+              and evaluation->'runtime_execution'->>'status' = 'running'
+              and evaluation->'runtime_execution'->>'claim_token' = ${executionClaimToken}
+            returning id, evaluation
+          ),
+          skill_update as (
+            update learning.skills s
+            set test_results = s.test_results || jsonb_build_object('runtime_execution', ${JSON.stringify(failure)}::jsonb),
+                updated_at = now()
+            where s.id = (select (evaluation->>'skill_id')::uuid from saved)
+              and s.owner_user_id = ${ownerId}::uuid and s.status = 'draft'
+            returning id
+          ),
+          audit as (
+            insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
+            select ${ownerId}::uuid, 'sandbox', 'practical_assessment.execution_failed', 'assessment', saved.id::text,
+              jsonb_build_object('error', ${failure.error}, 'runtime', 'cloudflare_dynamic_worker')
+            from saved returning id
+          )
+          select id from saved
         `;
+        if (!failed.length) return json({ error: "practical_execution_claim_lost" }, 409);
         return json({ error: "sandbox_artifacts_invalid", reasons: validation.reasons }, 400);
       }
 
