@@ -581,3 +581,84 @@ describe("knowledge and assessment text hygiene", () => {
   });
 });
 
+
+
+describe("additional adversarial learning input cases", () => {
+  const assessment = parseAssessmentDraft(JSON.stringify({
+    title: "Assessment",
+    instructions: "Answer all questions.",
+    questions: [
+      { id: "q1", prompt: "Question one?", options: ["A", "B"], correctOptionIndex: 0, explanation: "A is correct." },
+      { id: "q2", prompt: "Question two?", options: ["A", "B"], correctOptionIndex: 1, explanation: "B is correct." },
+      { id: "q3", prompt: "Question three?", options: ["A", "B"], correctOptionIndex: 0, explanation: "A is correct." },
+    ],
+  }));
+  const answers = [
+    { questionId: "q1", selectedOptionIndex: 0 },
+    { questionId: "q2", selectedOptionIndex: 1 },
+    { questionId: "q3", selectedOptionIndex: 0 },
+  ];
+  it.each([
+    ["question prompt control", { prompt: "Question\\u0000one?" }],
+    ["question option control", { options: ["A\\u0007", "B"] }],
+    ["question explanation control", { explanation: "Bad\\u001b explanation" }],
+    ["question option overflow", { options: ["A".repeat(301), "B"] }],
+  ])("rejects corrupted grading configuration: %s", (_name, patch) => {
+    const questions = structuredClone(assessment.questions);
+    Object.assign(questions[0], patch);
+    expect(() => gradeAssessment(questions, answers)).toThrow("assessment_grading_config_invalid");
+  });
+  it.each([
+    ["answer ID control", "q1\\u0000"],
+    ["answer ID too long", "q".repeat(41)],
+    ["unknown answer ID", "q4"],
+  ])("rejects malformed answer identity: %s", (_name, questionId) => {
+    const submitted = structuredClone(answers);
+    submitted[0].questionId = questionId;
+    expect(() => gradeAssessment(assessment.questions, submitted)).toThrow("assessment_answer_invalid");
+  });
+
+  const challenge = parsePracticalChallengeDraft(JSON.stringify({
+    title: "Practical",
+    instructions: "Complete the task.",
+    tasks: [{ id: "task", prompt: "Build a feature.", expectedArtifact: "Working code", acceptanceCriteria: ["Works", "Tested"] }],
+    rubric: [{ id: "quality", description: "Quality", weight: 100 }],
+  }));
+  it.each([
+    ["task prompt control", (value: any) => { value.tasks[0].prompt = "Bad\\u0000prompt"; }],
+    ["expected artifact empty", (value: any) => { value.tasks[0].expectedArtifact = " "; }],
+    ["acceptance criteria missing", (value: any) => { delete value.tasks[0].acceptanceCriteria; }],
+    ["acceptance criteria too many", (value: any) => { value.tasks[0].acceptanceCriteria = Array(11).fill("criterion"); }],
+    ["task ID malformed", (value: any) => { value.tasks[0].id = "bad id"; }],
+  ])("rejects malformed practical challenge at submission time: %s", (_name, mutate) => {
+    const corrupted = structuredClone(challenge) as any;
+    mutate(corrupted);
+    expect(validatePracticalSubmission(corrupted, [{
+      taskId: "task", artifactType: "text", artifact: "A".repeat(60),
+    }]).reasons).toContain("practical_challenge_invalid");
+  });
+  it.each([
+    ["unknown artifact type", "binary", "A".repeat(60), "practical_artifact_type_invalid"],
+    ["localhost artifact URL", "url", "https://localhost/" + "a".repeat(50), "practical_artifact_url_invalid"],
+    ["private IPv4 artifact URL", "url", "https://192.168.1.2/" + "a".repeat(50), "practical_artifact_url_invalid"],
+    ["non-default port artifact URL", "url", "https://example.org:8443/" + "a".repeat(50), "practical_artifact_url_invalid"],
+    ["artifact control character", "text", "A".repeat(45) + "\\u0000", "practical_artifact_size_invalid"],
+    ["artifact task ID control", "text", "A".repeat(60), "practical_artifact_task_invalid"],
+  ])("rejects unsafe practical artifact: %s", (_name, artifactType, artifact, reason) => {
+    const taskId = _name === "artifact task ID control" ? "task\\u0000" : "task";
+    expect(validatePracticalSubmission(challenge, [{ taskId, artifactType, artifact } as any]).reasons).toContain(reason);
+  });
+
+  it.each([
+    ["source ID control", { id: "source\\u0000id", publisher: "publisher" }],
+    ["source publisher control", { id: "source-id", publisher: "publisher\\u001b" }],
+  ])("rejects corrupted provenance metadata: %s", (_name, source) => {
+    const candidate = {
+      id: "knowledge", topic: "topic", claim: "claim", explanation: "explanation",
+      sources: [{ ...source, kind: "documentation", title: "Evidence", retrievedAt: "2026-12-01T00:00:00Z" },
+        { id: "second", kind: "documentation", title: "Other evidence", publisher: "other", retrievedAt: "2026-12-01T00:00:00Z" }],
+      verification: "corroborated", confidence: 0.9,
+    };
+    expect(validateKnowledgeCandidate(candidate as any).accepted).toBe(false);
+  });
+});
