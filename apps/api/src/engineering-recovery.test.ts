@@ -9,6 +9,8 @@ describe("engineering expired lease recovery", () => {
     expect(calculateEngineeringLeaseRetryDelay(100)).toBe(1800);
     expect(() => calculateEngineeringLeaseRetryDelay(0)).toThrow("engineering_lease_attempt_invalid");
     expect(() => calculateEngineeringLeaseRetryDelay(1.5)).toThrow("engineering_lease_attempt_invalid");
+    expect(() => calculateEngineeringLeaseRetryDelay(Number.MAX_SAFE_INTEGER + 1)).toThrow("engineering_lease_attempt_invalid");
+    expect(() => calculateEngineeringLeaseRetryDelay(1_000_001)).toThrow("engineering_lease_attempt_invalid");
   });
 
   it("requeues expired leases and counts terminally exhausted tasks", async () => {
@@ -47,6 +49,7 @@ describe("engineering expired lease recovery", () => {
     const sql = mockSql([]);
     await expect(recoverExpiredEngineeringLeases(sql, 0)).rejects.toThrow("engineering_lease_recovery_batch_invalid");
     await expect(recoverExpiredEngineeringLeases(sql, 26)).rejects.toThrow("engineering_lease_recovery_batch_invalid");
+    await expect(recoverExpiredEngineeringLeases(sql, Number.MAX_SAFE_INTEGER + 1)).rejects.toThrow("engineering_lease_recovery_batch_invalid");
     expect(sql).not.toHaveBeenCalled();
   });
 });
