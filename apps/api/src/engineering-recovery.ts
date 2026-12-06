@@ -6,7 +6,7 @@ const MAX_RECOVERY_BATCH = 25;
 const MAX_RETRY_DELAY_SECONDS = 1800;
 
 export function calculateEngineeringLeaseRetryDelay(attempts: number): number {
-  if (!Number.isInteger(attempts) || attempts < 1) throw new Error("engineering_lease_attempt_invalid");
+  if (!Number.isSafeInteger(attempts) || attempts < 1 || attempts > 1_000_000) throw new Error("engineering_lease_attempt_invalid");
   return Math.min(MAX_RETRY_DELAY_SECONDS, 15 * (2 ** Math.min(7, attempts - 1)));
 }
 
@@ -18,7 +18,7 @@ export async function recoverExpiredEngineeringLeases(
   sql: LearningSql,
   batchSize = MAX_RECOVERY_BATCH,
 ): Promise<{ retried: number; failed: number }> {
-  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > MAX_RECOVERY_BATCH) {
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > MAX_RECOVERY_BATCH) {
     throw new Error("engineering_lease_recovery_batch_invalid");
   }
   const rows = await sql`
