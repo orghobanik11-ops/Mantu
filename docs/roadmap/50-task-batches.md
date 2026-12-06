@@ -298,3 +298,41 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - **25/25 task scopes have implementation/test/documentation foundations recorded; they are not 25 accepted tasks.** These are framework-neutral contracts only; no durable cycle/event persistence, API endpoints, learner UI, scheduler, provider execution, or transactional outbox integration was added.
 - Evidence validation checks structure and declared reliability; it does not independently authenticate the reviewer or prove artifact quality. Durable identity, authorization, replay protection and event atomicity remain service/database responsibilities.
 - Tests are authored but have not been executed in this connected workflow. Hosted CI must run successfully before this batch can be marked verified. No migration, provider activation, secret change, deployment, PR merge or CI bypass was performed.
+
+
+## Batch 10 — Tasks 301–325: Learning-cycle bug fixes and resilience
+
+301. Enforce required start timestamps for active, paused and completed cycles.
+302. Reject terminal timestamps on active and paused cycles.
+303. Reject completed/cancelled timestamp contradictions.
+304. Enforce objective completion timestamp/status consistency.
+305. Reject self-referential objective prerequisites.
+306. Fix malformed null objective records causing validator exceptions.
+307. Fix malformed prerequisite entries causing validator exceptions.
+308. Reject duplicate mastery records for the same objective.
+309. Reject mastery records that reference objectives outside the curriculum.
+310. Guard null/non-object cycle creation input with stable errors.
+311. Guard null/non-object objective-completion input with stable errors.
+312. Remove an unreachable duplicate identifier check from objective start.
+313. Validate objective identifiers before block operations.
+314. Add a retry transition for recoverable in-progress attempts.
+315. Preserve attempt counts when scheduling retries.
+316. Add prerequisite-gated unblock for blocked objectives.
+317. Keep blocked objectives blocked until all prerequisites are complete.
+318. Add owner-scoped single-objective reads with defensive copies.
+319. Add bounded objective pagination (maximum 100 records per page).
+320. Return defensive copies from paginated objective reads.
+321. Bind audit events to the exact cycle identity.
+322. Reject events outside the cycle's creation/update time window.
+323. Reject audit events referencing objectives outside the cycle.
+324. Add regression tests for malformed data, timestamp invariants, retry/unblock, ownership and pagination.
+325. Record remaining persistence, API integration and runtime acceptance gaps.
+
+### Bug-fix and verification status
+
+- Hardened the Learning Cycle validator against malformed nested records and inconsistent lifecycle timestamps.
+- Added explicit mastery-to-curriculum mapping checks to prevent duplicate or unrelated mastery records from silently influencing a cycle.
+- Added retry/unblock contracts and owner-scoped, bounded read helpers.
+- Added regression coverage for the newly found defects. Test cases are authored but have not been executed in this workflow; CI remains the acceptance gate.
+- These are framework-neutral contracts, not durable transactional persistence. Event uniqueness/replay prevention, database compare-and-swap, authenticated owner identity, API wiring and scheduler integration remain service-level work.
+- **25/25 task scopes have implementation/test/documentation foundations recorded; they are not 25 accepted or CI-verified tasks.** No migrations, deployment, provider activation, secret change, PR merge or CI bypass were performed.
