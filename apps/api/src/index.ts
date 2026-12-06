@@ -148,14 +148,20 @@ export default {
       const identity = await authenticatedUser(request);
       if (!identity) return json({ error: "unauthorized" }, 401);
       const providers = providerStatus(providerEnv(env));
-      const executionEnabled = Boolean(env.DATABASE_URL && env.TASK_QUEUE && providers.active_total > 0);
+      const specialistQueueConfigured = Boolean(env.DATABASE_URL && env.TASK_QUEUE && providers.active_total > 0);
+      const engineeringCodeExecutionEnabled = isEngineeringDispatchAllowed({
+        enabled: env.ENGINEERING_DISPATCH_ENABLED === "true",
+        consumerWired: ENGINEERING_CONSUMER_WIRED,
+        queueConfigured: Boolean(env.ENGINEERING_QUEUE),
+      });
       return json({
         team: MANTU_AGENT_TEAM,
         total_agents: MANTU_AGENT_TEAM.length,
-        runtime_state: executionEnabled ? "queue_backed_code_configured" : "configuration_required",
-        execution_enabled: executionEnabled,
+        runtime_state: specialistQueueConfigured ? "specialist_queue_configured" : "configuration_required",
+        specialist_execution_configured: specialistQueueConfigured,
+        engineering_code_execution_enabled: engineeringCodeExecutionEnabled,
         provider_key_counts: providers,
-        note: "This reports configured bindings only. It does not prove provider credentials are valid or that a queue consumer is healthy. Specialist model tasks return findings; repository-changing coding still requires the isolated Engineering Runner, which is separately gated.",
+        note: "Specialist model tasks can return findings when the platform queue is healthy. Autonomous repository coding remains disabled until the isolated Engineering Runner consumer is implemented, reviewed, and enabled. Binding counts do not validate provider credentials or worker health.",
       });
     }
 
