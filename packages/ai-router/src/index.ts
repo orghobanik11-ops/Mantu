@@ -130,7 +130,8 @@ function parseContent(provider: ProviderName, payload: Record<string, any>): str
   return typeof value === "string" ? value : Array.isArray(value) ? value.map((x: any) => x.text ?? "").join("") : "";
 }
 export async function chat(env: RouterEnv, input: RouteRequest) {
-  const routes = candidates(env, input.provider, input.provider ? input.model : undefined);
+  const normalizedInput = normalizeModelRequest(input, { version: "1" });
+  const routes = candidates(env, normalizedInput.provider, normalizedInput.provider ? normalizedInput.model : undefined);
   if (!routes.length && input.provider === "xai" && env.XAI_API_ENABLED?.toLowerCase() !== "true") throw new Error("xAI API is disabled to prevent unexpected paid usage; enable XAI_API_ENABLED only after confirming API billing or free credits");
   if (!routes.length) throw new Error(input.provider ? `No configured API key for ${input.provider}` : "No AI provider API keys are configured");
   const failures: Failure[] = [];
@@ -149,7 +150,7 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       break;
     }
     try {
-      const response = await callCandidate(route, input, Math.min(8_000, remainingMs));
+      const response = await callCandidate(route, normalizedInput, Math.min(8_000, remainingMs));
       if (!response.ok) {
         const policy = classifyHttp(response);
         const cooldown = response.status === 429 ? retryAfterMs(response, policy.cooldown) : policy.cooldown;
