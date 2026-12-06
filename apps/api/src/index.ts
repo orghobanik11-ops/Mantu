@@ -116,12 +116,15 @@ export default {
     if (url.pathname === "/agents/team" && request.method === "GET") {
       const identity = await authenticatedUser(request);
       if (!identity) return json({ error: "unauthorized" }, 401);
+      const providers = providerStatus(providerEnv(env));
+      const executionEnabled = Boolean(env.DATABASE_URL && env.TASK_QUEUE && providers.active_total > 0);
       return json({
         team: MANTU_AGENT_TEAM,
         total_agents: MANTU_AGENT_TEAM.length,
-        runtime_state: "catalog_only",
-        execution_enabled: false,
-        note: "Agent definitions are registered in code; queue-backed model execution, persistence, and independent workspaces must be wired and verified before these agents are reported as active.",
+        runtime_state: executionEnabled ? "queue_backed_code_configured" : "configuration_required",
+        execution_enabled: executionEnabled,
+        provider_key_counts: providers,
+        note: "This reports configured bindings only. It does not prove provider credentials are valid or that a queue consumer is healthy; use health checks and task execution evidence.",
       });
     }
 
