@@ -99,6 +99,11 @@ function decodeHtmlEntities(value: string): string {
   });
 }
 
+function cleanExtractedText(value: string): string {
+  // Keep ordinary whitespace while removing NUL and non-printing C0/C1 controls.
+  return value.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]/g, "");
+}
+
 function extractText(raw: string, contentType: string): { title: string; content: string } {
   if (contentType.includes("text/plain")) {
     const content = raw.replace(/\r/g, "").trim();
@@ -114,7 +119,7 @@ function extractText(raw: string, contentType: string): { title: string; content
     .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/article|\/section)[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, " "))
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
-  return { title, content };
+  return { title: cleanExtractedText(title), content: safeContent };
 }
 
 export async function fetchLearningSource(
@@ -146,7 +151,15 @@ export async function fetchLearningSource(
       discardResponseBody(response);
       return { ok: false, uri: url.toString(), error: "source_content_type_unsupported" };
     }
-    const raw = await readBounded(response);
+    let raw: string;
+    try {
+      raw = await readBounded(response);
+    } catch (error) {
+      if (error instanceof Error && error.message === "source_empty_body") {
+        return { ok: false, uri: url.toString(), error: "source_empty_body" };
+      }
+      throw error;
+    }
     const extracted = extractText(raw, contentType === "application/xhtml+xml" ? "text/html" : contentType);
     if (extracted.content.length < 80) return { ok: false, uri: url.toString(), error: "source_text_too_short" };
     const content = extracted.content.slice(0, 20_000);
@@ -166,7 +179,8 @@ export async function fetchLearningSource(
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    return { ok: false, uri: url.toString(), error: message === "source_too_large" ? message : "source_fetch_failed" };
+    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    return { ok: false, uri: url.toString(), error: message === "source_too_large" ? message : timedOut ? "source_fetch_timeout" : "source_fetch_failed" };
   }
 }
 
