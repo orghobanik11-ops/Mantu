@@ -229,6 +229,83 @@ export function validateCycleEventForCycle(input: unknown, cycle: LearningCycle)
   return true;
 }
 
+export type CycleCommandEnvelope = {
+  ownerId: string;
+  cycleId: string;
+  eventId: string;
+  expectedVersion: number;
+  type: CycleEvent["type"];
+  occurredAt: string;
+  objectiveId?: string;
+};
+
+/** Validates a command before an API/database layer attempts compare-and-swap. */
+export function validateCycleCommandEnvelope(input: unknown, expectedOwnerId: string): input is CycleCommandEnvelope {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const command = input as CycleCommandEnvelope;
+  const objectiveEvent = ["objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled"].includes(command.type);
+  const knownType = ["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"].includes(command.type);
+  return validId(expectedOwnerId) && command.ownerId === expectedOwnerId &&
+    validId(command.cycleId) && validId(command.eventId) && Number.isSafeInteger(command.expectedVersion) &&
+    command.expectedVersion >= 1 && knownType && validDate(command.occurredAt) &&
+    (objectiveEvent ? validId(command.objectiveId) : command.objectiveId === undefined);
+}
+
+/** A stable key for a unique owner/cycle/event tuple; persistence must enforce uniqueness. */
+export function cycleEventIdempotencyKey(ownerId: string, cycleId: string, eventId: string): string {
+  if (![ownerId, cycleId, eventId].every(validId)) throw new Error("learning_cycle_idempotency_identity_invalid");
+  return `cycle-event:${ownerId.toLowerCase()}:${cycleId.toLowerCase()}:${eventId.toLowerCase()}`;
+}
+
+/** Checks optimistic-concurrency and lifecycle preconditions without mutating the aggregate. */
+export function canApplyCycleCommand(cycle: LearningCycle, command: unknown, expectedOwnerId: string): { accepted: boolean; reason: string | null } {
+  if (!validateLearningCycle(cycle)) return { accepted: false, reason: "cycle_invalid" };
+  if (!validateCycleCommandEnvelope(command, expectedOwnerId)) return { accepted: false, reason: "command_invalid" };
+  if (cycle.ownerId !== expectedOwnerId || command.ownerId !== cycle.ownerId || command.cycleId !== cycle.id) return { accepted: false, reason: "owner_or_cycle_mismatch" };
+  if (command.expectedVersion !== cycle.version) return { accepted: false, reason: "version_conflict" };
+  if (isLearningCycleTerminal(cycle)) return { accepted: false, reason: "cycle_terminal" };
+  if (Date.parse(command.occurredAt) < Date.parse(cycle.updatedAt)) return { accepted: false, reason: "command_timestamp_stale" };
+  if (command.objectiveId && !cycle.objectiveIds.some(id => id.toLowerCase() === command.objectiveId!.toLowerCase())) return { accepted: false, reason: "objective_not_in_cycle" };
+  return { accepted: true, reason: null };
+}
+
+/** Validates a bounded chronological event batch before a repository persists it. */
+export function validateCycleEventBatch(input: unknown, cycle: LearningCycle, maxEvents = 500): { valid: boolean; reasons: string[] } {
+  if (!validateLearningCycle(cycle) || !Array.isArray(input) || !Number.isSafeInteger(maxEvents) || maxEvents < 1 || maxEvents > 500 || input.length > maxEvents) {
+    return { valid: false, reasons: ["learning_cycle_event_batch_invalid"] };
+  }
+  const reasons: string[] = [];
+  const ids = new Set<string>();
+  let previousAt = Number.NEGATIVE_INFINITY;
+  for (const value of input) {
+    if (!validateCycleEventForCycle(value, cycle)) { reasons.push("learning_cycle_event_batch_binding_invalid"); continue; }
+    const item = value as CycleEvent;
+    const id = item.id.toLowerCase();
+    const occurredAt = Date.parse(item.occurredAt);
+    if (ids.has(id)) reasons.push("learning_cycle_event_batch_duplicate_id");
+    if (occurredAt < previousAt) reasons.push("learning_cycle_event_batch_out_of_order");
+    ids.add(id);
+    previousAt = occurredAt;
+  }
+  return { valid: reasons.length === 0, reasons: [...new Set(reasons)] };
+}
+
+/** Returns an owner-scoped, immutable-by-copy checkpoint for recovery and UI polling. */
+export function buildCycleCheckpoint(cycle: LearningCycle, ownerId: string): {
+  cycleId: string; version: number; status: CycleStatus; updatedAt: string;
+  total: number; completed: number; ready: number; inProgress: number; blocked: number;
+  nextObjectiveId: string | null;
+} {
+  if (!validateLearningCycle(cycle).valid || cycle.ownerId !== ownerId) throw new Error("learning_cycle_owner_mismatch");
+  const count = (status: CycleObjectiveStatus) => cycle.objectives.filter(item => item.status === status).length;
+  const next = cycle.objectives.find(item => item.status === "in_progress" || item.status === "ready");
+  return {
+    cycleId: cycle.id, version: cycle.version, status: cycle.status, updatedAt: cycle.updatedAt,
+    total: cycle.objectives.length, completed: count("completed"), ready: count("ready"),
+    inProgress: count("in_progress"), blocked: count("blocked"), nextObjectiveId: next?.objectiveId ?? null,
+  };
+}
+
 export function isLearningCycleTerminal(cycle: LearningCycle): boolean {
   if (!validateLearningCycle(cycle).valid) throw new Error("learning_cycle_invalid");
   return cycle.status === "completed" || cycle.status === "cancelled";
