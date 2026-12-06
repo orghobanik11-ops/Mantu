@@ -81,8 +81,13 @@ function extractText(raw: string, contentType: string): { title: string; content
     const content = raw.replace(/\r/g, "").trim();
     return { title: "", content };
   }
-  const title = raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
-    ?.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) ?? "";
+  const titleRaw = raw.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1] ?? "";
+  const title = titleRaw.replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'")
+    .replace(/&#(\\d+);/g, (entity, code: string) => decodeNumericEntity(entity, code, 10))
+    .replace(/&#x([0-9a-f]+);/gi, (entity, code: string) => decodeNumericEntity(entity, code, 16))
+    .replace(/\\s+/g, " ").trim().slice(0, 300);
   const content = raw
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<(script|style|noscript|svg|iframe|object|template)[^>]*>[\s\S]*?<\/\1>/gi, " ")
