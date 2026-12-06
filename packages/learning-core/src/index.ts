@@ -431,3 +431,5 @@ export function validateSandboxCodeArtifacts(artifacts: unknown): { accepted: bo
 export * from "./source-discovery";
 
 export * from "./learning-progression";
+
+export * from "./skill-publication";
