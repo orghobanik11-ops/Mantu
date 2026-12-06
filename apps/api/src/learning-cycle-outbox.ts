@@ -1,9 +1,6 @@
-type QueryResult<Row> = { rows: Row[]; rowCount: number | null };
-type OutboxSqlClient = {
-  query<Row = Record<string, unknown>>(text: string, values?: unknown[]): Promise<QueryResult<Row>>;
-  release(): void;
-};
-export type LearningCycleOutboxPool = { connect(): Promise<OutboxSqlClient> };
+import { connectLearningCycleClient, releaseLearningCycleClient, type LearningCycleSqlClient, type LearningCycleSqlPool } from "./learning-cycle-pool";
+type OutboxSqlClient = LearningCycleSqlClient;
+export type LearningCycleOutboxPool = LearningCycleSqlPool;
 export type LearningCycleQueue = {
   send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void>;
 };
@@ -78,7 +75,7 @@ export async function dispatchLearningCycleOutbox(input: {
       !Number.isInteger(batchSize) || batchSize < 1 || batchSize > MAX_BATCH) {
     throw new Error("learning_cycle_outbox_dispatch_input_invalid");
   }
-  const client = await pool.connect();
+  const client = await connectLearningCycleClient(pool);
   let rows: ClaimedOutboxRow[] = [];
   let exhaustedCount = 0;
   try {
@@ -124,7 +121,7 @@ export async function dispatchLearningCycleOutbox(input: {
     try { await client.query("rollback"); } catch { /* preserve original failure */ }
     throw error;
   } finally {
-    client.release();
+    releaseLearningCycleClient(client);
   }
 
   let sent = 0, deferred = 0, dead = exhaustedCount;
@@ -142,7 +139,7 @@ export async function dispatchLearningCycleOutbox(input: {
              and lease_expires_at > clock_timestamp()`,
           [row.id, row.lease_token]);
         if (poisoned.rowCount === 1) dead += 1; else deferred += 1;
-      } finally { poisonClient.release(); }
+      } finally { releaseLearningCycleClient(poisonClient); }
       continue;
     }
     const message = {
@@ -173,7 +170,7 @@ export async function dispatchLearningCycleOutbox(input: {
         if (failed.rowCount === 1) {
           if (Number(row.attempts) >= MAX_ATTEMPTS) dead += 1; else deferred += 1;
         } else deferred += 1;
-      } finally { failedClient.release(); }
+      } finally { releaseLearningCycleClient(failedClient); }
       continue;
     }
     // A successful send followed by an acknowledgement/database failure is
@@ -189,7 +186,7 @@ export async function dispatchLearningCycleOutbox(input: {
            and lease_expires_at > clock_timestamp()`,
         [row.id, row.lease_token]);
       if (ack.rowCount === 1) sent += 1; else deferred += 1;
-    } finally { ackClient.release(); }
+    } finally { releaseLearningCycleClient(ackClient); }
   }
   return { sent, deferred, dead };
 }
