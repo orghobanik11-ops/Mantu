@@ -41,7 +41,7 @@ describe("Learning Cycle transaction-capable pool boundary", () => {
     const pool = new Pool();
     const client = await connectLearningCycleClient(pool);
     expect(client).toBeTruthy();
-    releaseLearningCycleClient(client);
+    await releaseLearningCycleClient(client);
     expect(pool.released).toBe(1);
   });
   it("runs all transactional statements on one client and commits", async () => {
@@ -96,8 +96,22 @@ describe("Learning Cycle transaction-capable pool boundary", () => {
     await expect(withLearningCycleClient(pool, null as unknown as () => Promise<void>)).rejects.toThrow("learning_cycle_pool_callback_invalid");
     expect(pool.released).toBe(0);
   });
-  it("normalizes client release failure without exposing driver details", () => {
-    const released = releaseLearningCycleClient({ query: vi.fn(), release: () => { throw new Error("secret"); } });
-    expect(released).toBe(false);
+  it("normalizes synchronous and asynchronous release failures without exposing driver details", async () => {
+    const syncFailure = await releaseLearningCycleClient({ query: vi.fn(), release: () => { throw new Error("secret"); } });
+    const asyncFailure = await releaseLearningCycleClient({ query: vi.fn(), release: async () => { throw new Error("secret"); } });
+    expect(syncFailure).toBe(false);
+    expect(asyncFailure).toBe(false);
+  });
+
+  it("awaits asynchronous client release before returning", async () => {
+    const pool = new Pool();
+    let ended = false;
+    const original = pool.connect.bind(pool);
+    pool.connect = async () => {
+      const client = await original();
+      return { ...client, release: async () => { await Promise.resolve(); ended = true; } };
+    };
+    await withLearningCycleClient(pool, async () => "done");
+    expect(ended).toBe(true);
   });
 });
