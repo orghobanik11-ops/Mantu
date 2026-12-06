@@ -1,0 +1,42 @@
+# Batch 14 — Tasks 401–425: Learning Cycle outbox delivery
+
+401. Align database cycle/event identifiers with Learning Core's bounded slug identifiers; reserve UUID validation for owner identity and lease tokens.
+402. Rebuild the unapplied migration with matching aggregate/event/outbox key types and explicit event vocabulary constraints.
+403. Enforce event JSON identity/type consistency against relational columns.
+404. Add transactional outbox lease state invariants for leased and delivered records.
+405. Add bounded diagnostic error codes to outbox records; never persist raw queue/provider exceptions.
+406. Claim due outbox rows atomically with `FOR UPDATE SKIP LOCKED`.
+407. Expire and reclaim stale leases using database clock time.
+408. Bound each dispatch invocation to at most ten records.
+409. Increment attempts atomically when acquiring a lease.
+410. Generate a unique fencing token for each lease.
+411. Commit the claim transaction before making external queue calls.
+412. Include stable idempotency key and event identity in queue messages.
+413. Require downstream consumers to deduplicate by idempotency key (at-least-once delivery).
+414. Acknowledge only when row ID, current lease token and unexpired lease all match.
+415. Apply bounded exponential backoff after queue send failures.
+416. Move exhausted deliveries to a terminal dead state.
+417. Preserve lease expiry after an uncertain successful-send/database-ack failure.
+418. Dead-letter malformed event payloads instead of retrying poison records forever.
+419. Keep queue payloads bounded to the event envelope; do not include aggregate snapshots or secrets.
+420. Keep queue publishing opt-in and unbound from Worker routes/schedules in this batch.
+421. Add regression coverage for transaction order, SKIP LOCKED, stable idempotency, lease fencing and bounded batch.
+422. Add regression coverage for queue failures, retry delay, exhaustion and stale acknowledgements.
+423. Add regression coverage for uncertain acknowledgements and poison payload handling.
+424. Document at-least-once delivery, deduplication obligations, lease expiry and operational recovery.
+425. Record CI/database integration limitations and retain explicit approval gates for migration/deployment.
+
+## Implementation evidence
+
+- Corrected the unapplied migration `009_learning_cycle_store.sql`: cycle/event IDs are text slugs as required by Learning Core, while authenticated owner IDs remain UUIDs. Added event type/payload consistency, outbox lease-state constraints, bounded error storage, and an append-only event log for the application role.
+- Corrected the Neon repository adapter to validate owner UUIDs separately from cycle/event slugs. Database lookups and keyset pagination no longer cast domain IDs to UUID. Added record-level validation before event/outbox writes.
+- Added `apps/api/src/learning-cycle-outbox.ts`: atomic SKIP LOCKED claims, short claim transaction, per-lease fencing tokens, bounded batch size, queue send outside the transaction, fenced acknowledgements, exponential retry, terminal dead-letter handling and poison-payload handling.
+- The dispatcher preserves a leased row after an uncertain successful-send/failed-ack path; lease expiry enables at-least-once retry and downstream idempotency prevents duplicate effects.
+- Added `apps/api/src/learning-cycle-outbox.test.ts` with 11 focused cases, plus two slug-identifier adapter regression cases in `learning-cycle-neon-store.test.ts`. Tests are authored, not executed.
+- No live queue binding, scheduled trigger, API route, Neon Pool construction, consumer deduplication handler or migration application was added. The dispatcher is an injected module only.
+- Acceptance still requires a real Neon concurrency/integration test, queue consumer deduplication proof, Worker runtime compatibility review, successful CI, independent review and explicit deployment/migration approval.
+
+## Validation snapshot
+
+- No test execution evidence is available for this batch. Prior GitHub Actions failures returned empty job lists; do not interpret them as a green or confirmed code failure.
+- Migration `009` remains unapplied. PR #5 remains Draft/Open. No secrets, queue bindings, routes, schedules or production resources were changed.
