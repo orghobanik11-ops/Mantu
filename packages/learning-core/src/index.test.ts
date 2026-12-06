@@ -534,12 +534,10 @@ describe("practical review independence and metadata", () => {
   });
 
   it("rejects control characters in concerns and limitations", () => {
-    const badConcern = review("reviewer-a", "gemini", 90);
-    badConcern.majorConcerns = ["bad\u0007concern"];
+    const badConcern = { ...review("reviewer-a", "gemini", 90), majorConcerns: ["bad\u0007concern"] };
     expect(summarizePracticalReviews([badConcern, review("reviewer-b", "xai", 90)]).reasons)
       .toContain("needs_two_independent_reviews");
-    const badLimitation = review("reviewer-a", "gemini", 90);
-    badLimitation.limitations = ["bad\u001flimitation"];
+    const badLimitation = { ...review("reviewer-a", "gemini", 90), limitations: ["bad\u001flimitation"] };
     expect(summarizePracticalReviews([badLimitation, review("reviewer-b", "xai", 90)]).reasons)
       .toContain("needs_two_independent_reviews");
   });
