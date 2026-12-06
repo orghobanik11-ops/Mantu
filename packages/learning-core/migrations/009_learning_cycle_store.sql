@@ -62,7 +62,7 @@ create table if not exists learning.learning_cycle_outbox (
   unique (owner_user_id, cycle_id, event_id),
   foreign key (owner_user_id, cycle_id, event_id)
     references learning.learning_cycle_events(owner_user_id, cycle_id, event_id) on delete cascade,
-  check ((status = 'leased') = (lease_token is not null and lease_expires_at is not null)),
+  check ((status = 'leased' and lease_token is not null and lease_expires_at is not null)\n      or (status <> 'leased' and lease_token is null and lease_expires_at is null)),
   check ((status = 'delivered') = (delivered_at is not null))
 );
 
