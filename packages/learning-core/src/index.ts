@@ -49,8 +49,8 @@ export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { acc
   if (!Number.isFinite(candidate.confidence) || candidate.confidence < 0 || candidate.confidence > 1) reasons.push("confidence_out_of_range");
   if (candidate.verification === "unverified" || candidate.verification === "rejected") reasons.push("not_verified");
   const validSources = sources.filter(source => !!source && typeof source === "object" &&
-    typeof source.title === "string" && typeof source.retrievedAt === "string");
-  if (validSources.length !== sources.length || validSources.some(source => !source.title.trim() || !source.retrievedAt.trim())) {
+    typeof source.id === "string" && !!source.id.trim() && typeof source.kind === "string" && ["documentation", "research", "repository", "educational_media", "teacher_model", "practical_test"].includes(source.kind) && typeof source.title === "string" && typeof source.retrievedAt === "string");
+  if (validSources.length !== sources.length || validSources.some(source => !source.title.trim() || !source.retrievedAt.trim() || !Number.isFinite(Date.parse(source.retrievedAt)))) {
     reasons.push("incomplete_source_metadata");
   }
   if (candidate.verification === "corroborated") {
@@ -66,7 +66,7 @@ export function summarizeDebate(positions: DebatePosition[]) {
   const valid = Array.isArray(positions) ? positions.filter(position =>
     !!position && typeof position === "object" &&
     typeof position.participant === "string" && !!position.participant.trim() &&
-    typeof position.claim === "string" &&
+    typeof position.claim === "string" && !!position.claim.trim() &&
     Array.isArray(position.evidenceSourceIds) &&
     position.evidenceSourceIds.every(id => typeof id === "string") &&
     Array.isArray(position.uncertainty) &&
@@ -79,7 +79,7 @@ export function summarizeDebate(positions: DebatePosition[]) {
 }
 export function buildFoundationalCurriculum(topic: string): CurriculumUnit[] {
   const normalized = topic.trim();
-  if (!normalized) throw new Error("topic_required");
+  if (typeof topic !== "string" || !normalized || normalized.length > 180 || /[\u0000-\u001f]/.test(normalized)) throw new Error("topic_required");
   return [
     { title: `${normalized}: fundamentals`, objective: "Define core terms, concepts and boundaries.", prerequisites: [], level: 0, practiceTasks: ["Explain key terms without notes", "Identify common misconceptions"] },
     { title: `${normalized}: working principles`, objective: "Explain mechanisms and relationships between core concepts.", prerequisites: ["fundamentals"], level: 1, practiceTasks: ["Answer why/how questions", "Describe the process"] },
@@ -108,16 +108,16 @@ export type WorkerLease = { workerId: string; expiresAt: string };
 /** Stable key prevents duplicate learning tasks when schedulers retry enqueue operations. */
 export function createLearningIdempotencyKey(ownerId: string, topicId: string, jobType: string, curriculumVersion: number): string {
   const parts = [ownerId, topicId, jobType];
-  if (!parts.every(value => typeof value === "string" && !!value.trim() && !value.includes(":")) ||
+  if (!parts.every(value => typeof value === "string" && !!value.trim() && value.length <= 160 && !/[\u0000-\u001f]/.test(value) && !value.includes(":")) ||
       !Number.isInteger(curriculumVersion) || curriculumVersion < 1) {
     throw new Error("invalid_learning_idempotency_parts");
   }
   return [...parts.map(value => value.trim()), curriculumVersion].join(":");
 }
 export function calculateLearningRetryDelay(attempt: number, policy: LearningRetryPolicy): number {
-  if (!Number.isInteger(attempt) || attempt < 1 || !Number.isInteger(policy.maxAttempts) || policy.maxAttempts < 1 ||
-      !Number.isFinite(policy.baseDelaySeconds) || policy.baseDelaySeconds < 1 ||
-      !Number.isFinite(policy.maxDelaySeconds) || policy.maxDelaySeconds < policy.baseDelaySeconds) {
+  if (!Number.isInteger(attempt) || attempt < 1 || !Number.isInteger(policy.maxAttempts) || policy.maxAttempts < 1 || policy.maxAttempts > 20 ||
+      !Number.isFinite(policy.baseDelaySeconds) || policy.baseDelaySeconds < 1 || policy.baseDelaySeconds > 3600 ||
+      !Number.isFinite(policy.maxDelaySeconds) || policy.maxDelaySeconds < policy.baseDelaySeconds || policy.maxDelaySeconds > 86400) {
     throw new Error("invalid_learning_retry_policy");
   }
   if (attempt >= policy.maxAttempts) return 0;
@@ -125,7 +125,7 @@ export function calculateLearningRetryDelay(attempt: number, policy: LearningRet
 }
 export function isLearningLeaseExpired(lease: WorkerLease, now = Date.now()): boolean {
   if (!lease || typeof lease !== "object" || typeof lease.workerId !== "string" ||
-      !lease.workerId.trim() || typeof lease.expiresAt !== "string" || !Number.isFinite(now)) return true;
+      !lease.workerId.trim() || lease.workerId.length > 160 || typeof lease.expiresAt !== "string" || lease.expiresAt.length > 64 || !Number.isFinite(now)) return true;
   const expiry = Date.parse(lease.expiresAt);
   return !Number.isFinite(expiry) || expiry <= now;
 }
@@ -163,7 +163,7 @@ export function parseAssessmentDraft(raw: string): { title: string; instructions
     if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("assessment_question_invalid");
     const question = item as Record<string, unknown>;
     if (typeof question.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(question.id) || ids.has(question.id)) throw new Error("assessment_question_id_invalid");
-    ids.add(question.id);
+    ids.add(question.id.toLowerCase());
     if (typeof question.prompt !== "string" || !question.prompt.trim() || question.prompt.length > 1200) throw new Error("assessment_question_prompt_invalid");
     if (!Array.isArray(question.options) || question.options.length < 2 || question.options.length > 6 ||
         question.options.some(option => typeof option !== "string" || !option.trim() || option.length > 300) ||
@@ -279,7 +279,7 @@ export function parsePracticalChallengeDraft(raw: string): PracticalChallenge {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("practical_rubric_dimension_invalid");
     const dimension = value as Record<string, unknown>;
     if (typeof dimension.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(dimension.id) || rubricIds.has(dimension.id)) throw new Error("practical_rubric_id_invalid");
-    rubricIds.add(dimension.id);
+    rubricIds.add(dimension.id.toLowerCase());
     if (typeof dimension.description !== "string" || !dimension.description.trim() || dimension.description.length > 500) throw new Error("practical_rubric_description_invalid");
     if (!Number.isInteger(dimension.weight) || Number(dimension.weight) < 1 || Number(dimension.weight) > 100) throw new Error("practical_rubric_weight_invalid");
     return { id: dimension.id, description: dimension.description.trim(), weight: Number(dimension.weight) };
@@ -297,7 +297,7 @@ export function validatePracticalSubmission(challenge: PracticalChallenge, artif
       new Set(challenge.tasks.map(task => task.id.toLowerCase())).size !== challenge.tasks.length) {
     return { accepted: false, reasons: ["practical_challenge_invalid"] };
   }
-  if (!Array.isArray(artifacts) || artifacts.length !== challenge.tasks.length) return { accepted: false, reasons: ["practical_artifacts_incomplete"] };
+  if (!Array.isArray(artifacts) || artifacts.length !== challenge.tasks.length || artifacts.some(item => !item || typeof item !== "object" || Array.isArray(item))) return { accepted: false, reasons: ["practical_artifacts_incomplete"] };
   const expected = new Set(challenge.tasks.map(task => task.id.toLowerCase()));
   const seen = new Set<string>();
   let totalArtifactCharacters = 0;
@@ -335,7 +335,7 @@ export function summarizePracticalReviews(reviews: PracticalReview[], threshold 
     Number.isFinite(review.score) && review.score >= 0 && review.score <= 100 &&
     Array.isArray(review.evidence) && review.evidence.length > 0 &&
     review.evidence.every(item => typeof item === "string" && !!item.trim()) &&
-    Array.isArray(review.majorConcerns) && Array.isArray(review.limitations)
+    Array.isArray(review.majorConcerns) && review.majorConcerns.every(item => typeof item === "string" && !!item.trim()) &&\n    Array.isArray(review.limitations) && review.limitations.every(item => typeof item === "string" && !!item.trim())
   ) : [];
   const reviewerKey = (review: PracticalReview) => review.reviewerId.trim().toLowerCase();
   const providerKey = (review: PracticalReview) => review.provider.trim().toLowerCase();
