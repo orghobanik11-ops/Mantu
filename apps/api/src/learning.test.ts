@@ -524,6 +524,40 @@ describe("Learning Master practical assessment API", () => {
     expect(save?.values).toContain(token);
   });
 
+  it("does not overwrite a practical review after its claim token is superseded", async () => {
+    const assessmentId = "00000000-0000-4000-8000-000000000024";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("returning id, questions, answers, evaluation")) return [{
+        id: assessmentId, questions: practicalChallenge.tasks, answers: practicalArtifacts,
+        evaluation: { title: practicalChallenge.title, instructions: practicalChallenge.instructions,
+          rubric: practicalChallenge.rubric, practical_status: "reviewing", skill_id: "00000000-0000-4000-8000-000000000011" },
+      }];
+      if (query.includes("with saved as")) return [];
+      return [];
+    });
+    vi.mocked(chat).mockImplementation(async (_env: any, options: any) => ({
+      provider: options.provider, model: options.model,
+      content: JSON.stringify({ score: 95, evidence: ["if (!input)"], majorConcerns: [], limitations: [] }),
+    } as any));
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/practical-assessments/" + assessmentId + "/review", { method: "POST" },
+    ), { LEARNING_DATABASE_URL: "postgres://learning" },
+    { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(409);
+    expect((await response!.json() as any).error).toBe("practical_review_already_recorded");
+    const claim = calls.find(call => call.query.includes("review_claim_token"));
+    const save = calls.find(call => call.query.includes("with saved as"));
+    const token = claim?.values.find(value => typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value));
+    expect(token).toBeDefined();
+    expect(save?.query).toContain("evaluation->>'review_claim_token'");
+    expect(save?.values).toContain(token);
+    expect(calls.some(call => call.query.includes("update learning.skills"))).toBe(false);
+  });
+
   it("prevents concurrent duplicate review requests from calling teachers twice", async () => {
     const assessmentId = "00000000-0000-4000-8000-000000000018";
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
