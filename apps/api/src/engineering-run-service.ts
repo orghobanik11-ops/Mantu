@@ -1,4 +1,4 @@
-import type { NativeEngineeringPlan } from "@mantu/orchestrator";
+import { MANTU_AGENT_TEAM, type NativeEngineeringPlan } from "@mantu/orchestrator";
 import type { LearningSql } from "./engineering-worker.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -27,7 +27,9 @@ export async function createNativeEngineeringRun(
   }
   const seen = new Set<string>();
   const taskRows = plan.tasks.map((task, index) => {
+    const knownAgent = task && MANTU_AGENT_TEAM.find((agent) => agent.id === task.agentId);
     if (!task || task.sequence !== index || typeof task.agentId !== "string"
+      || !knownAgent || JSON.stringify(task.allowedPathPatterns) !== JSON.stringify(knownAgent.owns)
       || seen.has(task.agentId) || !Array.isArray(task.allowedPathPatterns)
       || task.allowedPathPatterns.length < 1 || !Array.isArray(task.acceptanceCriteria)
       || task.acceptanceCriteria.length < 1) {
