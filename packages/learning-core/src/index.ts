@@ -100,7 +100,7 @@ export function buildFoundationalCurriculum(topic: string): CurriculumUnit[] {
 }
 /** Model IDs only: credentials remain in server-side provider secrets. */
 export function selectTeacherPanel(teachers: TeacherDescriptor[], roles: TeacherDescriptor["role"][] = ["instructor", "critic", "examiner"]): TeacherDescriptor[] {
-  if (!Array.isArray(teachers) || !Array.isArray(roles) || roles.length > 4) return [];
+  if (!Array.isArray(teachers) || teachers.length > 100 || !Array.isArray(roles) || roles.length > 4) return [];
   const valid = teachers.filter(item => !!item && typeof item === "object" &&
     item.enabled === true && ["gemini", "xai", "openrouter"].includes(item.provider) &&
     typeof item.modelId === "string" && !!item.modelId.trim() &&
@@ -396,6 +396,7 @@ export const PRACTICAL_SANDBOX_POLICY: SandboxExecutionPolicy = Object.freeze({
 });
 export function validateSandboxCodeArtifacts(artifacts: unknown): { accepted: boolean; reasons: string[]; codeArtifacts: SandboxCodeArtifact[] } {
   if (!Array.isArray(artifacts)) return { accepted: false, reasons: ["sandbox_artifacts_invalid"], codeArtifacts: [] };
+  if (artifacts.length > 20) return { accepted: false, reasons: ["sandbox_too_many_code_artifacts"], codeArtifacts: [] };
   const codeArtifacts = artifacts.filter((item): item is SandboxCodeArtifact =>
     !!item && typeof item === "object" && !Array.isArray(item) && (item as Record<string, unknown>).artifactType === "code"
   );
