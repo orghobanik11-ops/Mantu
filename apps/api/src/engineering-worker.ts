@@ -84,6 +84,9 @@ export async function recordEngineeringProviderUsage(
       select v.owner_user_id, v.run_id, v.id, ${usage.provider}, ${usage.modelId}, ${usage.requestId},
         ${cost}::numeric, ${usage.inputTokens ?? null}, ${usage.outputTokens ?? null}
       from valid_lease v
+      inner join learning.engineering_runs budget
+        on budget.id = v.run_id and budget.owner_user_id = v.owner_user_id
+      where budget.budget_used + ${cost}::numeric <= budget.max_provider_cost
       on conflict (run_id, request_id) do nothing
       returning run_id, owner_user_id, cost_usd
     ),
