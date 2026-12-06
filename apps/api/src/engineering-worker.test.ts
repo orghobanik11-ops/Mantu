@@ -135,6 +135,18 @@ describe("engineering provider usage metering", () => {
     expect(query.indexOf("for update of t")).toBeLessThan(query.indexOf("for update of r"));
   });
 
+  it("does not meter a provider call that would exceed the run cost ceiling", async () => {
+    const sql = mockSql([[{ recorded: false, budget_used: "0.99" }]]);
+    await expect(recordEngineeringProviderUsage(
+      sql, { ...lease, run_id: envelope.run_id },
+      { ...usage, requestId: "req-over-budget", costUsd: 0.02 },
+    )).resolves.toEqual({ recorded: false, budgetUsed: 0.99 });
+    const query = (sql.mock.calls[0][0] as TemplateStringsArray).join(" ");
+    expect(query).toContain("budget.budget_used +");
+    expect(query).toContain("budget.max_provider_cost");
+    expect(query).toContain("from valid_lease v");
+  });
+
   it("preserves sub-cent provider costs to eight decimal places", async () => {
     const sql = mockSql([[{ recorded: true, budget_used: "0.00001234" }]]);
     await expect(recordEngineeringProviderUsage(
