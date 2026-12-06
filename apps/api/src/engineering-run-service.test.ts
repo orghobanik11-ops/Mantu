@@ -48,7 +48,7 @@ describe("native engineering run persistence", () => {
     expect(query).toContain("insert into learning.engineering_runs");
     expect(query).toContain("insert into learning.engineering_tasks");
     expect(query).toContain("insert into learning.engineering_task_outbox");
-    expect(query).toContain("allowed_path_patterns");
+    expect(JSON.stringify((sql as any).mock.calls[0])).toContain("allowed_path_patterns");
   });
 
   it("rejects incomplete plans before issuing a database query", async () => {
