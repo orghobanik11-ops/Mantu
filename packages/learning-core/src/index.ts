@@ -50,7 +50,7 @@ export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { acc
   if (candidate.verification === "unverified" || candidate.verification === "rejected") reasons.push("not_verified");
   const validSources = sources.filter(source => !!source && typeof source === "object" &&
     typeof source.id === "string" && !!source.id.trim() && typeof source.kind === "string" && ["documentation", "research", "repository", "educational_media", "teacher_model", "practical_test"].includes(source.kind) && typeof source.title === "string" && typeof source.retrievedAt === "string");
-  if (validSources.length !== sources.length || validSources.some(source => !source.title.trim() || !source.retrievedAt.trim() || !Number.isFinite(Date.parse(source.retrievedAt)))) {
+  if (validSources.length !== sources.length || validSources.some(source => !source.title.trim() || !source.retrievedAt.trim() || !Number.isFinite(Date.parse(source.retrievedAt))) ||\n      new Set(validSources.map(source => source.id.trim().toLowerCase())).size !== validSources.length) {
     reasons.push("incomplete_source_metadata");
   }
   if (candidate.verification === "corroborated") {
