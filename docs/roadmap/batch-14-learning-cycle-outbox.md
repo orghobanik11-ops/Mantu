@@ -38,5 +38,5 @@
 
 ## Validation snapshot
 
-- No test execution evidence is available for this batch. Prior GitHub Actions failures returned empty job lists; do not interpret them as a green or confirmed code failure.
+- Latest Mantu CI run `47659951465` failed at job `146114962932`; the job has `steps: null`, the step endpoint returned an empty list, and the log artifact returned `BlobNotFound`. This provides no evidence that checkout, install, typecheck or tests executed. Treat validation as inconclusive—not green and not a confirmed code failure. Tests in this batch remain authored, not executed.
 - Migration `009` remains unapplied. PR #5 remains Draft/Open. No secrets, queue bindings, routes, schedules or production resources were changed.
