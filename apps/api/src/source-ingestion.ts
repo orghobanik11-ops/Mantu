@@ -76,28 +76,35 @@ function decodeNumericEntity(entity: string, value: string, radix: 10 | 16): str
   return String.fromCodePoint(codePoint);
 }
 
+
+function decodeHtmlEntities(value: string): string {
+  return value.replace(/&(?:nbsp|amp|lt|gt|quot|#39|#\d+|#x[0-9a-f]+);/gi, entity => {
+    const normalized = entity.toLowerCase();
+    if (normalized === "&nbsp;") return " ";
+    if (normalized === "&amp;") return "&";
+    if (normalized === "&lt;") return "<";
+    if (normalized === "&gt;") return ">";
+    if (normalized === "&quot;") return '"';
+    if (normalized === "&#39;") return "'";
+    if (/^&#x/i.test(entity)) return decodeNumericEntity(entity, entity.slice(3, -1), 16);
+    if (/^&#/i.test(entity)) return decodeNumericEntity(entity, entity.slice(2, -1), 10);
+    return entity;
+  });
+}
+
 function extractText(raw: string, contentType: string): { title: string; content: string } {
   if (contentType.includes("text/plain")) {
     const content = raw.replace(/\r/g, "").trim();
     return { title: "", content };
   }
   const titleRaw = raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "";
-  const title = titleRaw.replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'")
-    .replace(/&#(\d+);/g, (entity, code: string) => decodeNumericEntity(entity, code, 10))
-    .replace(/&#x([0-9a-f]+);/gi, (entity, code: string) => decodeNumericEntity(entity, code, 16))
+  const title = decodeHtmlEntities(titleRaw.replace(/<[^>]*>/g, " "))
     .replace(/\s+/g, " ").trim().slice(0, 300);
-  const content = raw
+  const content = decodeHtmlEntities(raw
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<(script|style|noscript|svg|iframe|object|template)[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/article|\/section)[^>]*>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
-    .replace(/&#(\d+);/g, (entity, code: string) => decodeNumericEntity(entity, code, 10))
-    .replace(/&#x([0-9a-f]+);/gi, (entity, code: string) => decodeNumericEntity(entity, code, 16))
-    .replace(/&quot;/gi, '"').replace(/&#39;/g, "'")
+    .replace(/<[^>]+>/g, " "))
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
   return { title, content };
 }
