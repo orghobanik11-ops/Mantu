@@ -72,8 +72,8 @@ describe("Hyperdrive Learning Cycle Pool adapter", () => {
 
   it("rejects malformed query results", async () => {
     const driver = new Driver();
-    driver.query = async () => ({ rows: null as never, rowCount: 0 });
-    const client = await createHyperdriveLearningCyclePool(binding, () => driver).connect();
+    const malformed = { connect: async () => {}, query: async () => ({ rows: null, rowCount: 0 }), end: async () => {} } as unknown as HyperdriveDriverClient;
+    const client = await createHyperdriveLearningCyclePool(binding, () => malformed).connect();
     await expect(client.query("select 1")).rejects.toThrow("learning_cycle_hyperdrive_query_result_invalid");
     await client.release();
   });
@@ -110,8 +110,9 @@ describe("Hyperdrive Learning Cycle Pool adapter", () => {
   it("does not expose the connection string in normalized errors", async () => {
     const driver = new Driver(); driver.failConnect = true;
     const pool = createHyperdriveLearningCyclePool(binding, () => driver);
-    await expect(pool.connect()).rejects.toThrow("postgres://");
-    // The stable error code itself is safe and contains no credential material.
+    await expect(pool.connect()).rejects.toThrow("learning_cycle_hyperdrive_connect_failed");
+    await expect(pool.connect()).rejects.not.toThrow("postgres://");
+    expect(driver.ended).toBe(2);
   });
 
   it("contains asynchronous end failures at the shared release boundary", async () => {
