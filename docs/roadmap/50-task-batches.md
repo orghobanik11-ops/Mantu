@@ -90,3 +90,44 @@ The total project estimate remains provisional at roughly 500–700 engineering 
 - Batch 12: Security hardening, full integration, deployment readiness and end-to-end acceptance.
 
 The later batch themes are intentionally provisional. The baseline audit in Tasks 001–020 may reorder, split, merge or replace tasks when evidence shows a better sequence. Do not preserve the 600 target at the expense of correctness.
+
+## Focused 25-task execution — Tasks 176–200 (Learning Master curriculum and assessment)
+
+### Scope and deliverables
+176. Validate a bounded curriculum graph with deterministic topological ordering.
+177. Reject duplicate, malformed, missing and self-referential prerequisite IDs.
+178. Detect curriculum dependency cycles before scheduling.
+179. Validate objective text, tags, level and estimated effort.
+180. Bound curriculum graph size, prerequisite fan-in and node metadata.
+181. Normalize objective-linked evidence with strict score/reliability/time bounds.
+182. Reject malformed evidence and unknown reviewer/evidence-kind labels.
+183. Deduplicate repeated evidence IDs before calculating mastery.
+184. Calculate weighted objective scores using evidence reliability and evidence type.
+185. Apply bounded reviewer weighting without treating model output as human verification.
+186. Calculate an explicit confidence value separate from the score.
+187. Require multiple independent evidence items before mastery status.
+188. Mark old mastery evidence stale rather than silently retaining mastery.
+189. Require prerequisite mastery and minimum confidence before unlocking dependent objectives.
+190. Select overdue retrieval reviews before introducing new objectives.
+191. Select learn/practice/remediate/review actions from the learner's evidence state.
+192. Add a bounded spaced-repetition schedule with ease and interval limits.
+193. Reset repetition progress after unsuccessful recall.
+194. Validate and normalize learner feedback fields and control characters.
+195. Compare mastery snapshots with conservative improvement/regression thresholds.
+196. Require practical and human evidence before treating a mastery claim as human-review eligible.
+197. Build a bounded assessment blueprint that allocates questions across objectives.
+198. Validate question quality, answer-key bounds, difficulty and objective mapping.
+199. Detect score stagnation from bounded, timestamped learning history without declaring inability.
+200. Calculate transparent curriculum progress and enforce learning-plan time/objective budgets; record validation limitations.
+
+### Implementation evidence
+- Added `packages/learning-core/src/learning-progression.ts` with curriculum DAG validation, normalized evidence, weighted mastery/confidence, stale-evidence handling, prerequisite gating, adaptive action selection, spaced repetition, feedback validation, mastery comparison, human-review eligibility, assessment blueprint/item validation, stagnation detection, progress summaries and plan-budget checks.
+- Added `packages/learning-core/src/learning-progression.test.ts` with 27 focused regression cases covering valid and adversarial graph/evidence/mastery/scheduling/assessment inputs.
+- Exported the new contracts from `packages/learning-core/src/index.ts`.
+- Existing Learning Master contracts in `index.ts` are reused for foundational curriculum generation, quiz draft parsing/grading, practical task/rubric validation and independent teacher review summaries; this batch does not duplicate those implementations.
+
+### Acceptance status and limits
+- **25/25 task scopes have implementation/test foundations recorded**, not 25 accepted tasks. The work is pure domain logic and does not yet persist learner mastery, schedule durable review jobs, personalize against a live learner profile, or wire assessment generation to teacher providers.
+- Mastery scores and thresholds are transparent heuristics, not a scientific certification of expertise. The human-review eligibility helper is a gate signal only; it does not perform a human review.
+- Tests are authored but not executed in this connected workflow. Typecheck/CI acceptance remains unverified.
+- No database migration, production secret, provider activation, merge or deployment was performed.
