@@ -67,4 +67,10 @@ describe("provider catalog contracts", () => {
     expect(() => resolveCatalogModel(DEFAULT_PROVIDER_CATALOG, { ...request, model: "unknown-model" })).toThrow("requested_model_unavailable_or_incompatible");
     expect(() => resolveCatalogModel(DEFAULT_PROVIDER_CATALOG, request, ["vision"])).toThrow("requested_model_unavailable_or_incompatible");
   });
+  it("requires system instructions to precede conversation messages", () => {
+    expect(() => normalizeModelRequest({
+      messages: [{ role: "user", content: "hi" }, { role: "system", content: "late system" }],
+    }, { version: "1" })).toThrow("model_message_order_invalid");
+  });
+
 });
