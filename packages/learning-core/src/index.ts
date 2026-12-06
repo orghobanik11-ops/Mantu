@@ -308,6 +308,7 @@ export function summarizePracticalReviews(reviews: PracticalReview[], threshold 
   const providers = new Set(valid.map(providerKey));
   const models = new Set(valid.map(modelKey));
   if (valid.length < 2 || reviewers.size < 2) reasons.push("needs_two_independent_reviews");
+  if (reviewers.size !== valid.length) reasons.push("duplicate_reviewer_submissions");
   if (providers.size < 2 || models.size < 2) reasons.push("needs_two_independent_providers");
   if (valid.some(review => review.majorConcerns.length > 0)) reasons.push("reviewers_report_major_concerns");
   if (valid.some(review => review.limitations.length > 0)) reasons.push("review_has_unresolved_limitations");
