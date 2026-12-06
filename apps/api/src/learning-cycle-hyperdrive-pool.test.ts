@@ -267,4 +267,38 @@ describe("Hyperdrive Learning Cycle Pool adapter", () => {
     expect(closes).toBe(1);
   });
 
+  it.each([
+    "https://db.example.test/database",
+    "postgres://",
+    "postgres://db.example.test",
+    "postgres://db.example.test/",
+    "postgres://db.example.test/database#fragment",
+    " postgres://db.example.test/database",
+    "postgres://db.example.test/database ",
+    "postgres://db.example.test/database\\n",
+  ])("rejects malformed or non-Postgres connection binding %s", connectionString => {
+    const factory = vi.fn();
+    expect(() => createHyperdriveLearningCyclePool({ connectionString }, factory)).toThrow("learning_cycle_hyperdrive_binding_invalid");
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it("rejects an oversized connection string before invoking the factory", () => {
+    const factory = vi.fn();
+    const connectionString = "postgres://db.example.test/" + "x".repeat(5_000);
+    expect(() => createHyperdriveLearningCyclePool({ connectionString }, factory)).toThrow("learning_cycle_hyperdrive_binding_invalid");
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it("accepts postgres and postgresql URL schemes with query options", async () => {
+    for (const connectionString of [
+      "postgres://user:pass@db.example.test:5432/mantu?sslmode=require",
+      "postgresql://user:pass@db.example.test/mantu?application_name=mantu",
+    ]) {
+      const driver = new Driver();
+      const client = await createHyperdriveLearningCyclePool({ connectionString }, () => driver).connect();
+      expect(driver.connected).toBe(1);
+      await client.release();
+    }
+  });
+
 });
