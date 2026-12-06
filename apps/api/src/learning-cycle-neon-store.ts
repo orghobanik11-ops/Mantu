@@ -1,14 +1,9 @@
 import type { CycleOutboxRecord, LearningCycleRepository, LearningCycleUnitOfWork, StoredCycleEvent } from "@mantu/learning-core";
 import type { CycleEvent, LearningCycle } from "@mantu/learning-core";
+import { connectLearningCycleClient, releaseLearningCycleClient, withLearningCycleTransaction, type LearningCycleSqlClient, type LearningCycleSqlPool } from "./learning-cycle-pool";
 
-type QueryResult<Row> = { rows: Row[]; rowCount: number | null };
-type SqlClient = {
-  query<Row = Record<string, unknown>>(text: string, values?: unknown[]): Promise<QueryResult<Row>>;
-  release(): void;
-};
-export type NeonTransactionalPool = {
-  connect(): Promise<SqlClient>;
-};
+type SqlClient = LearningCycleSqlClient;
+export type NeonTransactionalPool = LearningCycleSqlPool;
 type CycleRow = { aggregate: unknown };
 type EventRow = { event: unknown; command_fingerprint: string };
 
@@ -38,12 +33,7 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
   if (!pool || typeof pool.connect !== "function") throw new Error("learning_cycle_pool_invalid");
   return {
     async transaction<T>(work: (unit: LearningCycleUnitOfWork) => Promise<T>): Promise<T> {
-      const client = await pool.connect();
-      let began = false;
-      try {
-        await client.query("begin");
-        began = true;
-        await client.query("set transaction isolation level read committed");
+      return withLearningCycleTransaction(pool, async client => {
         const unit: LearningCycleUnitOfWork = {
           async getCycleForUpdate(ownerId, cycleId) {
             assertOwnerUuid(ownerId);
@@ -130,18 +120,8 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
             return result.rowCount === 1;
           },
         };
-        const result = await work(unit);
-        await client.query("commit");
-        began = false;
-        return result;
-      } catch (error) {
-        if (began) {
-          try { await client.query("rollback"); } catch { /* preserve original failure */ }
-        }
-        throw error;
-      } finally {
-        client.release();
-      }
+        return work(unit);
+      });
     },
   };
 }
@@ -158,7 +138,7 @@ export async function listNeonLearningCycleEvents(
     assertIdentifier(input.cursor.eventId, "event_id");
     if (!Number.isFinite(Date.parse(input.cursor.occurredAt))) throw new Error("learning_cycle_cursor_invalid");
   }
-  const client = await pool.connect();
+  const client = await connectLearningCycleClient(pool);
   try {
     const result = await client.query<{ event: unknown }>(
       `select event from learning.learning_cycle_events
@@ -176,6 +156,6 @@ export async function listNeonLearningCycleEvents(
       return event;
     });
   } finally {
-    client.release();
+    releaseLearningCycleClient(client);
   }
 }
