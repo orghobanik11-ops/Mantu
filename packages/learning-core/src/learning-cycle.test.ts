@@ -89,7 +89,7 @@ describe("Learning Cycle orchestration", () => {
    expect(validateCycleEvent(e,"owner-1")).toBe(false);
  });
  it("rejects lifecycle audit events carrying an objective identifier", () => {
-   const e={id:"e1",cycleId:"cycle-1",ownerId:"owner-1",type:"started" as const,objectiveId:"basics",occurredAt:now.toISOString()};
+   const e={id:"e1",cycleId:"cycle-1",ownerId:"owner-1",type:"paused" as const,objectiveId:"basics",occurredAt:now.toISOString()};
    expect(validateCycleEvent(e,"owner-1")).toBe(false);
  });
  it("rejects cycle timestamps outside the aggregate update window", () => {
@@ -168,6 +168,11 @@ describe("Learning Cycle orchestration", () => {
  it("rejects an objective command while the cycle is paused", () => {
    const c=pauseLearningCycle(startLearningCycle(cycle(),"owner-1","e1",now).cycle,"owner-1","e2",now).cycle;
    expect(canApplyCycleCommand(c,{ownerId:"owner-1",cycleId:"cycle-1",eventId:"e3",expectedVersion:c.version,type:"objective_started",objectiveId:"basics",occurredAt:now.toISOString()},"owner-1").reason).toBe("command_transition_not_allowed");
+ });
+
+ it("accepts completion events that identify the final completed objective", () => {
+   const e={id:"e1",cycleId:"cycle-1",ownerId:"owner-1",type:"completed" as const,objectiveId:"basics",occurredAt:now.toISOString()};
+   expect(validateCycleEvent(e,"owner-1")).toBe(true);
  });
 
 });
