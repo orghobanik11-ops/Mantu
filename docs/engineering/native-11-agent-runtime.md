@@ -56,11 +56,11 @@ The specialist queue workers currently execute model calls and save their findin
 - Authenticated `GET /engineering/runs/:id` returns run/task progress only to the owning user.
 - The task claim query now returns the persisted specialist metadata to the worker executor. Lease checkpoint updates merge rather than replace the original metadata, and attempts to overwrite reserved scope fields are rejected.
 - Creating a run returns `queued_not_dispatched`. It does not send queue messages or execute repository code while the dispatch gate and isolated runner consumer remain disabled.
-- The dedicated development database currently contains the runs, tasks, outbox, and provider-usage tables. The independent-review and signed-runner evidence tables/functions required by the existing gated commit path are not yet present there; migrations 005–008 still require reviewed application on the isolated development branch before that path can be integration-tested.
+- Applied the reviewed additive migrations 005–008 to the isolated Neon `learning-master-dev` branch only. Verified that `engineering_reviews`, `engineering_runner_attestations`, `engineering_runner_artifacts`, the task-plan trigger, and `finalize_engineering_runner_artifact(...)` now exist. Verified provider usage precision is `numeric(18,8)`. No production/main branch was changed.
 
 ## Next implementation sequence
 
-1. Apply and verify the pending additive engineering migrations on the isolated development branch, then validate the existing runner artifact and review stores against that schema.
+1. Validate the existing runner artifact and review stores end-to-end against the now-prepared isolated development schema.
 2. Complete and independently validate the isolated runner bridge: authenticated task intake, isolated repository checkout, patch generation, patch validation, test execution, signed attestations, and artifact upload.
 3. Add a trusted task executor that consumes the persisted specialist metadata, obtains model-generated patches, and routes each patch through path ownership validation. The durable run/task/outbox persistence and owner-scoped progress API are now implemented.
 4. Wire the queue consumer only after the runner bridge is independently tested and its trust key is configured.
