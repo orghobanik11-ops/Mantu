@@ -22,8 +22,9 @@ function makeAdapter(overrides: Partial<EngineeringGitHubRepositoryAdapter> = {}
         { path: "apps", mode: "040000", type: "tree", sha: "a".repeat(40) },
         { path: "apps/api", mode: "040000", type: "tree", sha: "b".repeat(40) },
         { path: "apps/api/src", mode: "040000", type: "tree", sha: "c".repeat(40) },
-        { path: "apps/api/src/executable.ts", mode: "100755", type: "blob", sha: "d".repeat(40) },
-        { path: "apps/api/src/remove.ts", mode: "100644", type: "blob", sha: "e".repeat(40) },
+        { path: "apps/api/src/routes", mode: "040000", type: "tree", sha: "f".repeat(40) },
+        { path: "apps/api/src/routes/executable.ts", mode: "100755", type: "blob", sha: "d".repeat(40) },
+        { path: "apps/api/src/routes/remove.ts", mode: "100644", type: "blob", sha: "e".repeat(40) },
       ],
     })),
     createBlob: vi.fn(async () => ({ sha: NEW_BLOB })),
@@ -38,12 +39,13 @@ function makeAdapter(overrides: Partial<EngineeringGitHubRepositoryAdapter> = {}
 const validInput = {
   branch: "mantu/engineering/run-123",
   defaultBranch: "main",
+  agentId: "backend_api" as const,
   expectedHeadSha: HEAD,
   commitMessage: "Apply reviewed engineering patch",
   patches: [
-    { path: "apps/api/src/executable.ts", operation: "update", content: "new executable" },
-    { path: "apps/api/src/remove.ts", operation: "delete" },
-    { path: "apps/api/src/new.ts", operation: "add", content: "new file" },
+    { path: "apps/api/src/routes/executable.ts", operation: "update", content: "new executable" },
+    { path: "apps/api/src/routes/remove.ts", operation: "delete" },
+    { path: "apps/api/src/routes/new.ts", operation: "add", content: "new file" },
   ],
 };
 
@@ -139,9 +141,9 @@ describe("engineering GitHub branch executor", () => {
     });
     expect(adapter.createBlob).toHaveBeenCalledTimes(2);
     expect(adapter.createTree).toHaveBeenCalledWith(TREE, [
-      { path: "apps/api/src/executable.ts", mode: "100755", type: "blob", sha: NEW_BLOB },
-      { path: "apps/api/src/remove.ts", mode: "100644", type: "blob", sha: null },
-      { path: "apps/api/src/new.ts", mode: "100644", type: "blob", sha: NEW_BLOB },
+      { path: "apps/api/src/routes/executable.ts", mode: "100755", type: "blob", sha: NEW_BLOB },
+      { path: "apps/api/src/routes/remove.ts", mode: "100644", type: "blob", sha: null },
+      { path: "apps/api/src/routes/new.ts", mode: "100644", type: "blob", sha: NEW_BLOB },
     ]);
     expect(adapter.createCommit).toHaveBeenCalledWith({
       message: validInput.commitMessage,
@@ -153,6 +155,19 @@ describe("engineering GitHub branch executor", () => {
       newSha: NEW_COMMIT,
       expectedSha: HEAD,
     });
+  });
+
+  it("rejects a patch outside the assigned native agent scope before consuming runner evidence", async () => {
+    const adapter = makeAdapter();
+    const reviewed = await withIndependentReviews({
+      ...validInput,
+      patches: [{ path: "apps/web/app/page.tsx", operation: "update", content: "wrong owner" }],
+    });
+    await expect(commitEngineeringPatchesToBranch(adapter, reviewed))
+      .rejects.toThrow("engineering_patch_outside_agent_scope");
+    expect(reviewed.verifyAndRecordRunnerAttestation).not.toHaveBeenCalled();
+    expect(adapter.readBranchHead).not.toHaveBeenCalled();
+    expect(adapter.createBlob).not.toHaveBeenCalled();
   });
 
   it("rejects duplicate attestation IDs before consuming any evidence", async () => {
@@ -303,8 +318,8 @@ describe("engineering GitHub branch executor", () => {
           { path: "apps", mode: "040000", type: "tree", sha: "a".repeat(40) },
           { path: "apps/api", mode: "040000", type: "tree", sha: "b".repeat(40) },
           { path: "apps/api/src", mode: "120000", type: "blob", sha: "c".repeat(40) },
-          { path: "apps/api/src/executable.ts", mode: "100755", type: "blob", sha: "d".repeat(40) },
-          { path: "apps/api/src/remove.ts", mode: "100644", type: "blob", sha: "e".repeat(40) },
+          { path: "apps/api/src/routes/executable.ts", mode: "100755", type: "blob", sha: "d".repeat(40) },
+          { path: "apps/api/src/routes/remove.ts", mode: "100644", type: "blob", sha: "e".repeat(40) },
         ],
       })),
     });
