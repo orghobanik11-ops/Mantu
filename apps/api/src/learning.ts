@@ -1432,7 +1432,9 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       try {
         if (typeof body.uri !== "string" || body.uri.length > 2000) throw new Error("invalid");
         const parsed = new URL(body.uri);
-        if (!["https:", "http:"].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error("invalid");
+        if (!["https:", "http:"].includes(parsed.protocol) || parsed.username || parsed.password ||
+          parsed.hostname.startsWith("[") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(parsed.hostname)) throw new Error("invalid");
+        parsed.hash = "";
         uri = parsed.toString();
       } catch { return json({ error: "source_uri_must_be_http_or_https" }, 400); }
       const excerpt = body.excerpt.trim();
@@ -1451,7 +1453,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
               (owner_user_id, source_kind, uri, title, publisher, license, content_hash, metadata)
             select ${ownerId}::uuid, ${body.source_kind}, ${uri}, ${body.title.trim()},
               ${body.publisher.trim()}, ${typeof body.license === "string" ? body.license.trim().slice(0, 300) : null},
-              ${contentHash}, ${JSON.stringify({ excerpt, submitted_by: "owner_review", fetched_automatically: false })}::jsonb
+              ${contentHash}, ${JSON.stringify({ excerpt, submitted_by: "owner_review", fetched_automatically: false, original_uri: body.uri, canonical_uri: uri, content_trust: "untrusted", instruction_policy: "quoted_data_only", review_queue_state: "pending_review" })}::jsonb
             where exists (
               select 1 from learning.knowledge_items
               where id = ${body.knowledge_id}::uuid and owner_user_id = ${ownerId}::uuid
