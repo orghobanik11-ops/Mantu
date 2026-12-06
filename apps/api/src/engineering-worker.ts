@@ -6,6 +6,12 @@ export type EngineeringQueueEnvelope = { outbox_id: string; owner_user_id: strin
 export type ClaimedEngineeringTask = { task_id: string; run_id: string; owner_user_id: string; lease_token: string; attempts: number; lease_expires_at: string };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function validateLeaseIdentity(task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">): void {
+  if (!task || typeof task !== "object" || !UUID_RE.test(task.task_id) || !UUID_RE.test(task.owner_user_id) || !UUID_RE.test(task.lease_token)) {
+    throw new Error("engineering_lease_identity_invalid");
+  }
+}
+
 
 export type EngineeringProviderUsage = {
   provider: "gemini" | "xai" | "openrouter";
@@ -26,6 +32,9 @@ export async function recordEngineeringProviderUsage(
   task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
   usage: EngineeringProviderUsage,
 ): Promise<{ recorded: boolean; budgetUsed: number }> {
+  validateLeaseIdentity(task);
+  if (!task.run_id || !UUID_RE.test(task.run_id)) throw new Error("engineering_usage_run_id_invalid");
+  if (!usage || typeof usage !== "object") throw new Error("engineering_usage_invalid");
   if (!["gemini", "xai", "openrouter"].includes(usage.provider)) throw new Error("engineering_usage_provider_invalid");
   if (!usage.modelId.trim() || usage.modelId.length > 160 || /[\u0000-\u001f\u007f]/.test(usage.modelId)) {
     throw new Error("engineering_usage_model_invalid");
@@ -100,14 +109,15 @@ export function parseEngineeringQueueEnvelope(value: unknown): EngineeringQueueE
   for (const key of ["owner_user_id", "run_id", "task_id"] as const) {
     if (typeof row[key] !== "string" || !UUID_RE.test(row[key] as string)) throw new Error(`engineering_queue_${key}_invalid`);
   }
-  if (typeof row.idempotency_key !== "string" || row.idempotency_key.length < 1 || row.idempotency_key.length > 300) throw new Error("engineering_queue_idempotency_key_invalid");
+  if (typeof row.idempotency_key !== "string" || !row.idempotency_key.trim() || row.idempotency_key.length > 300 || /[\\u0000-\\u001f\\u007f]/.test(row.idempotency_key)) throw new Error("engineering_queue_idempotency_key_invalid");
   return { outbox_id: row.outbox_id, owner_user_id: row.owner_user_id as string, run_id: row.run_id as string, task_id: row.task_id as string, idempotency_key: row.idempotency_key };
 }
 
 /** Atomically claims a ready task. Every later write must use the returned lease token. */
 export async function claimEngineeringTask(sql: LearningSql, message: EngineeringQueueEnvelope, workerId: string, leaseSeconds = 300): Promise<ClaimedEngineeringTask | null> {
   const envelope = parseEngineeringQueueEnvelope(message);
-  if (!workerId.trim() || workerId.length > 128) throw new Error("engineering_worker_id_invalid");
+  if (typeof workerId !== "string" || !workerId.trim() || workerId.length > 128 || /[\\u0000-\\u001f\\u007f]/.test(workerId)) throw new Error("engineering_worker_id_invalid");
+  validateLeaseIdentity(task);
   if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) throw new Error("engineering_lease_duration_invalid");
   const rows = await sql`
     with candidate as materialized (
@@ -201,7 +211,10 @@ export async function renewEngineeringTaskLease(sql: LearningSql, task: Pick<Cla
 
 /** Saves bounded checkpoints only for the current, unexpired lease owner. */
 export async function saveEngineeringCheckpoint(sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, checkpoint: Record<string, unknown>): Promise<boolean> {
-  const serialized = JSON.stringify(checkpoint);
+  validateLeaseIdentity(task);
+  if (!checkpoint || typeof checkpoint !== "object" || Array.isArray(checkpoint)) throw new Error("engineering_checkpoint_invalid");
+  let serialized: string;
+  try { serialized = JSON.stringify(checkpoint); } catch { throw new Error("engineering_checkpoint_invalid"); }
   if (serialized.length > 30_000) throw new Error("engineering_checkpoint_too_large");
   const rows = await sql`
     with locked_task as materialized (
@@ -239,7 +252,10 @@ export async function completeEngineeringTask(
   sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">,
   result: Record<string, unknown>, commitSha?: string,
 ): Promise<boolean> {
-  const serialized = JSON.stringify(result);
+  validateLeaseIdentity(task);
+  if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("engineering_result_invalid");
+  let serialized: string;
+  try { serialized = JSON.stringify(result); } catch { throw new Error("engineering_result_invalid"); }
   if (serialized.length > 30_000) throw new Error("engineering_result_too_large");
   if (commitSha !== undefined && !/^[a-f0-9]{7,64}$/i.test(commitSha)) throw new Error("engineering_commit_sha_invalid");
   const rows = await sql`
@@ -316,7 +332,8 @@ export async function completeEngineeringTask(
 export async function retryEngineeringTask(
   sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, reason: string, delaySeconds = 30,
 ): Promise<"retry_wait" | "failed" | null> {
-  if (!reason.trim() || reason.length > 1000) throw new Error("engineering_task_error_invalid");
+  validateLeaseIdentity(task);
+  if (typeof reason !== "string" || !reason.trim() || reason.length > 1000 || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(reason)) throw new Error("engineering_task_error_invalid");
   if (!Number.isInteger(delaySeconds) || delaySeconds < 1 || delaySeconds > 1800) throw new Error("engineering_retry_delay_invalid");
   const rows = await sql`
     with candidate as materialized (
