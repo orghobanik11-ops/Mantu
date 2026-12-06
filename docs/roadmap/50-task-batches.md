@@ -1,0 +1,92 @@
+# Mantu final engineering roadmap — 50-task batches
+
+Status: planning baseline, not a completion report.
+
+The total project estimate remains provisional at roughly 500–700 engineering deliverables. The working planning target is 600 tasks in 12 batches of 50. This is not a claim that 600 is exhaustive or that earlier 200 checklist items were 200 completed engineering tasks. Each task must have a concrete code/config/documentation deliverable and acceptance evidence; tests are part of a task's acceptance, not automatically separate tasks.
+
+## Batch execution contract
+
+- Work in batches of 50 numbered engineering tasks.
+- For each task: inspect existing implementation, define acceptance criteria, implement the smallest safe change, add/update tests, run available validation, review the diff, and record evidence.
+- A task is complete only when its acceptance criteria are met. If CI or deployment infrastructure is unavailable, mark validation blocked/unverified rather than passed.
+- Do not count a test case, checklist line, or repeated code edit as a separate engineering task unless it delivers an independently useful capability.
+- Reuse open-source projects only through the policy in [open-source-adoption.md](../architecture/open-source-adoption.md).
+- Never merge, deploy, enable paid providers, add secrets, or apply production migrations without explicit owner approval.
+
+## Batch 1 — Master Brain, orchestration and open-source integration foundation (Tasks 001–050)
+
+### A. Baseline and traceability
+001. Inventory all workspace packages, runtime targets, entrypoints and build scripts.
+002. Map Platform and Learning Master data/control boundaries against the implemented routes.
+003. Map every agent, tool, queue, scheduler and worker to its current implementation status.
+004. Create a route-to-authentication/owner-scope matrix for all API endpoints.
+005. Create a database schema-to-runtime ownership matrix, including dev-only migrations.
+006. Create a feature-flag inventory with default values and activation dependencies.
+007. Create a provider/model capability inventory without conflating API keys with teacher identities.
+008. Create an external-service and secret inventory without exposing secret values.
+009. Establish a capability-level completion ledger with evidence links and blocked states.
+010. Reconcile prior progress counts against actual source, tests, CI and deployment evidence.
+
+### B. Open-source discovery and safe reuse
+011. Verify exact licenses and notices for the first candidate repositories.
+012. Check maintenance/activity and security advisories for each shortlisted candidate.
+013. Check Cloudflare Worker compatibility for candidate orchestration and MCP packages.
+014. Compare LangGraph.js graph semantics with Mantu's current deterministic task planner.
+015. Compare MCP tool/resource/prompt contracts with Mantu's planned connector manager.
+016. Compare Mem0 memory patterns with Mantu's owner-scoped memory and privacy rules.
+017. Review reusable open-source agent skills for provenance, prompt injection and licensing.
+018. Create a pinned third-party dependency and attribution register.
+019. Define a dependency update and vulnerability response process.
+020. Produce an adoption decision for each candidate: adopt, adapt, reference-only or reject.
+
+### C. Master Brain task understanding
+021. Replace keyword-only intent classification with a typed, testable intent contract.
+022. Separate user intent, task category, risk, complexity and execution mode.
+023. Add multilingual intent fixtures covering Bengali and English requests.
+024. Add ambiguity detection that asks only when a missing detail blocks safe execution.
+025. Add explicit user-constraint extraction and persistence per run.
+026. Add task success criteria and expected output contracts.
+027. Add risk classification for read, write, external, destructive and paid actions.
+028. Add approval requirements derived from risk and action scope.
+029. Add a bounded planning-depth policy based on complexity and uncertainty.
+030. Add plan validation for missing outputs, unsafe actions and unbounded scope.
+
+### D. Planning and execution control
+031. Add typed plan nodes for tool calls, agent handoffs, review and user approval.
+032. Add strict schema validation for model-generated plans.
+033. Add maximum task count, depth, fan-out and wall-time limits.
+034. Add deterministic dependency validation and cycle rejection.
+035. Add adaptive concurrency limits based on provider and runtime budgets.
+036. Add fair scheduling so urgent work cannot starve normal tasks indefinitely.
+037. Add cancellation propagation to active child tasks and tool calls.
+038. Add pause/resume semantics with durable checkpoints.
+039. Add retry classification separating transient, deterministic and policy failures.
+040. Add retry budgets and fallback routing without repeating unsafe side effects.
+
+### E. Agent registry and handoffs
+041. Define a versioned specialist-agent manifest and capability schema.
+042. Add agent capability discovery and eligibility checks.
+043. Add explicit input/output schemas for each specialist.
+044. Add typed handoff envelopes with run ID, task ID, provenance and deadline.
+045. Add context minimization so agents receive only task-relevant data.
+046. Add agent-specific tool permissions and deny-by-default access.
+047. Add duplicate handoff/idempotency protection.
+048. Add structured agent result and failure contracts.
+049. Add independent Reviewer contracts and conflict/uncertainty reporting.
+050. Add end-to-end orchestration tests for plan → handoff → result → review → final response.
+
+## Later batch themes (provisional)
+
+- Batch 2: Agent runtime, registry, handoffs, tool permissioning and reviewer.
+- Batch 3: Provider/model registry, routing policies, budgets, evaluation and fallback.
+- Batch 4: Learning Master discovery, ingestion, evidence and source provenance.
+- Batch 5: Learning Master curriculum, teacher panel, debate and assessment.
+- Batch 6: Learning Master practical execution, skill packages and verified publication.
+- Batch 7: Memory, retrieval, knowledge graph and privacy controls.
+- Batch 8: MCP/connectors, browser, files and external tool integrations.
+- Batch 9: Coding/development engine, repository workspace, test runner and preview.
+- Batch 10: Media workflows, voice/desktop and multimodal capabilities.
+- Batch 11: User experience, dashboards, settings, observability and reliability.
+- Batch 12: Security hardening, full integration, deployment readiness and end-to-end acceptance.
+
+The later batch themes are intentionally provisional. The baseline audit in Tasks 001–020 may reorder, split, merge or replace tasks when evidence shows a better sequence. Do not preserve the 600 target at the expense of correctness.
