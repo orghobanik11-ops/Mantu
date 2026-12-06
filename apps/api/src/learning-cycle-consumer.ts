@@ -31,6 +31,7 @@ const EVENT_FIELDS = new Set(["id", "ownerId", "cycleId", "type", "objectiveId",
 function parseLearningCycleDelivery(value: unknown): LearningCycleConsumerMessage {
   let body = value;
   if (typeof body === "string") {
+    if (new TextEncoder().encode(body).byteLength > 16 * 1024) throw new Error("learning_cycle_message_too_large");
     try { body = JSON.parse(body) as unknown; } catch { throw new Error("learning_cycle_message_malformed"); }
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("learning_cycle_message_malformed");
