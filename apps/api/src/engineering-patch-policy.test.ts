@@ -87,7 +87,7 @@ describe("engineering repository patch policy", () => {
       { path: "packages/orchestrator/src/runtime.ts", operation: "add", content: "export {};" },
     ])).toHaveLength(1);
     expect(() => validateEngineeringAgentPatchSet("devops_deployment", [
-      { path: "docs/operations/runbook.md", operation: "add", content: "# Runbook" },
+      { path: "docs/engineering/runbook.md", operation: "add", content: "# Runbook" },
     ])).toThrow("engineering_patch_outside_agent_scope");
   });
 
