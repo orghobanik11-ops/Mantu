@@ -34,6 +34,7 @@ const review = (evaluatorId: string, providerId: string, score = 86) => ({
 describe("Learning Master practical practice and feedback engine", () => {
   it("validates a bounded exercise and 100-point rubric", () => { expect(validatePracticeExercise(exercise).valid).toBe(true); });
   it("rejects invalid rubric totals", () => { expect(validatePracticeExercise({ ...exercise, criteria: exercise.criteria.map(c => ({ ...c, weight: 40 })) }).valid).toBe(false); });
+  it("rejects missing identifiers instead of coercing undefined to text", () => { expect(validatePracticeExercise({ ...exercise, id: undefined }).valid).toBe(false); });
   it("rejects self-referential objective prerequisites", () => { expect(validatePracticeExercise({ ...exercise, prerequisites: ["objective-1"] }).valid).toBe(false); });
   it("creates an owner-scoped attempt with a default attempt number", () => {
     expect(createPracticeAttempt({ ...attempt })).toMatchObject({ state: "assigned", attemptNumber: 1 });
