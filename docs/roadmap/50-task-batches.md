@@ -336,3 +336,44 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - Added regression coverage for the newly found defects. Test cases are authored but have not been executed in this workflow; CI remains the acceptance gate.
 - These are framework-neutral contracts, not durable transactional persistence. Event uniqueness/replay prevention, database compare-and-swap, authenticated owner identity, API wiring and scheduler integration remain service-level work.
 - **25/25 task scopes have implementation/test/documentation foundations recorded; they are not 25 accepted or CI-verified tasks.** No migrations, deployment, provider activation, secret change, PR merge or CI bypass were performed.
+
+## Batch 11 — Tasks 326–350: Learning Cycle integrity and command/event contracts
+
+326. Prevent mastery-based pre-completion when any prerequisite remains incomplete.
+327. Preserve the evidence count supporting mastery-based pre-completion.
+328. Require every ready objective to have completed prerequisites.
+329. Require every completed objective to have completed prerequisites.
+330. Reject locked objectives whose prerequisites are already complete.
+331. Enforce at most one in-progress objective per cycle.
+332. Restrict in-progress objectives to active or paused cycles.
+333. Require at least one attempt for an in-progress objective.
+334. Require evidence support for every completed objective.
+335. Prevent non-completed objectives from retaining mastery-evidence counts.
+336. Reject evidence identifiers reused across multiple objectives.
+337. Bound objective completion timestamps to the aggregate update window.
+338. Bound cycle start timestamps to creation/update timestamps.
+339. Bound cycle completion and cancellation timestamps to the aggregate window.
+340. Validate objective identifiers according to emitted lifecycle event semantics.
+341. Define a bounded, owner-scoped command envelope.
+342. Build stable owner/cycle/event idempotency keys.
+343. Check command owner and cycle identity before a transition.
+344. Reject stale expected versions before a transition.
+345. Reject command objective references outside the cycle.
+346. Enforce lifecycle-specific allowed command transitions.
+347. Validate bounded event batches against their aggregate.
+348. Reject duplicate event IDs in a batch.
+349. Require chronological event ordering and provide an owner-scoped progress checkpoint.
+350. Document the database transaction, uniqueness, outbox and authentication guarantees still required.
+
+### Implementation evidence
+
+- Hardened `packages/learning-core/src/learning-cycle.ts` with prerequisite-aware mastery pre-completion, evidence-count provenance, objective/cycle state invariants, timestamp bounds, event-shape checks, command-envelope validation, stable idempotency-key construction, optimistic-version/lifecycle checks, bounded event-batch validation and owner-scoped checkpoints.
+- Added regression coverage in `packages/learning-core/src/learning-cycle.test.ts`; the file now contains 75 authored test cases covering the new invariants and command/event contracts.
+- Added `docs/architecture/learning-cycle-integrity.md` describing the domain-layer guarantees and the transactional persistence requirements that remain outside these helpers.
+
+### Acceptance status and limits
+
+- **25/25 task scopes have implementation/test/documentation foundations recorded; this is not 25 accepted or verified tasks.** No local test runner is available in this connected workflow, so the 75 test cases are authored but not executed.
+- The command and event helpers do not authenticate owners, persist state, enforce database uniqueness, provide transactions/distributed locks, or atomically write an outbox. These remain mandatory API/repository work.
+- No database migration, API route, scheduler, queue consumer, provider activation, secret change, deployment, PR merge or CI bypass was performed.
+- A successful CI run and independent review are still required before acceptance.
