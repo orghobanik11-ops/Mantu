@@ -247,6 +247,8 @@ export type CycleCommandEnvelope = {
 export function validateCycleCommandEnvelope(input: unknown, expectedOwnerId: string): input is CycleCommandEnvelope {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const command = input as CycleCommandEnvelope;
+  const allowedKeys = new Set(["ownerId", "cycleId", "eventId", "expectedVersion", "type", "occurredAt", "objectiveId"]);
+  if (Object.keys(input).some(key => !allowedKeys.has(key))) return false;
   const objectiveEvent = ["objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled"].includes(command.type);
   const optionalObjectiveEvent = ["started", "completed"].includes(command.type);
   const knownType = ["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"].includes(command.type);
