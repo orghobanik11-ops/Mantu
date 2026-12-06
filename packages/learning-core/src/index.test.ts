@@ -137,6 +137,14 @@ describe("evidence-gated practical assessments", () => {
     invalidWeights.rubric[0].weight = 50;
     expect(() => parsePracticalChallengeDraft(JSON.stringify(invalidWeights))).toThrow("practical_rubric_weights_must_total_100");
   });
+  it("fails closed when a practical submission challenge is malformed", () => {
+    expect(validatePracticalSubmission(null as any, [])).toMatchObject({
+      accepted: false, reasons: ["practical_challenge_invalid"],
+    });
+    expect(validatePracticalSubmission({ ...challenge, tasks: [{ id: "same" }, { id: "same" }] } as any, [])).toMatchObject({
+      accepted: false, reasons: ["practical_challenge_invalid"],
+    });
+  });
   it("requires an artifact for every task and validates secure artifact URLs", () => {
     const parsed = parsePracticalChallengeDraft(JSON.stringify(challenge));
     expect(validatePracticalSubmission(parsed, []).reasons).toContain("practical_artifacts_incomplete");
