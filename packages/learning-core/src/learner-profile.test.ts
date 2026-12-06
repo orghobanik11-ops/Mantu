@@ -76,4 +76,13 @@ describe("learner profile and personalization contracts", () => {
   it("blocks readiness for stale or missing objectives", () => expect(calculateLearningReadiness(mastery, ["statistics", "missing"]).ready).toBe(false));
   it("summarizes learner progress without certification claims", () => expect(summarizeLearnerProgress(mastery)).toEqual({ objectiveCount: 3, mastered: 1, developing: 1, stale: 1, averageScore: 77 }));
   it("restricts actions to curriculum allowlists", () => expect(validateLearningAction({ type: "practice", objectiveId: "unknown", reason: "test" }, ["algebra"])).toBe(false));
+
+  it("rejects malformed mastery records inside snapshots", () => {
+    const snapshot = buildLearnerSnapshot(profile(), mastery, signals, now);
+    expect(validateLearnerSnapshot({ ...snapshot, mastery: [{ objectiveId: "algebra", score: 900 }] }, "owner-1").valid).toBe(false);
+  });
+  it("rejects duplicate active goal identifiers in snapshots", () => {
+    const snapshot = buildLearnerSnapshot(profile(), mastery, signals, now);
+    expect(validateLearnerSnapshot({ ...snapshot, activeGoalIds: ["goal-1", "GOAL-1"] }, "owner-1").valid).toBe(false);
+  });
 });
