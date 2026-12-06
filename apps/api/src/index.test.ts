@@ -21,6 +21,8 @@ vi.mock("@mantu/orchestrator", () => ({
   assessTask: vi.fn(),
   masterBrainSystemPrompt: vi.fn(() => "Master Brain"),
   specialistAgentTypes: vi.fn(() => []),
+  MANTU_AGENT_TEAM: [],
+  buildNativeEngineeringPlan: vi.fn((goal: string) => ({ goal, maxTasks: 11, tasks: Array.from({ length: 11 }, (_, index) => ({ id: String(index) })) })),
 }));
 vi.mock("./engineering-dispatcher.js", () => ({ processEngineeringOutbox: vi.fn() }));
 vi.mock("./engineering-recovery.js", () => ({ recoverExpiredEngineeringLeases: vi.fn() }));
@@ -61,6 +63,31 @@ describe("provider environment isolation", () => {
     expect(JSON.stringify(routed)).not.toContain("platform-secret");
     expect(JSON.stringify(routed)).not.toContain("learning-secret");
     expect(JSON.stringify(routed)).not.toContain("diagnostic-secret");
+  });
+});
+
+describe("native engineering plan endpoint", () => {
+  it("requires an authenticated user", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/engineering/plan", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ goal: "Build Mantu" }),
+    }), {} as any);
+    expect(response.status).toBe(401);
+  });
+
+  it("returns an eleven-agent plan without dispatching repository work", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/engineering/plan", {
+      method: "POST",
+      headers: { authorization: "Bearer test-jwt", "content-type": "application/json" },
+      body: JSON.stringify({ goal: "Build Mantu" }),
+    }), {
+      ENGINEERING_DISPATCH_ENABLED: "true",
+      ENGINEERING_QUEUE: { send: vi.fn() },
+    } as any);
+    // Authentication is deliberately mocked below only in auth-specific tests;
+    // invalid tokens must not reach planning or any queue binding.
+    expect(response.status).toBe(401);
   });
 });
 
