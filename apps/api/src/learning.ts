@@ -1,6 +1,6 @@
 import { createDatabase } from "@mantu/db";
 import { chat, type RouterEnv } from "@mantu/ai-router";
-import { buildFoundationalCurriculum, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, validateSandboxCodeArtifacts, type AssessmentQuestion, type AssessmentAnswer, type PracticalReview } from "@mantu/learning-core";
+import { buildFoundationalCurriculum, evaluateOwnerDiscoveryQuota, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, validateSandboxCodeArtifacts, validateSourceDiscoveryRequest, type AssessmentQuestion, type AssessmentAnswer, type PracticalReview } from "@mantu/learning-core";
 import { validateLearningSourceUrl } from "./source-ingestion.js";
 import { executeJavaScriptInIsolate, type DynamicWorkerLoader } from "./sandbox.js";
 import { topologicallyOrderPlan, validatePlan, type WorkflowPlan } from "@mantu/orchestrator";
@@ -754,7 +754,18 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       if (typeof body.idempotency_key !== "string" || body.idempotency_key.length < 8 || body.idempotency_key.length > 120) {
         return json({ error: "idempotency_key_must_be_8_to_120_characters" }, 400);
       }
-      const input = body.input && typeof body.input === "object" && !Array.isArray(body.input) ? body.input : {};
+      const input = body.input && typeof body.input === "object" && !Array.isArray(body.input)
+        ? { ...(body.input as Record<string, unknown>) } : {};
+      if (body.job_type === "discover") {
+        const discoveryRequest = {
+          query: input.query,
+          kinds: input.kinds ?? ["documentation", "research"],
+          limit: input.limit ?? 10,
+        };
+        const validation = validateSourceDiscoveryRequest(discoveryRequest);
+        if (!validation.valid) return json({ error: "invalid_source_discovery_request", reasons: validation.errors }, 400);
+        Object.assign(input, discoveryRequest);
+      }
       if (body.job_type === "ingest") {
         const sources = (input as Record<string, unknown>).sources;
         if (!Array.isArray(sources) || sources.length < 1 || sources.length > 5 ||
@@ -777,13 +788,44 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         limit 1
       `;
       if (!ownedTopic.length) return json({ error: "topic_not_found" }, 404);
-      const inserted = await sql`
-        insert into learning.jobs (owner_user_id, topic_id, job_type, status, idempotency_key, input)
-        values (${ownerId}::uuid, ${body.topic_id}::uuid, ${body.job_type}, 'queued',
-          ${body.idempotency_key}, ${JSON.stringify({ ...input, topic_title: ownedTopic[0].title, topic_description: ownedTopic[0].description })}::jsonb)
-        on conflict (owner_user_id, idempotency_key) do nothing
-        returning id
-      `;
+      const jobInput = JSON.stringify({ ...input, topic_title: ownedTopic[0].title, topic_description: ownedTopic[0].description });
+      let inserted: Array<{ id: string }>;
+      if (body.job_type === "discover") {
+        // Serialize per-owner quota admission with the app-user row lock so concurrent
+        // discovery requests cannot all pass the same daily count snapshot.
+        const transaction = await sql.transaction([
+          sql`select id from public.app_users where id = ${ownerId}::uuid for update`,
+          sql`select count(*)::int as used from learning.jobs
+            where owner_user_id = ${ownerId}::uuid and job_type = 'discover'
+              and created_at >= now() - interval '24 hours'`,
+          sql`insert into learning.jobs (owner_user_id, topic_id, job_type, status, idempotency_key, input)
+            select ${ownerId}::uuid, ${body.topic_id}::uuid, 'discover', 'queued',
+              ${body.idempotency_key}, ${jobInput}::jsonb
+            where (select count(*) from learning.jobs
+              where owner_user_id = ${ownerId}::uuid and job_type = 'discover'
+                and created_at >= now() - interval '24 hours') < 10
+            on conflict (owner_user_id, idempotency_key) do nothing
+            returning id`,
+        ]);
+        inserted = transaction[2] as Array<{ id: string }>;
+        if (!inserted.length) {
+          const existing = await sql`select id from learning.jobs
+            where owner_user_id = ${ownerId}::uuid and idempotency_key = ${body.idempotency_key} limit 1`;
+          if (existing.length) return json({ job_id: String(existing[0].id), status: "already_exists", deduplicated: true }, 200);
+          const usage = transaction[1] as Array<{ used: number }>;
+          const quota = evaluateOwnerDiscoveryQuota(ownerId, Number(usage[0]?.used ?? 0), 1, 10);
+          if (!quota.allowed) return json({ error: "owner_discovery_daily_limit_reached", remaining: quota.remaining }, 429);
+          return json({ error: "job_create_failed" }, 502);
+        }
+      } else {
+        inserted = await sql`
+          insert into learning.jobs (owner_user_id, topic_id, job_type, status, idempotency_key, input)
+          values (${ownerId}::uuid, ${body.topic_id}::uuid, ${body.job_type}, 'queued',
+            ${body.idempotency_key}, ${jobInput}::jsonb)
+          on conflict (owner_user_id, idempotency_key) do nothing
+          returning id
+        `;
+      }
       const jobId = inserted.length
         ? String(inserted[0].id)
         : String((await sql`select id from learning.jobs where owner_user_id = ${ownerId}::uuid and idempotency_key = ${body.idempotency_key} limit 1`)[0]?.id ?? "");
