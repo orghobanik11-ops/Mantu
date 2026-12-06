@@ -384,7 +384,6 @@ describe("Knowledge provenance identity", () => {
     } as any;
     expect(validateKnowledgeCandidate(candidate)).toMatchObject({ accepted: false, reasons: ["incomplete_source_metadata"] });
   });
-});
 
 
   it("rejects oversized practical review evidence and finding payloads", () => {
@@ -396,7 +395,8 @@ describe("Knowledge provenance identity", () => {
     reviews[0].evidence = ["valid"];
     reviews[0].majorConcerns = ["x".repeat(501)];
     expect(summarizePracticalReviews(reviews).reviewCount).toBe(1);
-  });
+  });});
+
 
 function validAssessmentFixture(): string {
   return JSON.stringify({
