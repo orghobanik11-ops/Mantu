@@ -163,3 +163,26 @@ Status: execution scope for the next 75 tasks. The 600-task total remains provis
 - This does not mean all 25 tasks are accepted. The distributed admission limit, persistent telemetry/audit storage, actual production shadow execution, quality-based routing, and operational automation are intentionally not claimed as implemented.
 - Tests have been authored but have not been run locally. Acceptance remains pending successful CI and review of any failures.
 - No provider opt-in, production secret change, migration, merge or deployment was performed.
+
+## Focused 25-task execution — Tasks 151–175
+
+### Deliverables added and connected
+- **151–155 — discovery contract/provenance:** extended `source-discovery.ts` with typed adapter/request/result contracts, source-kind validation, canonical URL identity, duplicate detection and trust labels. Adapter output is forcibly normalized to `unreviewed`.
+- **156 — discovery adapter interface:** added `SourceDiscoveryAdapter` and `executeSourceDiscovery` with supported-kind validation, an 8-second default timeout, AbortSignal cancellation, bounded output and stable failure classes. No concrete external search provider is configured or wired yet.
+- **157 — owner limits:** `POST /learning/jobs` validates discovery requests and serializes owner-scoped admission against the app-user row; maximum 10 discovery jobs per rolling 24 hours. Idempotent duplicate requests return the existing job.
+- **158–159 — retrieval safety:** reused exact-host HTTPS allowlisting, redirect rejection, URL credential/port/IP-literal checks and added regression cases for alternate numeric IPv4 spellings and IPv4-mapped IPv6. **DNS answers are not pinned by application code**; production still needs verified outbound egress restrictions for private, loopback, link-local and metadata ranges.
+- **160–161 — bounded extraction:** reused the 8-second fetch timeout, 256 KiB streaming byte cap, content-type allowlist, deterministic HTML/text extraction and control-character cleanup.
+- **162 — fingerprints:** source ingestion now suppresses duplicate extracted content hashes across different mirror URLs, in addition to canonical URL deduplication.
+- **163–165 — provenance/failures/tests:** fetched sources preserve submitted URI separately from canonical URI, publisher/title and retrieval timestamp; source failures map to bounded retry hints; expanded SSRF, malformed content, quota, timeout and deduplication tests.
+- **166–170 — owner/evidence trust boundary:** worker job ownership remains fenced by owner/job IDs; evidence metadata now stores original and canonical URI, retrieval timestamp, content hash, `untrusted` state and explicit quoted-data-only prompt policy. Source material is serialized from an allowlisted field set rather than concatenated as instructions.
+- **171 — bounded evidence:** ingestion remains limited to five URLs per job, persisted excerpts are capped at 8,000 characters, and each knowledge item accepts at most 10 linked evidence sources.
+- **172 — corroboration:** added a pure corroboration assessor requiring distinct publishers, canonical URLs and content hashes; teacher-model output is excluded. The existing human review transition continues to require independent source evidence.
+- **173–174 — freshness/review:** freshness status and age are persisted with evidence; evidence receives a pending-review marker and source-review audit metadata. This is a review-state contract/marker, not a separately deployed queue consumer.
+- **175 — acceptance record:** this section records the implementation boundaries and validation status.
+
+### Tests and remaining limitations
+- New/expanded tests cover adapter timeouts and trust downgrade, per-owner quota decisions/API enforcement, source URL provenance, IP-literal variants, mirror-content deduplication, source failure taxonomy, untrusted prompt serialization, worker evidence persistence and the per-knowledge evidence cap.
+- **25/25 task scopes have implementation foundations recorded. They are not accepted/completed tasks yet.** No local test execution was available through the connected repository workflow in this turn; all added tests remain unrun until CI executes successfully.
+- The external discovery adapter is an interface only; current `discover` jobs still produce a learning/source plan and do not claim that an external search provider was queried.
+- DNS rebinding protection requires platform/network egress controls; those controls were documented but not configured or verified.
+- No schema migration, production secret change, provider enablement, merge or deployment was performed.
