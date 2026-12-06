@@ -25,29 +25,27 @@ The source of truth for these definitions is `packages/orchestrator/src/team.ts`
 - Static definitions for all eleven specialist roles.
 - Deterministic capability-based work assignment with per-agent concurrency limits.
 - Validation for duplicate task IDs, malformed work requests, unknown dependencies, duplicate dependencies, and dependency cycles.
-- Authenticated `GET /agents/team` endpoint.
-- Unit tests for role inventory, assignment, invalid input, dependencies, and parallelism.
+- Authenticated `GET /agents/team` endpoint with binding-derived readiness (not credential validation).
+- High-complexity engineering requests now plan one task for each of the eleven native specialist roles.
+- Each role has a dedicated specialist system prompt in the existing queue worker.
+- Existing task queue dispatch and durable task records are reused; the Worker queue consumer is configured for bounded concurrency (currently four messages concurrently in `apps/api/wrangler.toml`).
+- Unit tests for role inventory, assignment, invalid input, dependencies, parallelism, and high-complexity specialist selection.
 
 ## Important runtime status
 
-The team catalog is **not** the same as eleven running model workers. The API endpoint intentionally reports:
+The eleven roles are now connected to the branch's existing task-queue workflow in code. This means a high-complexity engineering request submitted to the branch's authenticated `POST /tasks` route creates eleven specialist task records, then the queue consumer can execute them through the existing AI Router. Up to four queue messages are processed concurrently; the remaining tasks wait in the queue. The Master Brain still synthesizes specialist findings and the Reviewer path remains in place.
 
-- `runtime_state: catalog_only`
-- `execution_enabled: false`
-
-Do not display these agents as online or claim they have executed work until queue-backed dispatch, durable task state, provider execution, cancellation/timeouts, result persistence, and independent review are wired and verified.
+This is **branch code, not a live deployment**. The currently deployed Cloudflare Worker was previously found to be an older diagnostic-only build, so the new native team is not yet available on the live service. Queue resource existence, provider credential validity, task completion, and reviewer behavior still require staging verification. The API team endpoint deliberately reports binding readiness, not live agent health.
 
 ## Next implementation sequence
 
-1. Connect the team planner to durable workflow/task records without changing existing Learning Master isolation.
-2. Add a queue-backed native agent dispatcher and bounded worker consumer.
-3. Invoke the existing AI Router through a per-agent model policy; keep provider credentials server-side and never return them to clients.
-4. Add task leases, idempotency, retries, cancellation, deadlines, usage/cost budgets, and progress events.
-5. Persist agent outputs and evidence with user/tenant ownership checks.
-6. Add independent reviewer execution and reject unverified outputs.
-7. Add integration tests and staging-only end-to-end verification.
-8. Add the UI for team status, task assignments, progress, failures, and approvals.
-9. Enable production execution only after the owner explicitly approves the deployment and any paid provider usage.
+1. Verify the `mantu-tasks` and dead-letter queue resources and the database's agent/task constraints without changing production.
+2. Run the branch CI and resolve any code or infrastructure failures.
+3. Create an isolated staging Worker with the branch code, isolated database credentials, and the task queue bindings.
+4. Run a staging end-to-end test that proves all eleven specialist tasks are persisted, dispatched, executed, and reviewed, with bounded concurrency and usage accounting.
+5. Add task progress, failure, cancellation, and approval visibility to the UI.
+6. Increase concurrency only after provider rate limits and per-run cost budgets are validated.
+7. Enable production execution only after the owner explicitly approves deployment and any paid provider usage.
 
 ## Safety and delivery rules
 
