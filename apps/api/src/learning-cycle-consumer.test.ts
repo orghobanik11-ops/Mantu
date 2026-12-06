@@ -190,6 +190,6 @@ describe("Learning Cycle transactional queue consumer", () => {
     const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message, deadLetter, apply: vi.fn() });
     expect(result).toBe("dead_lettered");
     expect(deadLetter.send.mock.calls[0][0]).toMatchObject({ source_message_omitted: true });
-    expect(JSON.stringify(deadLetter.send.mock.calls[0][0]).length).toBeLessThan(1000);
+    expect(String(JSON.stringify(deadLetter.send.mock.calls[0][0])).length).toBeLessThan(1000);
   });
 });
