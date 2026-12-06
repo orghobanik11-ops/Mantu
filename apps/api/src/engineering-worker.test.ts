@@ -159,3 +159,74 @@ describe("engineering provider usage metering", () => {
     expect(sql).not.toHaveBeenCalled();
   });
 });
+
+describe("engineering worker boundary validation", () => {
+  it("rejects queue idempotency keys containing control characters or whitespace only", () => {
+    expect(() => parseEngineeringQueueEnvelope({ ...envelope, idempotency_key: " \t " })).toThrow("engineering_queue_idempotency_key_invalid");
+    expect(() => parseEngineeringQueueEnvelope({ ...envelope, idempotency_key: "key\ninjected" })).toThrow("engineering_queue_idempotency_key_invalid");
+  });
+
+  it("rejects worker identities containing control characters", async () => {
+    const sql = mockSql([]);
+    await expect(claimEngineeringTask(sql, envelope, "worker\nforged")).rejects.toThrow("engineering_worker_id_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("validates lease UUIDs before renew, retry, checkpoint and completion queries", async () => {
+    const sql = mockSql([]);
+    const invalid = { ...lease, lease_token: "not-a-uuid" };
+    await expect(renewEngineeringTaskLease(sql, invalid)).rejects.toThrow("engineering_lease_identity_invalid");
+    await expect(retryEngineeringTask(sql, invalid, "failure")).rejects.toThrow("engineering_lease_identity_invalid");
+    await expect(saveEngineeringCheckpoint(sql, invalid, { phase: "plan" })).rejects.toThrow("engineering_lease_identity_invalid");
+    await expect(completeEngineeringTask(sql, invalid, { summary: "done" })).rejects.toThrow("engineering_lease_identity_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("rejects null and non-object completion results", async () => {
+    const sql = mockSql([]);
+    await expect(completeEngineeringTask(sql, lease, null as any)).rejects.toThrow("engineering_result_invalid");
+    await expect(completeEngineeringTask(sql, lease, [] as any)).rejects.toThrow("engineering_result_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("rejects cyclic completion results without leaking serialization errors", async () => {
+    const cyclic: any = {}; cyclic.self = cyclic;
+    await expect(completeEngineeringTask(mockSql([]), lease, cyclic)).rejects.toThrow("engineering_result_invalid");
+  });
+
+  it("rejects null and array checkpoints", async () => {
+    const sql = mockSql([]);
+    await expect(saveEngineeringCheckpoint(sql, lease, null as any)).rejects.toThrow("engineering_checkpoint_invalid");
+    await expect(saveEngineeringCheckpoint(sql, lease, [] as any)).rejects.toThrow("engineering_checkpoint_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("rejects control characters in retry failure reasons", async () => {
+    const sql = mockSql([]);
+    await expect(retryEngineeringTask(sql, lease, "bad\nreason")).rejects.toThrow("engineering_task_error_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid usage identity and malformed usage payloads before SQL", async () => {
+    const sql = mockSql([]);
+    await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: "bad" }, {
+      provider: "gemini", modelId: "m", requestId: "r", costUsd: 0.1,
+    })).rejects.toThrow("engineering_usage_run_id_invalid");
+    await expect(recordEngineeringProviderUsage(sql, { ...lease, run_id: envelope.run_id }, null as any))
+      .rejects.toThrow("engineering_usage_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed provider model and request identifiers", async () => {
+    const sql = mockSql([]);
+    const task = { ...lease, run_id: envelope.run_id };
+    await expect(recordEngineeringProviderUsage(sql, task, {
+      provider: "gemini", modelId: 7 as any, requestId: "r", costUsd: 0.1,
+    })).rejects.toThrow("engineering_usage_model_invalid");
+    await expect(recordEngineeringProviderUsage(sql, task, {
+      provider: "gemini", modelId: "m", requestId: "r\nx", costUsd: 0.1,
+    })).rejects.toThrow("engineering_usage_request_id_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+});
+
