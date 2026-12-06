@@ -36,10 +36,10 @@ export async function recordEngineeringProviderUsage(
   if (!task.run_id || !UUID_RE.test(task.run_id)) throw new Error("engineering_usage_run_id_invalid");
   if (!usage || typeof usage !== "object") throw new Error("engineering_usage_invalid");
   if (!["gemini", "xai", "openrouter"].includes(usage.provider)) throw new Error("engineering_usage_provider_invalid");
-  if (!usage.modelId.trim() || usage.modelId.length > 160 || /[\u0000-\u001f\u007f]/.test(usage.modelId)) {
+  if (typeof usage.modelId !== "string" || !usage.modelId.trim() || usage.modelId.length > 160 || /[\u0000-\u001f\u007f]/.test(usage.modelId)) {
     throw new Error("engineering_usage_model_invalid");
   }
-  if (!usage.requestId.trim() || usage.requestId.length > 200 || /[\u0000-\u001f\u007f]/.test(usage.requestId)) {
+  if (typeof usage.requestId !== "string" || !usage.requestId.trim() || usage.requestId.length > 200 || /[\u0000-\u001f\u007f]/.test(usage.requestId)) {
     throw new Error("engineering_usage_request_id_invalid");
   }
   if (!Number.isFinite(usage.costUsd) || usage.costUsd < 0 || usage.costUsd > 1000) throw new Error("engineering_usage_cost_invalid");
@@ -109,15 +109,14 @@ export function parseEngineeringQueueEnvelope(value: unknown): EngineeringQueueE
   for (const key of ["owner_user_id", "run_id", "task_id"] as const) {
     if (typeof row[key] !== "string" || !UUID_RE.test(row[key] as string)) throw new Error(`engineering_queue_${key}_invalid`);
   }
-  if (typeof row.idempotency_key !== "string" || !row.idempotency_key.trim() || row.idempotency_key.length > 300 || /[\\u0000-\\u001f\\u007f]/.test(row.idempotency_key)) throw new Error("engineering_queue_idempotency_key_invalid");
+  if (typeof row.idempotency_key !== "string" || !row.idempotency_key.trim() || row.idempotency_key.length > 300 || /[\u0000-\u001f\u007f]/.test(row.idempotency_key)) throw new Error("engineering_queue_idempotency_key_invalid");
   return { outbox_id: row.outbox_id, owner_user_id: row.owner_user_id as string, run_id: row.run_id as string, task_id: row.task_id as string, idempotency_key: row.idempotency_key };
 }
 
 /** Atomically claims a ready task. Every later write must use the returned lease token. */
 export async function claimEngineeringTask(sql: LearningSql, message: EngineeringQueueEnvelope, workerId: string, leaseSeconds = 300): Promise<ClaimedEngineeringTask | null> {
   const envelope = parseEngineeringQueueEnvelope(message);
-  if (typeof workerId !== "string" || !workerId.trim() || workerId.length > 128 || /[\\u0000-\\u001f\\u007f]/.test(workerId)) throw new Error("engineering_worker_id_invalid");
-  validateLeaseIdentity(task);
+  if (typeof workerId !== "string" || !workerId.trim() || workerId.length > 128 || /[\u0000-\u001f\u007f]/.test(workerId)) throw new Error("engineering_worker_id_invalid");
   if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) throw new Error("engineering_lease_duration_invalid");
   const rows = await sql`
     with candidate as materialized (
@@ -177,6 +176,7 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
 
 /** Extends a lease only while the current worker still owns an unexpired lease. */
 export async function renewEngineeringTaskLease(sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, leaseSeconds = 300): Promise<boolean> {
+  validateLeaseIdentity(task);
   if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) throw new Error("engineering_lease_duration_invalid");
   const rows = await sql`
     with locked_task as materialized (
@@ -333,7 +333,7 @@ export async function retryEngineeringTask(
   sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, reason: string, delaySeconds = 30,
 ): Promise<"retry_wait" | "failed" | null> {
   validateLeaseIdentity(task);
-  if (typeof reason !== "string" || !reason.trim() || reason.length > 1000 || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(reason)) throw new Error("engineering_task_error_invalid");
+  if (typeof reason !== "string" || !reason.trim() || reason.length > 1000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(reason)) throw new Error("engineering_task_error_invalid");
   if (!Number.isInteger(delaySeconds) || delaySeconds < 1 || delaySeconds > 1800) throw new Error("engineering_retry_delay_invalid");
   const rows = await sql`
     with candidate as materialized (
