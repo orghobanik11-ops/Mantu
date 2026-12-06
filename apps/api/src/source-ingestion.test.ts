@@ -55,6 +55,21 @@ describe("Learning Master source ingestion safety", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it("cancels response streams rejected by status or content type", async () => {
+    for (const response of [
+      { status: 503, headers: { "content-type": "text/plain" } },
+      { status: 200, headers: { "content-type": "application/pdf" } },
+    ]) {
+      const cancel = vi.fn();
+      const body = new ReadableStream<Uint8Array>({ cancel });
+      const fetcher = vi.fn(async () => new Response(body, response));
+      const result = await fetchLearningSource("https://docs.example.org/rejected", ["docs.example.org"], fetcher as any);
+      expect(result.ok).toBe(false);
+      await Promise.resolve();
+      expect(cancel).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("rejects oversized response bodies", async () => {
     const fetcher = vi.fn(async () => new Response("x".repeat(257 * 1024), { headers: { "content-type": "text/plain" } }));
     const result = await fetchLearningSource("https://docs.example.org/large", ["docs.example.org"], fetcher as any);
