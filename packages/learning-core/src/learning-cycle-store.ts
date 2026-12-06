@@ -74,7 +74,9 @@ export async function executeLearningCycleCommand(input: {
     if (previous) {
       if (previous.commandFingerprint !== fingerprint) return { status: "conflict", replayed: false, reason: "event_id_reused" };
       const current = await unit.getCycleForUpdate(envelope.ownerId, envelope.cycleId);
-      if (!current || !validateLearningCycle(current).valid || current.ownerId !== expectedOwnerId) throw new Error("learning_cycle_event_without_valid_aggregate");
+      if (!current || !validateLearningCycle(current).valid || current.ownerId !== expectedOwnerId ||
+          previous.event.id !== envelope.eventId || previous.event.ownerId !== expectedOwnerId || previous.event.cycleId !== envelope.cycleId ||
+          !validateCycleEventForCycle(previous.event, current)) throw new Error("learning_cycle_event_without_valid_aggregate");
       return { status: "replayed", replayed: true, cycle: cloneCycle(current), event: { ...previous.event }, outboxKey };
     }
     const current = await unit.getCycleForUpdate(expectedOwnerId, envelope.cycleId);
