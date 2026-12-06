@@ -233,4 +233,38 @@ describe("Hyperdrive Learning Cycle Pool adapter", () => {
     expect(statements).toEqual(["active", "closed"]);
   });
 
+
+  it("keeps the client usable after an individual query fails", async () => {
+    let calls = 0;
+    const driver: HyperdriveDriverClient = {
+      connect: async () => {},
+      query: async <Row>(text: string) => {
+        calls++;
+        if (text === "bad") throw new Error("query_failed");
+        return { rows: [] as Row[], rowCount: 0 };
+      },
+      end: async () => {},
+    };
+    const client = await createHyperdriveLearningCyclePool(binding, () => driver).connect();
+    await expect(client.query("bad")).rejects.toThrow("query_failed");
+    await expect(client.query("good")).resolves.toEqual({ rows: [], rowCount: 0 });
+    expect(calls).toBe(2);
+    await client.release();
+  });
+
+  it("does not retry driver close after a failed idempotent release", async () => {
+    let closes = 0;
+    const driver: HyperdriveDriverClient = {
+      connect: async () => {},
+      query: async <Row>() => ({ rows: [] as Row[], rowCount: 0 }),
+      end: async () => { closes++; throw new Error("close_failed"); },
+    };
+    const client = await createHyperdriveLearningCyclePool(binding, () => driver).connect();
+    const first = client.release();
+    const second = client.release();
+    await expect(first).rejects.toThrow("close_failed");
+    await expect(second).rejects.toThrow("close_failed");
+    expect(closes).toBe(1);
+  });
+
 });
