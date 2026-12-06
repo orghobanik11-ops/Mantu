@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { startLearningCycle, pauseLearningCycle, type CycleEvent, type LearningCycle } from "./learning-cycle";
+import { startLearningCycle, pauseLearningCycle, type LearningCycle } from "./learning-cycle";
 import { cycleCommandFingerprint, executeLearningCycleCommand, validateCycleEventPageRequest, type CycleOutboxRecord, type LearningCycleRepository, type LearningCycleUnitOfWork, type StoredCycleEvent } from "./learning-cycle-store";
 import type { CycleCommandEnvelope } from "./learning-cycle";
 import { createLearningCycle } from "./learning-cycle";
@@ -64,8 +64,7 @@ describe("Learning Cycle transactional repository orchestration", () => {
   });
   it("rejects transition results that change aggregate identity or version incorrectly", async () => {
     const repo = new MemoryRepository();
-    const result = await executeLearningCycleCommand({ repository: repo, expectedOwnerId: "owner-1", command: startCommand(), transition: current => { const next = startLearningCycle(current, "owner-1", "event-1", now); next.cycle.version += 1; return next; } });
-    expect(result).toMatchObject({ status: "conflict" });
+    await expect(executeLearningCycleCommand({ repository: repo, expectedOwnerId: "owner-1", command: startCommand(), transition: current => { const next = startLearningCycle(current, "owner-1", "event-1", now); next.cycle.version += 1; return next; } })).rejects.toThrow("learning_cycle_transition_result_invalid");
   });
   it("rejects transition results whose event does not match the command", async () => {
     const repo = new MemoryRepository();
@@ -134,4 +133,23 @@ describe("Learning Cycle transactional repository orchestration", () => {
     const result = await executeLearningCycleCommand({ repository: repo, expectedOwnerId: "owner-1", command, transition: current => pauseLearningCycle(current, "owner-1", "event-2", pauseAt) });
     expect(result.status).toBe("applied"); expect(repo.cycle.status).toBe("paused"); expect(repo.cycle.version).toBe(3);
   });
+  it("accepts a start command when the domain transition completes a fully mastered cycle", async () => {
+    const mastered = createLearningCycle({ id: "cycle-1", ownerId: "owner-1", curriculumId: "math", nodes,
+      mastery: [{ objectiveId: "basics", score: 95, confidence: 0.95, evidenceCount: 3, lastObservedAt: now.toISOString(), status: "mastered" }], now });
+    const repo = new MemoryRepository(mastered);
+    const result = await executeLearningCycleCommand({ repository: repo, expectedOwnerId: "owner-1", command: startCommand(),
+      transition: startTransition });
+    expect(result.status).toBe("applied");
+    if (result.status === "applied") expect(result.event.type).toBe("completed");
+    expect(repo.cycle.status).toBe("completed");
+  });
+  it("rejects corrupted persisted event data during idempotent replay", async () => {
+    const repo = new MemoryRepository();
+    await executeLearningCycleCommand({ repository: repo, expectedOwnerId: "owner-1", command: startCommand(), transition: startTransition });
+    const record = repo.events.get("owner-1:cycle-1:event-1")!;
+    record.event.ownerId = "other";
+    await expect(executeLearningCycleCommand({ repository: repo, expectedOwnerId: "owner-1", command: startCommand(), transition: startTransition }))
+      .rejects.toThrow("learning_cycle_event_without_valid_aggregate");
+  });
+
 });
