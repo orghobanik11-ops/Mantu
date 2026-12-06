@@ -258,12 +258,39 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 
 ## Batch 9 — Tasks 276–300: Learning-cycle orchestration
 
+1. Learning-cycle aggregate contract and bounded identity validation.
+2. Owner and curriculum scoping.
+3. Versioned lifecycle state.
+4. Curriculum DAG validation at cycle creation.
+5. Stable prerequisite-first objective ordering.
+6. Prerequisite links persisted in each cycle objective.
+7. Mastery-based objective pre-completion threshold.
+8. Planned-to-active transition.
+9. Active-to-paused transition.
+10. Paused-to-active resume transition.
+11. Owner-checked lifecycle transitions.
+12. Optimistic version checks on objective operations.
+13. Single in-progress objective enforcement.
+14. Ready-objective selection.
+15. Prerequisite-aware objective unlocking.
+16. Evidence-linked objective completion.
+17. Evidence identity and objective binding.
+18. Evidence timestamp and reliability bounds.
+19. Minimum score/reliability completion gate.
+20. Blocked-objective transition.
+21. Versioned cycle cancellation.
+22. Automatic terminal completion when all objectives complete.
+23. Owner-scoped next-objective query.
+24. Progress summary and terminal-state inspection.
+25. Owner-scoped audit-event validation.
+
+
 - Added `packages/learning-core/src/learning-cycle.ts` with a bounded, owner-scoped learning-cycle contract and lifecycle state machine: planned, active, paused, completed and cancelled.
 - Cycle creation validates the curriculum DAG, stores prerequisite links, uses stable topological objective ordering, and only pre-completes objectives when supplied mastery meets explicit score, confidence and evidence-count thresholds.
 - Added owner-scoped start, pause, resume and cancellation transitions; optimistic version checks; single-active-objective enforcement; prerequisite-aware readiness; and blocked-objective handling.
 - Objective completion requires linked, well-formed, time-valid learning evidence and at least one observation meeting the minimum score/reliability gate. Completion unlocks only objectives whose prerequisites are all complete.
 - Added owner-scoped next-objective and progress summaries, terminal-state checks, and audit-event validation.
-- Added `packages/learning-core/src/learning-cycle.test.ts` with 23 focused test cases covering lifecycle, ownership, optimistic concurrency, prerequisite unlocking, evidence thresholds, cancellation and summaries.
+- Added `packages/learning-core/src/learning-cycle.test.ts` with 24 focused test cases covering lifecycle, ownership, optimistic concurrency, prerequisite unlocking, evidence thresholds, cancellation and summaries.
 - Exported the new module from `packages/learning-core/src/index.ts`.
 
 ### Acceptance status and limits
