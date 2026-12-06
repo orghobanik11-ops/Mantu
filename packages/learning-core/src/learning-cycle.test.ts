@@ -56,4 +56,58 @@ describe("Learning Cycle orchestration", () => {
  it("rejects null completion input with a stable error", () => { const a=beginCycleObjective(startLearningCycle(cycle(),"owner-1","e1",now).cycle,"owner-1","basics","e2",2,now).cycle; expect(()=>completeCycleObjective(a,null as never)).toThrow("learning_cycle_objective_completion_denied"); });
  it("rejects null retry input with a stable error", () => expect(()=>retryCycleObjective(cycle(),null as never)).toThrow("learning_cycle_retry_denied"));
  it("rejects invalid block identifiers without throwing TypeError", () => { const a=startLearningCycle(cycle(),"owner-1","e1",now).cycle; expect(()=>blockCycleObjective(a,"owner-1",null as never,"e2",a.version,now)).toThrow("learning_cycle_objective_not_blockable"); });
+ it("does not pre-complete a mastered objective while its prerequisite is incomplete", () => {
+   const c=createLearningCycle({id:"cycle-2",ownerId:"owner-1",curriculumId:"math",nodes,mastery:[{objectiveId:"next",status:"mastered",score:95,confidence:0.95,evidenceCount:4,lastObservedAt:now.toISOString()}],now});
+   expect(c.objectives[0].status).toBe("ready"); expect(c.objectives[1].status).toBe("locked"); expect(validateLearningCycle(c).valid).toBe(true);
+ });
+ it("unlocks a previously mastered dependent objective only after its prerequisite is completed", () => {
+   const c=createLearningCycle({id:"cycle-2",ownerId:"owner-1",curriculumId:"math",nodes,mastery:[{objectiveId:"next",status:"mastered",score:95,confidence:0.95,evidenceCount:4,lastObservedAt:now.toISOString()}],now});
+   const a=startLearningCycle(c,"owner-1","e1",now).cycle;
+   const b=beginCycleObjective(a,"owner-1","basics","e2",a.version,now).cycle;
+   const d=completeCycleObjective(b,{ownerId:"owner-1",objectiveId:"basics",evidence,eventId:"e3",expectedVersion:b.version,now}).cycle;
+   expect(d.objectives[1].status).toBe("ready");
+ });
+ it("records the evidence count behind a mastery-based pre-completion", () => {
+   const c=createLearningCycle({id:"cycle-2",ownerId:"owner-1",curriculumId:"math",nodes:[nodes[0]],mastery:[{objectiveId:"basics",status:"mastered",score:95,confidence:0.95,evidenceCount:4,lastObservedAt:now.toISOString()}],now});
+   expect(c.objectives[0].masteryEvidenceCount).toBe(4); expect(validateLearningCycle(c).valid).toBe(true);
+ });
+ it("rejects a ready objective whose prerequisites are not completed", () => {
+   const c=cycle(); c.objectives[1].status="ready"; expect(validateLearningCycle(c).valid).toBe(false);
+ });
+ it("rejects a locked objective whose prerequisites are already completed", () => {
+   const c=cycle(); c.objectives[0].status="completed"; c.objectives[0].masteryEvidenceCount=1; c.objectives[0].completedAt=now.toISOString();
+   expect(validateLearningCycle(c).valid).toBe(false);
+ });
+ it("rejects more than one in-progress objective", () => {
+   const c=startLearningCycle(cycle(),"owner-1","e1",now).cycle;
+   c.objectives[0].status="in_progress"; c.objectives[0].attempts=1;
+   c.objectives[1].status="in_progress"; c.objectives[1].attempts=1;
+   expect(validateLearningCycle(c).valid).toBe(false);
+ });
+ it("rejects objective audit events without an objective identifier", () => {
+   const e={id:"e1",cycleId:"cycle-1",ownerId:"owner-1",type:"objective_started" as const,occurredAt:now.toISOString()};
+   expect(validateCycleEvent(e,"owner-1")).toBe(false);
+ });
+ it("rejects lifecycle audit events carrying an objective identifier", () => {
+   const e={id:"e1",cycleId:"cycle-1",ownerId:"owner-1",type:"started" as const,objectiveId:"basics",occurredAt:now.toISOString()};
+   expect(validateCycleEvent(e,"owner-1")).toBe(false);
+ });
+ it("rejects cycle timestamps outside the aggregate update window", () => {
+   const c=cycle(); c.startedAt="2026-12-07T00:00:00.000Z"; c.status="active";
+   expect(validateLearningCycle(c).valid).toBe(false);
+ });
+ it("rejects the same evidence identifier being attached to two objectives", () => {
+   const c=cycle(); c.objectives[0].status="completed"; c.objectives[0].masteryEvidenceCount=1; c.objectives[0].completedAt=now.toISOString(); c.objectives[0].evidenceIds=["shared"];
+   c.objectives[1].status="completed"; c.objectives[1].evidenceIds=["shared"]; c.objectives[1].completedAt=now.toISOString();
+   expect(validateLearningCycle(c).valid).toBe(false);
+ });
+ it("does not throw when malformed objective evidence arrays are validated", () => {
+   const c=cycle(); (c.objectives[0] as unknown as {evidenceIds: unknown}).evidenceIds=null;
+   expect(()=>validateLearningCycle(c)).not.toThrow(); expect(validateLearningCycle(c).valid).toBe(false);
+ });
+ it("does not throw when a completed objective has a malformed identifier", () => {
+   const c=cycle(); (c.objectives[0] as unknown as {objectiveId: unknown}).objectiveId=null; c.objectives[0].status="completed"; c.objectives[0].masteryEvidenceCount=1; c.objectives[0].completedAt=now.toISOString();
+   expect(()=>validateLearningCycle(c)).not.toThrow(); expect(validateLearningCycle(c).valid).toBe(false);
+ });
+
 });
