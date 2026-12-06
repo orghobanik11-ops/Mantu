@@ -81,6 +81,14 @@ describe("native engineering run endpoints", () => {
     expect(createDatabase).not.toHaveBeenCalled();
   });
 
+  it("requires authentication before listing durable runs", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/engineering/runs"), {
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
+    } as any);
+    expect(response.status).toBe(401);
+    expect(createDatabase).not.toHaveBeenCalled();
+  });
+
   it("requires authentication before reading run progress", async () => {
     const response = await worker.fetch(new Request(
       "https://mantu.test/engineering/runs/22222222-2222-4222-8222-222222222222",
