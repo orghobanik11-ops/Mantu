@@ -3,7 +3,7 @@ import { consumeLearningCycleEvent, type LearningCycleConsumerPool } from "./lea
 
 const owner = "123e4567-e89b-42d3-a456-426614174000";
 const body = {
-  idempotency_key: "cycle:owner:cycle_01:event_01",
+  idempotency_key: "cycle-event:123e4567-e89b-42d3-a456-426614174000:cycle_01:event_01",
   owner_user_id: owner, cycle_id: "cycle_01", event_id: "event_01",
   event_type: "started", aggregate_version: 2,
   event: { id: "event_01", ownerId: owner, cycleId: "cycle_01", type: "started", occurredAt: "2026-12-06T12:00:00.000Z" },
@@ -99,5 +99,49 @@ describe("Learning Cycle transactional queue consumer", () => {
     const pool = new FakePool(), message = delivery();
     await consumeLearningCycleEvent({ pool, consumerName: "consumer-one", delivery: message, apply: vi.fn() });
     expect(pool.statements.find(x => x.text.includes("returning idempotency_key"))?.values?.[0]).toBe("consumer-one");
+  });
+
+  it("requires the exact stable idempotency key emitted by the Learning Core publisher", async () => {
+    const pool = new FakePool(), message = delivery({ ...body, idempotency_key: "wrong-key" });
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message,
+      deadLetter: { send: vi.fn().mockResolvedValue(undefined) }, apply: vi.fn() });
+    expect(result).toBe("dead_lettered");
+    expect(pool.statements).toHaveLength(0);
+  });
+  it("rejects unknown envelope fields before database access", async () => {
+    const pool = new FakePool(), message = delivery({ ...body, extra: true });
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message,
+      deadLetter: { send: vi.fn().mockResolvedValue(undefined) }, apply: vi.fn() });
+    expect(result).toBe("dead_lettered");
+    expect(pool.statements).toHaveLength(0);
+  });
+  it("requires an objective identifier for objective events", async () => {
+    const pool = new FakePool(), message = delivery({ ...body, event_type: "objective_completed",
+      event: { ...body.event, type: "objective_completed" } });
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message,
+      deadLetter: { send: vi.fn().mockResolvedValue(undefined) }, apply: vi.fn() });
+    expect(result).toBe("dead_lettered");
+    expect(pool.statements).toHaveLength(0);
+  });
+  it("rejects non-canonical timestamps", async () => {
+    const pool = new FakePool(), message = delivery({ ...body, event: { ...body.event, occurredAt: "2026-12-06T12:00:00Z" } });
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message,
+      deadLetter: { send: vi.fn().mockResolvedValue(undefined) }, apply: vi.fn() });
+    expect(result).toBe("dead_lettered");
+    expect(pool.statements).toHaveLength(0);
+  });
+  it("rejects oversized serialized messages before database access", async () => {
+    const pool = new FakePool(), message = delivery({ ...body, event: { ...body.event, note: "x".repeat(17_000) } });
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message,
+      deadLetter: { send: vi.fn().mockResolvedValue(undefined) }, apply: vi.fn() });
+    expect(result).toBe("dead_lettered");
+    expect(pool.statements).toHaveLength(0);
+  });
+  it("retries when acquiring a database connection fails", async () => {
+    const message = delivery(), pool = { connect: vi.fn().mockRejectedValue(new Error("pool unavailable")) };
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message, apply: vi.fn() });
+    expect(result).toBe("retried");
+    expect(message.retry).toHaveBeenCalledOnce();
+    expect(message.ack).not.toHaveBeenCalled();
   });
 });
