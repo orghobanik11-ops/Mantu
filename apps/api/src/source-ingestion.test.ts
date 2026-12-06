@@ -458,4 +458,117 @@ describe("Learning Master source ingestion safety", () => {
     if (result.ok) expect(result.source.content).toBe("Learning material. ".repeat(8).trim());
   });
 
+
+  it("accepts a body exactly at the configured byte limit", async () => {
+    const payload = "x".repeat(256 * 1024);
+    const fetcher = vi.fn(async () => new Response(payload, { headers: { "content-type": "text/plain", "content-length": String(256 * 1024) } }));
+    const result = await fetchLearningSource("https://docs.example.org/exact-limit", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.content).toHaveLength(20_000);
+  });
+
+  it("cancels a streamed body when the actual bytes exceed the limit", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) { controller.enqueue(new Uint8Array(128 * 1024)); },
+      cancel() { cancelled = true; },
+    });
+    const fetcher = vi.fn(async () => new Response(body, { headers: { "content-type": "text/plain", "content-length": "1" } }));
+    const result = await fetchLearningSource("https://docs.example.org/stream-overflow", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_too_large" });
+    await Promise.resolve();
+    expect(cancelled).toBe(true);
+  });
+
+  it("rejects an empty HTML document after extraction", async () => {
+    const fetcher = vi.fn(async () => new Response("<html><head><title>Empty</title></head><body></body></html>", { headers: { "content-type": "text/html" } }));
+    const result = await fetchLearningSource("https://docs.example.org/empty-html", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_text_too_short" });
+  });
+
+  it("does not treat script-only text as learning content", async () => {
+    const fetcher = vi.fn(async () => new Response("<script>" + "secret learning payload ".repeat(20) + "</script>", { headers: { "content-type": "text/html" } }));
+    const result = await fetchLearningSource("https://docs.example.org/script-only", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_text_too_short" });
+  });
+
+  it("does not treat style-only text as learning content", async () => {
+    const fetcher = vi.fn(async () => new Response("<style>" + "secret learning payload ".repeat(20) + "</style>", { headers: { "content-type": "text/html" } }));
+    const result = await fetchLearningSource("https://docs.example.org/style-only", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_text_too_short" });
+  });
+
+  it("does not include HTML comments in extracted content", async () => {
+    const fetcher = vi.fn(async () => new Response("<!-- SECRET COMMENT -->" + "<p>" + "Visible lesson text. ".repeat(8) + "</p>", { headers: { "content-type": "text/html" } }));
+    const result = await fetchLearningSource("https://docs.example.org/comments", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.content).not.toContain("SECRET COMMENT");
+  });
+
+  it("decodes common HTML entities in visible content", async () => {
+    const fetcher = vi.fn(async () => new Response("<p>" + "Learning material. ".repeat(8) + " A &amp; B &lt; C &gt; D &quot;quoted&quot; &nbsp; &#39;ok&#39; </p>", { headers: { "content-type": "text/html" } }));
+    const result = await fetchLearningSource("https://docs.example.org/common-entities", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.content).toContain("A & B < C > D \"quoted\" 'ok'");
+  });
+
+  it("preserves malformed numeric HTML entities without throwing", async () => {
+    const fetcher = vi.fn(async () => new Response("<p>" + "Learning material. ".repeat(8) + " &#xZZ; &#; &#999999999999; </p>", { headers: { "content-type": "text/html" } }));
+    const result = await fetchLearningSource("https://docs.example.org/malformed-entities", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.content).toContain("&#999999999999;");
+  });
+
+  it("keeps path and query in canonical provenance", async () => {
+    const fetcher = vi.fn(async () => new Response("Learning material. ".repeat(8), { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/course/lesson?lang=en#part", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.uri).toBe("https://docs.example.org/course/lesson?lang=en");
+  });
+
+  it("rejects non-default ports even when the hostname is trusted", () => {
+    expect(() => validateLearningSourceUrl("https://docs.example.org:444/lesson", ["docs.example.org"])).toThrow("source_host_not_allowed");
+  });
+
+  it("rejects encoded userinfo tricks before making a request", async () => {
+    const fetcher = vi.fn();
+    const result = await fetchLearningSource("https://docs.example.org%40evil.example/lesson", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("rejects Unicode lookalike hostnames that are not on the ASCII allowlist", () => {
+    expect(() => validateLearningSourceUrl("https://dоcs.example.org/lesson", ["docs.example.org"])).toThrow("source_host_not_allowed");
+  });
+
+  it("keeps publisher provenance separate from the page title", async () => {
+    const fetcher = vi.fn(async () => new Response("<title>Course title</title><p>" + "Learning material. ".repeat(8) + "</p>", { headers: { "content-type": "text/html" } }));
+    const result = await fetchLearningSource("https://docs.example.org/lesson", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.source.title).toBe("Course title");
+      expect(result.source.publisher).toBe("docs.example.org");
+    }
+  });
+
+  it("does not fetch when the allowlist contains an invalid label", async () => {
+    const fetcher = vi.fn();
+    const result = await fetchLearningSources(["https://docs.example.org/lesson"], "docs.example.org, bad_.example", fetcher as any);
+    expect(result.failures[0]?.error).toBe("source_allowlist_invalid");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("returns an independent failure for every submitted URL when the allowlist is absent", async () => {
+    const result = await fetchLearningSources(["https://docs.example.org/a", "https://docs.example.org/b"], undefined);
+    expect(result.sources).toHaveLength(0);
+    expect(result.failures).toHaveLength(2);
+    expect(result.failures.every(item => item.error === "source_allowlist_not_configured")).toBe(true);
+  });
+
+  it("does not fetch a response that declares an unsupported media type", async () => {
+    const fetcher = vi.fn(async () => new Response("PDF payload", { headers: { "content-type": "application/pdf" } }));
+    const result = await fetchLearningSource("https://docs.example.org/document", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_content_type_unsupported" });
+  });
+
 });
