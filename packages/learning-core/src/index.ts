@@ -158,6 +158,8 @@ export function gradeAssessment(questions: AssessmentQuestion[], answers: Assess
     throw new Error("assessment_grading_config_invalid");
   }
   if (!Array.isArray(answers) || answers.length !== questions.length) throw new Error("assessment_answers_incomplete");
+  if (answers.some(answer => !answer || typeof answer.questionId !== "string" ||
+      !Number.isInteger(answer.selectedOptionIndex))) throw new Error("assessment_answer_invalid");
   const expected = new Map(questions.map(question => [question.id, question]));
   const seen = new Set<string>();
   for (const answer of answers) {
