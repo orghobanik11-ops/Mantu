@@ -373,7 +373,7 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 
 ### Acceptance status and limits
 
-- **25/25 task scopes have implementation/test/documentation foundations recorded; this is not 25 accepted or verified tasks.** No local test runner is available in this connected workflow, so the 75 test cases are authored but not executed.
+- **25/25 task scopes have implementation/test/documentation foundations recorded; this is not 25 accepted or verified tasks.** No local test runner is available in this connected workflow, so the 76 test cases are authored but not executed.
 - The command and event helpers do not authenticate owners, persist state, enforce database uniqueness, provide transactions/distributed locks, or atomically write an outbox. These remain mandatory API/repository work.
 - No database migration, API route, scheduler, queue consumer, provider activation, secret change, deployment, PR merge or CI bypass was performed.
 - A successful CI run and independent review are still required before acceptance.
