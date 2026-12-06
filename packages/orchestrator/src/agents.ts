@@ -64,10 +64,10 @@ export function validateAgentManifest(value: unknown): asserts value is AgentMan
   if (!["enabled", "disabled", "maintenance"].includes(String(manifest.availability))) {
     throw new Error("agent_manifest_availability_invalid");
   }
-  if (!Number.isInteger(manifest.maxConcurrentTasks) || Number(manifest.maxConcurrentTasks) < 1 || Number(manifest.maxConcurrentTasks) > 100) {
+  if (typeof manifest.maxConcurrentTasks !== "number" || !Number.isInteger(manifest.maxConcurrentTasks) || manifest.maxConcurrentTasks < 1 || manifest.maxConcurrentTasks > 100) {
     throw new Error("agent_manifest_concurrency_invalid");
   }
-  if (!Number.isInteger(manifest.priority) || Number(manifest.priority) < 0 || Number(manifest.priority) > 1000) {
+  if (typeof manifest.priority !== "number" || !Number.isInteger(manifest.priority) || manifest.priority < 0 || manifest.priority > 1000) {
     throw new Error("agent_manifest_priority_invalid");
   }
 }
@@ -198,7 +198,7 @@ export function parseAgentHandoff(value: unknown, now = Date.now()): AgentHandof
     }
   }
   if (row.sourceAgentId === row.targetAgentId) throw new Error("agent_handoff_self_target");
-  if (!Number.isSafeInteger(row.createdAt) || !Number.isSafeInteger(row.expiresAt)) {
+  if (typeof row.createdAt !== "number" || typeof row.expiresAt !== "number" || !Number.isSafeInteger(row.createdAt) || !Number.isSafeInteger(row.expiresAt)) {
     throw new Error("agent_handoff_timestamp_invalid");
   }
   const createdAt = row.createdAt as number;
