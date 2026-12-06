@@ -129,3 +129,9 @@ Status: execution scope for the next 75 tasks. The 600-task total remains provis
 - Tasks 156–175 (discovery adapters, owner limits, fetch-to-job binding, evidence persistence and review queue) remain open; the existing allowlist fetcher is reused rather than duplicated.
 - No production migration, paid-provider opt-in, secret configuration, merge or deployment was performed.
 - Current branch head after these changes: `f2efb1ace005b75c761d61610bfc6f8e25fb788d`. Pull-request workflow lookup returned no run for this head. The new and existing tests are authored but **not run / not verified**.
+
+### Additional routing budget and health foundations
+- `packages/ai-router/src/routing-budget.ts` adds bounded attempt/wall-time/token/cost budget contracts, preflight admission decisions, explicit unknown-cost handling, idempotent usage identity, provider failure classification, model-level circuit identity, and injectable cooldown jitter.
+- `packages/ai-router/src/routing-budget.test.ts` covers budget boundaries, missing-cost semantics, failure classification, model circuit identity and deterministic jitter.
+- These additions provide foundations for Tasks 121–124, 127–128 and 131–134. Durable admission/concurrency control, persistent audit telemetry, automatic circuit-state integration and shadow evaluation remain unimplemented.
+- Updated aggregate: **31 task scopes have implementation foundations** (not accepted/completed) across the 75-task scope. Tasks 125–126, 129, 135–150 and 156–175 remain open, in addition to validation/integration gaps on implemented foundations.
