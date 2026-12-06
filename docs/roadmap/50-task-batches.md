@@ -409,12 +409,12 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 
 - Added `packages/learning-core/src/learning-cycle-store.ts` with a transaction/unit-of-work repository port, command fingerprinting, owner-scoped command orchestration, optimistic-version/lifecycle checks, transition-result validation, event append and outbox insertion contracts, exact replay short-circuiting, corrupted-event rejection and bounded event-page request validation.
 - The orchestration validates that aggregate, event and outbox writes occur through one repository transaction. Event/outbox persistence failures throw so a conforming adapter must roll back all writes.
-- Added `packages/learning-core/src/learning-cycle-store.test.ts` with 25 authored tests using an in-memory transactional fake, including replay, owner mismatch, stale version, CAS failure, event/outbox rollback, malformed command and cursor cases.
+- Added `packages/learning-core/src/learning-cycle-store.test.ts` with 26 authored tests using an in-memory transactional fake, including replay, owner mismatch, stale version, CAS failure, event/outbox rollback, malformed command and cursor cases.
 - Exported the store contracts from `packages/learning-core/src/index.ts` and added `docs/architecture/learning-cycle-store-adapter.md` with the required database transaction sequence and constraints.
 
 ### Acceptance status and limits
 
-- **25/25 task scopes have implementation/test/documentation foundations recorded; they are not 25 accepted or database-verified tasks.** The 25 test cases are authored but have not been executed in this connected workflow.
+- **25/25 task scopes have implementation/test/documentation foundations recorded; they are not 25 accepted or database-verified tasks.** The 26 test cases are authored but have not been executed in this connected workflow.
 - No concrete Neon adapter, SQL migration, database unique constraint, RLS policy, API route, outbox dispatcher or queue consumer is included. The repository interface documents requirements; it does not itself make an arbitrary adapter transactional.
 - The in-memory fake verifies orchestration and rollback expectations only. It does not prove database isolation, concurrent duplicate behavior or production security.
 - No migration, provider activation, secret change, deployment, PR merge or CI bypass was performed. A successful CI run, real database integration tests and independent review remain required.
