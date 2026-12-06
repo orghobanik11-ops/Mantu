@@ -738,6 +738,32 @@ describe("Learning Master practical assessment API", () => {
     expect(failure?.values.some(value => typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value))).toBe(true);
   });
 
+  it("rejects a runtime failure response when the execution claim was superseded", async () => {
+    const executionId = "00000000-0000-4000-8000-000000000026";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select count(*)::int as count from learning.audit_events")) return [{ count: 0 }];
+      if (query.includes("returning id, questions, answers, evaluation")) return [{
+        id: executionId, questions: [], answers: [{ artifactType: "code", taskId: "task1", artifact: "throw new Error('boom')" }],
+        evaluation: { practical_status: "submitted", skill_id: "00000000-0000-4000-8000-000000000022" },
+      }];
+      if (query.includes("practical_assessment.execution_failed")) return [];
+      return [];
+    });
+    const loader = { load: () => ({ getEntrypoint: () => ({ run: async () => { throw new Error("runtime_boom"); } }) }) };
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/practical-assessments/" + executionId + "/execute", { method: "POST" },
+    ), { LEARNING_DATABASE_URL: "postgres://learning", LOADER: loader as any },
+    { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(409);
+    expect(await response!.json()).toMatchObject({ error: "practical_execution_claim_lost" });
+    const failure = calls.find(call => call.query.includes("practical_assessment.execution_failed"));
+    expect(failure?.query).toContain("evaluation->'runtime_execution'->>'claim_token'");
+  });
+
   it("fails closed when the Worker Loader binding is unavailable", async () => {
     const response = await handleLearningRequest(new Request(
       "https://mantu.test/learning/practical-assessments/" + assessmentId + "/execute", { method: "POST" },
