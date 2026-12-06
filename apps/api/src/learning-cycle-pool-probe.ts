@@ -1,10 +1,11 @@
-import { connectLearningCycleClient, releaseLearningCycleClient, type LearningCycleSqlPool } from "./learning-cycle-pool";
+import { connectLearningCycleClient, releaseLearningCycleClient, type LearningCycleSqlClient, type LearningCycleSqlPool } from "./learning-cycle-pool";
 
 export type LearningCyclePoolProbeResult =
   | { status: "ready"; serverVersion: number; isolation: "read committed"; advisoryLocks: true; rolledBack: true }
   | { status: "unavailable"; reason: "pool_invalid" | "connection_failed" | "transaction_begin_failed" | "transaction_capability_missing" | "server_version_unsupported" | "advisory_lock_unavailable" | "rollback_failed" };
 
 const MINIMUM_POSTGRES_VERSION = 100000;
+type ProbeFailure = Extract<LearningCyclePoolProbeResult, { status: "unavailable" }>["reason"];
 
 /**
  * A read-only capability probe for a transaction-capable Postgres pool.
@@ -14,7 +15,7 @@ const MINIMUM_POSTGRES_VERSION = 100000;
  */
 export async function probeLearningCyclePool(pool: LearningCycleSqlPool): Promise<LearningCyclePoolProbeResult> {
   if (!pool || typeof pool.connect !== "function") return { status: "unavailable", reason: "pool_invalid" };
-  let client;
+  let client: LearningCycleSqlClient;
   try {
     client = await connectLearningCycleClient(pool);
   } catch {
@@ -22,7 +23,7 @@ export async function probeLearningCyclePool(pool: LearningCycleSqlPool): Promis
   }
 
   let began = false;
-  let failure: LearningCyclePoolProbeResult["reason"] | null = null;
+  let failure: ProbeFailure | null = null;
   let serverVersion = 0;
   try {
     await client.query("begin");
