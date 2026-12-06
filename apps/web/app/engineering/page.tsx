@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { ArrowLeft, Bot, CirclePause, Play, RefreshCw, Square } from "lucide-react";
+import { ArrowLeft, Bot, RefreshCw } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 
 type EngineeringTask = {
@@ -14,6 +14,7 @@ type EngineeringTask = {
   max_attempts: number;
   last_error?: string | null;
   commit_sha?: string | null;
+  agent_id?: string | null;
 };
 type EngineeringRun = {
   id: string;
@@ -23,7 +24,6 @@ type EngineeringRun = {
   work_branch: string;
   status: string;
   max_tasks: number;
-  max_runtime_seconds: number;
   max_provider_cost: number;
   tasks_completed: number;
   tasks_failed: number;
@@ -32,29 +32,12 @@ type EngineeringRun = {
   tasks: EngineeringTask[];
 };
 
-const defaultTasks = [
-  {
-    id: "inspect",
-    title: "Inspect repository and define verified next steps",
-    instructions: "Inspect the approved repository and report concrete issues, dependencies, and acceptance criteria. Do not modify files.",
-    acceptance_criteria: ["Findings refer to actual repository files", "Unknowns and blockers are explicit"],
-  },
-  {
-    id: "implementation",
-    title: "Prepare the first bounded implementation",
-    instructions: "Propose a small, testable patch for the highest-priority issue. Do not merge or deploy.",
-    depends_on: ["inspect"],
-    acceptance_criteria: ["Patch is narrowly scoped", "Tests and rollback notes are included"],
-  },
-];
-
 export default function EngineeringAgentPage() {
   const [runs, setRuns] = useState<EngineeringRun[]>([]);
   const [goal, setGoal] = useState("Continue building Mantu's resumable autonomous Engineering Agent safely.");
   const [repository, setRepository] = useState("orghobanik11-ops/Mantu");
   const [baseRef, setBaseRef] = useState("architecture/two-brain-foundation");
-  const [workBranch, setWorkBranch] = useState("engineering/autonomous-agent");
-  const [tasksJson, setTasksJson] = useState(JSON.stringify(defaultTasks, null, 2));
+  const [workBranch, setWorkBranch] = useState("mantu/engineering/native-11-agent-run");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -71,7 +54,7 @@ export default function EngineeringAgentPage() {
     try {
       const bearer = await token();
       if (!bearer) throw new Error("Your session expired. Sign in again.");
-      const response = await fetch("/api/learning/engineering-runs", {
+      const response = await fetch("/api/engineering/runs", {
         headers: { authorization: `Bearer ${bearer}` },
         cache: "no-store",
       });
@@ -91,44 +74,21 @@ export default function EngineeringAgentPage() {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
-      const tasks = JSON.parse(tasksJson);
-      if (!Array.isArray(tasks)) throw new Error("Tasks must be a JSON array.");
       const bearer = await token();
       if (!bearer) throw new Error("Your session expired. Sign in again.");
-      const response = await fetch("/api/learning/engineering-runs", {
+      const response = await fetch("/api/engineering/runs", {
         method: "POST",
         headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
         body: JSON.stringify({
-          goal, repository, base_ref: baseRef, work_branch: workBranch, tasks,
-          max_tasks: 20, max_attempts_per_task: 3, max_runtime_seconds: 3600, max_provider_cost: 5,
+          goal, repository, base_ref: baseRef, work_branch: workBranch,
         }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not create engineering run");
-      setNotice(`Run ${data.run_id} saved with ${data.task_count} tasks. ${data.ready_task_count} task(s) are waiting in the dispatch outbox.`);
+      setNotice(`Run ${data.run?.runId} saved with ${data.run?.taskCount} specialist tasks and ${data.run?.outboxCount} outbox records. Execution remains gated.`);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create engineering run");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function runAction(runId: string, action: "pause" | "resume" | "cancel") {
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const bearer = await token();
-      if (!bearer) throw new Error("Your session expired. Sign in again.");
-      const response = await fetch(`/api/learning/engineering-runs/${runId}/${action}`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${bearer}` },
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || `Could not ${action} run`);
-      setNotice(`Engineering run status: ${data.status}.`);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : `Could not ${action} run`);
     } finally {
       setBusy(false);
     }
@@ -151,7 +111,7 @@ export default function EngineeringAgentPage() {
 
       <aside style={{ ...panel, borderColor: "rgba(220,170,90,.35)" }}>
         <strong style={{ fontSize: 13 }}>Execution boundary</strong>
-        <p style={{ fontSize: 12, lineHeight: 1.6, opacity: .75, marginBottom: 0 }}>This release saves validated plans and ready tasks to a durable database outbox. The dedicated queue dispatcher, repository patch executor and independent runtime reviewer are not connected yet. Creating a run does not execute code or change the repository. Merge, production deployment and database promotion remain manual-approval-only.</p>
+        <p style={{ fontSize: 12, lineHeight: 1.6, opacity: .75, marginBottom: 0 }}>This release saves validated plans and ready tasks to a durable database outbox. Eleven specialist tasks and their outbox records are saved durably. Queue dispatch is gated off until the isolated coding runner, signed test evidence and independent review path are fully connected. Creating a run does not execute code or change the repository. Merge, production deployment and database promotion remain manual-approval-only.</p>
       </aside>
 
       {error && <div role="alert" style={{ ...panel, color: "#ffaaa8" }}>{error}</div>}
@@ -165,7 +125,7 @@ export default function EngineeringAgentPage() {
           <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Base branch<input required value={baseRef} onChange={event => setBaseRef(event.target.value)} style={field} /></label>
           <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Work branch<input required value={workBranch} onChange={event => setWorkBranch(event.target.value)} style={field} /></label>
         </div>
-        <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Task plan (JSON)<textarea required rows={12} value={tasksJson} onChange={event => setTasksJson(event.target.value)} spellCheck={false} style={{ ...field, fontFamily: "monospace", fontSize: 12 }} /></label>
+        
         <button type="submit" disabled={busy} style={{ ...actionStyle, background: "#334155", justifySelf: "start", padding: "10px 15px" }}>{busy ? "Saving…" : "Save durable plan"}</button>
       </form>
 
@@ -178,15 +138,10 @@ export default function EngineeringAgentPage() {
               <div style={{ fontSize: 11, opacity: .6, marginTop: 5 }}>{run.repository} · {run.base_ref} → {run.work_branch}</div>
               <div style={{ fontSize: 12, marginTop: 8 }}>Status: <strong>{run.status}</strong> · Tasks: {run.tasks_completed} completed / {run.tasks_failed} failed · Budget: {run.budget_used}/{run.max_provider_cost}</div>
             </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {run.status === "running" || run.status === "queued" ? <button disabled={busy} onClick={() => void runAction(run.id, "pause")} style={actionStyle}><CirclePause size={13} style={{ verticalAlign: "middle" }} /> Pause</button> : null}
-              {run.status === "paused" ? <button disabled={busy} onClick={() => void runAction(run.id, "resume")} style={actionStyle}><Play size={13} style={{ verticalAlign: "middle" }} /> Resume</button> : null}
-              {["draft","queued","running","paused","blocked"].includes(run.status) ? <button disabled={busy} onClick={() => void runAction(run.id, "cancel")} style={{ ...actionStyle, color: "#ffaaa8" }}><Square size={12} style={{ verticalAlign: "middle" }} /> Cancel</button> : null}
-            </div>
-          </div>
+            <span style={{ fontSize: 11, opacity: .65 }}>Dispatch gated</span>         </div>
           <div style={{ display: "grid", gap: 7, marginTop: 12 }}>
             {(run.tasks ?? []).map(task => <div key={task.id} style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12 }}>
-              <span>{task.sequence + 1}. {task.title}</span><span style={{ opacity: .65, whiteSpace: "nowrap" }}>{task.status} · {task.attempts}/{task.max_attempts}</span>
+              <span>{task.sequence + 1}. {task.title}<small style={{ display: "block", opacity: .55 }}>{task.agent_id ?? "specialist"}</small></span><span style={{ opacity: .65, whiteSpace: "nowrap" }}>{task.status} · {task.attempts}/{task.max_attempts}</span>
             </div>)}
           </div>
         </article>)}
