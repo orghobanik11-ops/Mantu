@@ -1062,7 +1062,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         const detail = error instanceof Error ? error.message.slice(0, 160) : "sandbox_execution_failed";
         const failure = { status: "failed", runtime: "cloudflare_dynamic_worker", language: "javascript",
           network: "disabled", error: detail, results, finished_at: new Date().toISOString() };
-        await sql`
+        const failed = await sql`
           with saved as (
             update learning.assessments
             set evaluation = evaluation || jsonb_build_object(
@@ -1088,6 +1088,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           )
           select id from saved
         `;
+        if (!failed.length) return json({ error: "practical_execution_claim_lost" }, 409);
         return json({ assessment_id: assessmentId, runtime_execution: failure }, 200);
       }
 
