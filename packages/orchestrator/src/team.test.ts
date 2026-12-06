@@ -57,4 +57,15 @@ describe("native 11-agent team", () => {
     ])).toThrow(/no_eligible_agent/);
     expect(() => planNativeAgentWork([], { maxParallelAgents: 12 })).toThrow(/parallel_limit_invalid/);
   });
+  it("matches recursive ownership globs without requiring an extra directory level", async () => {
+    const { isNativeAgentPathAllowed } = await import("./engineering-plan");
+    expect(isNativeAgentPathAllowed("qa_reliability", "apps/api/src/example.test.ts")).toBe(true);
+    expect(isNativeAgentPathAllowed("qa_reliability", "packages/orchestrator/src/deep/example.test.ts")).toBe(true);
+    expect(isNativeAgentPathAllowed("frontend_ux", "apps/web/app/page.tsx")).toBe(true);
+    expect(isNativeAgentPathAllowed("frontend_ux", "apps/web/app/nested/page.tsx")).toBe(true);
+    expect(isNativeAgentPathAllowed("frontend_ux", "apps/api/src/page.tsx")).toBe(false);
+    expect(isNativeAgentPathAllowed("backend_api", "apps/api/src/routes/chat.ts")).toBe(true);
+    expect(isNativeAgentPathAllowed("backend_api", "apps/api/src/routes-extra/chat.ts")).toBe(false);
+    expect(isNativeAgentPathAllowed("backend_api", "apps/api/src/routes/../secret.ts")).toBe(false);
+  });
 });
