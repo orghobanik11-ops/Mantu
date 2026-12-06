@@ -1461,6 +1461,13 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
             )
               and (select count(*) from learning.knowledge_evidence
                 where knowledge_id = ${body.knowledge_id}::uuid) < 10
+              and not exists (
+                select 1 from learning.knowledge_evidence existing_link
+                join learning.evidence_sources existing_source on existing_source.id = existing_link.evidence_id
+                where existing_link.knowledge_id = ${body.knowledge_id}::uuid
+                  and existing_source.owner_user_id = ${ownerId}::uuid
+                  and existing_source.content_hash = ${contentHash}
+              )
             returning id
           ), linked as (
             insert into learning.knowledge_evidence (knowledge_id, evidence_id, relation)
