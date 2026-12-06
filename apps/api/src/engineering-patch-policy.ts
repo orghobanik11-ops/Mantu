@@ -1,3 +1,5 @@
+import { isNativeAgentPathAllowed, type MantuAgentId } from "@mantu/orchestrator";
+
 export type EngineeringPatchOperation = "add" | "update" | "delete";
 
 export type EngineeringPatch = {
@@ -161,4 +163,19 @@ export function validateEngineeringPatchTreeTargets(
       throw new Error("engineering_patch_target_not_regular_file");
     }
   }
+}
+
+
+/** Enforces specialist ownership after the general patch safety policy. */
+export function validateEngineeringAgentPatchSet(
+  agentId: MantuAgentId,
+  value: unknown,
+): ValidatedEngineeringPatch[] {
+  const patches = validateEngineeringPatchSet(value);
+  for (const patch of patches) {
+    if (!isNativeAgentPathAllowed(agentId, patch.path)) {
+      throw new Error("engineering_patch_outside_agent_scope");
+    }
+  }
+  return patches;
 }
