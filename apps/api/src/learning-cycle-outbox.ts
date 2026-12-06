@@ -117,20 +117,10 @@ export async function dispatchLearningCycleOutbox(input: {
       aggregate_version: row.aggregate_version,
       event,
     };
-    try {
-      await queue.send(message, { contentType: "json" });
-      const ackClient = await pool.connect();
-      try {
-        const ack = await ackClient.query(
-          `update learning.learning_cycle_outbox
-           set status = 'delivered', delivered_at = clock_timestamp(),
-               lease_token = null, lease_expires_at = null, last_error = null
-           where id = $1 and status = 'leased' and lease_token = $2::uuid
-             and lease_expires_at > clock_timestamp()`,
-          [row.id, row.lease_token]);
-        if (ack.rowCount === 1) sent += 1; else deferred += 1;
-      } finally { ackClient.release(); }
-    } catch {
+    let deliveryFailed = false;
+    try { await queue.send(message, { contentType: "json" }); }
+    catch { deliveryFailed = true; }
+    if (deliveryFailed) {
       const delay = learningCycleOutboxRetryDelay(Number(row.attempts));
       const failedClient = await pool.connect();
       try {
@@ -147,7 +137,22 @@ export async function dispatchLearningCycleOutbox(input: {
           if (Number(row.attempts) >= MAX_ATTEMPTS) dead += 1; else deferred += 1;
         } else deferred += 1;
       } finally { failedClient.release(); }
+      continue;
     }
+    // A successful send followed by an acknowledgement/database failure is
+    // uncertain: do not mark it as a send failure. Let the lease expire and
+    // retry at-least-once; the consumer deduplicates by idempotency_key.
+    const ackClient = await pool.connect();
+    try {
+      const ack = await ackClient.query(
+        `update learning.learning_cycle_outbox
+         set status = 'delivered', delivered_at = clock_timestamp(),
+             lease_token = null, lease_expires_at = null, last_error = null
+         where id = $1 and status = 'leased' and lease_token = $2::uuid
+           and lease_expires_at > clock_timestamp()`,
+        [row.id, row.lease_token]);
+      if (ack.rowCount === 1) sent += 1; else deferred += 1;
+    } finally { ackClient.release(); }
   }
   return { sent, deferred, dead };
 }
