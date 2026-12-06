@@ -51,7 +51,7 @@ export function validateLearningCycle(input: unknown): { valid: boolean; reasons
   if (c.completedAt && (Date.parse(c.completedAt) < Date.parse(c.startedAt ?? "") || Date.parse(c.completedAt) > Date.parse(c.updatedAt))) reasons.push("learning_cycle_completed_timestamp_invalid");
   if (c.cancelledAt && (Date.parse(c.cancelledAt) < Date.parse(c.createdAt) || Date.parse(c.cancelledAt) > Date.parse(c.updatedAt))) reasons.push("learning_cycle_cancelled_timestamp_invalid");
   if (Array.isArray(c.objectives)) {
-    const completedIds = new Set(c.objectives.filter(item => item && item.status === "completed").map(item => item.objectiveId.toLowerCase()));
+    const completedIds = new Set(c.objectives.filter(item => item && item.status === "completed" && typeof item.objectiveId === "string").map(item => item.objectiveId.toLowerCase()));
     const inProgress = c.objectives.filter(item => item && item.status === "in_progress");
     if (inProgress.length > 1) reasons.push("learning_cycle_multiple_objectives_in_progress");
     if (inProgress.length && !["active", "paused"].includes(c.status)) reasons.push("learning_cycle_in_progress_status_invalid");
@@ -59,12 +59,12 @@ export function validateLearningCycle(input: unknown): { valid: boolean; reasons
     for (const item of c.objectives) {
       if (!item) continue;
       if ((item.status === "completed") !== (item.completedAt !== null)) reasons.push("learning_cycle_objective_completion_timestamp_invariant");
-      if (item.status === "completed" && item.evidenceIds.length + item.masteryEvidenceCount < 1) reasons.push("learning_cycle_completed_objective_without_evidence");
+      if (item.status === "completed" && (Array.isArray(item.evidenceIds) ? item.evidenceIds.length : 0) + (Number.isSafeInteger(item.masteryEvidenceCount) ? item.masteryEvidenceCount : 0) < 1) reasons.push("learning_cycle_completed_objective_without_evidence");
       if (item.status !== "completed" && item.masteryEvidenceCount !== 0) reasons.push("learning_cycle_noncompleted_mastery_evidence_invalid");
       if (item.status === "in_progress" && item.attempts < 1) reasons.push("learning_cycle_in_progress_attempt_invalid");
-      if (item.prerequisiteIds?.some(id => typeof id === "string" && id.toLowerCase() === item.objectiveId.toLowerCase())) reasons.push("learning_cycle_objective_self_dependency");
-      if (item.prerequisiteIds?.some(id => typeof id === "string" && !completedIds.has(id.toLowerCase())) && ["ready", "completed"].includes(item.status)) reasons.push("learning_cycle_prerequisite_state_invalid");
-      if (item.status === "locked" && item.prerequisiteIds?.every(id => completedIds.has(id.toLowerCase()))) reasons.push("learning_cycle_locked_objective_ready");
+      if (typeof item.objectiveId === "string" && Array.isArray(item.prerequisiteIds) && item.prerequisiteIds.some(id => typeof id === "string" && id.toLowerCase() === item.objectiveId.toLowerCase())) reasons.push("learning_cycle_objective_self_dependency");
+      if (Array.isArray(item.prerequisiteIds) && item.prerequisiteIds.some(id => typeof id === "string" && !completedIds.has(id.toLowerCase())) && ["ready", "completed"].includes(item.status)) reasons.push("learning_cycle_prerequisite_state_invalid");
+      if (item.status === "locked" && Array.isArray(item.prerequisiteIds) && item.prerequisiteIds.every(id => typeof id === "string" && completedIds.has(id.toLowerCase()))) reasons.push("learning_cycle_locked_objective_ready");
       for (const evidenceId of item.evidenceIds ?? []) {
         if (seenEvidence.has(evidenceId.toLowerCase())) reasons.push("learning_cycle_duplicate_evidence_reference");
         seenEvidence.add(evidenceId.toLowerCase());
