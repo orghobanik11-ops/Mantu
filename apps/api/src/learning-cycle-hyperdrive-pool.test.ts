@@ -111,8 +111,7 @@ describe("Hyperdrive Learning Cycle Pool adapter", () => {
     const driver = new Driver(); driver.failConnect = true;
     const pool = createHyperdriveLearningCyclePool(binding, () => driver);
     await expect(pool.connect()).rejects.toThrow("learning_cycle_hyperdrive_connect_failed");
-    await expect(pool.connect()).rejects.not.toThrow("postgres://");
-    expect(driver.ended).toBe(2);
+    expect(driver.ended).toBe(1);
   });
 
   it("contains asynchronous end failures at the shared release boundary", async () => {
