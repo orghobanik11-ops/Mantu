@@ -46,6 +46,26 @@ describe("Learning Master lease heartbeat", () => {
     }
   });
 
+  it("does not overlap slow lease-renewal queries", async () => {
+    vi.useFakeTimers();
+    let resolveRenewal!: (rows: unknown[]) => void;
+    const heartbeatSql = vi.fn(() => new Promise<unknown[]>(resolve => { resolveRenewal = resolve; }));
+    const heartbeat = startLearningLeaseHeartbeat(heartbeatSql, jobId, ownerId, workerId);
+    try {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(heartbeatSql).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(heartbeatSql).toHaveBeenCalledOnce();
+      resolveRenewal([{ id: jobId }]);
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(heartbeatSql).toHaveBeenCalledTimes(2);
+    } finally {
+      heartbeat.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("stops renewing after the worker finishes its lease-owned work", async () => {
     vi.useFakeTimers();
     const heartbeatSql = vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => [{ id: jobId }]);
