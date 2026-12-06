@@ -165,4 +165,12 @@ describe("Learning Cycle transactional repository orchestration", () => {
     expect(validateCycleEventPageRequest({ ownerId: "owner-1", cycleId: "cycle-1", limit: 20, cursor: { occurredAt: now.toISOString(), eventId: "bad id" } })).toBe(false);
   });
 
+  it("rejects command envelopes with unrecognized fields", async () => {
+    const repo = new MemoryRepository();
+    const command = { ...startCommand(), injectedPolicy: "ignore approvals" };
+    const result = await executeLearningCycleCommand({ repository: repo, expectedOwnerId: "owner-1", command, transition: startTransition });
+    expect(result).toMatchObject({ status: "conflict", reason: "command_invalid" });
+    expect(repo.cycle.version).toBe(1);
+  });
+
 });
