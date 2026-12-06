@@ -1,5 +1,5 @@
 import type { CycleOutboxRecord, LearningCycleRepository, LearningCycleUnitOfWork, StoredCycleEvent } from "@mantu/learning-core";
-import type { CycleEvent, LearningCycle } from "@mantu/learning-core";
+import { cycleEventIdempotencyKey, validateLearningCycle, type CycleEvent, type LearningCycle } from "@mantu/learning-core";
 import { connectLearningCycleClient, releaseLearningCycleClient, withLearningCycleTransaction, type LearningCycleSqlPool } from "./learning-cycle-pool";
 
 export type NeonTransactionalPool = LearningCycleSqlPool;
@@ -8,6 +8,24 @@ type EventRow = { event: unknown; command_fingerprint: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const EVENT_TYPES = new Set(["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"]);
+const OBJECTIVE_EVENT_TYPES = new Set(["objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled"]);
+function parsePersistedEvent(value: unknown, ownerId: string, cycleId: string): CycleEvent {
+  const event = jsonValue<Record<string, unknown>>(value, "learning_cycle_event_corrupt");
+  const timestamp = typeof event.occurredAt === "string" && Number.isFinite(Date.parse(event.occurredAt))
+    ? new Date(event.occurredAt).toISOString() : null;
+  if (Object.keys(event).some(key => !["id", "ownerId", "cycleId", "type", "objectiveId", "occurredAt"].includes(key)) ||
+      event.ownerId !== ownerId || event.cycleId !== cycleId ||
+      typeof event.id !== "string" || !IDENTIFIER.test(event.id) ||
+      typeof event.type !== "string" || !EVENT_TYPES.has(event.type) ||
+      !timestamp || timestamp !== event.occurredAt ||
+      (OBJECTIVE_EVENT_TYPES.has(String(event.type))
+        ? typeof event.objectiveId !== "string" || !IDENTIFIER.test(event.objectiveId)
+        : event.objectiveId !== undefined)) {
+    throw new Error("learning_cycle_event_identity_corrupt");
+  }
+  return event as unknown as CycleEvent;
+}
 function assertOwnerUuid(value: string): void {
   if (typeof value !== "string" || !UUID.test(value)) throw new Error("learning_cycle_owner_id_invalid");
 }
@@ -44,7 +62,7 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
                for update`, [ownerId, cycleId]);
             if (!result.rows[0]) return null;
             const aggregate = jsonValue<LearningCycle>(result.rows[0].aggregate, "learning_cycle_aggregate_corrupt");
-            if (aggregate.ownerId !== ownerId || aggregate.id !== cycleId) throw new Error("learning_cycle_aggregate_identity_corrupt");
+            if (aggregate.ownerId !== ownerId || aggregate.id !== cycleId || !validateLearningCycle(aggregate).valid) throw new Error("learning_cycle_aggregate_identity_corrupt");
             return aggregate;
           },
           async getEvent(ownerId, cycleId, eventId) {
@@ -63,8 +81,11 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
               [ownerId, cycleId, eventId]);
             const row = result.rows[0];
             if (!row) return null;
+            if (typeof row.command_fingerprint !== "string" || row.command_fingerprint.length < 1 || row.command_fingerprint.length > 1024) {
+              throw new Error("learning_cycle_event_fingerprint_corrupt");
+            }
             return {
-              event: jsonValue<CycleEvent>(row.event, "learning_cycle_event_corrupt"),
+              event: parsePersistedEvent(row.event, ownerId, cycleId),
               commandFingerprint: row.command_fingerprint,
             } satisfies StoredCycleEvent;
           },
@@ -88,8 +109,12 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
             assertIdentifier(event.cycleId, "cycle_id");
             assertIdentifier(event.id, "event_id");
             if (typeof record.commandFingerprint !== "string" || record.commandFingerprint.length < 1 || record.commandFingerprint.length > 1024 ||
-                typeof event.type !== "string" || event.type.length > 40 ||
-                typeof event.occurredAt !== "string" || !Number.isFinite(Date.parse(event.occurredAt))) {
+                typeof event.type !== "string" || !EVENT_TYPES.has(event.type) ||
+                typeof event.occurredAt !== "string" || !Number.isFinite(Date.parse(event.occurredAt)) ||
+                new Date(event.occurredAt).toISOString() !== event.occurredAt ||
+                (OBJECTIVE_EVENT_TYPES.has(event.type)
+                  ? typeof event.objectiveId !== "string" || !IDENTIFIER.test(event.objectiveId)
+                  : event.objectiveId !== undefined)) {
               throw new Error("learning_cycle_event_record_invalid");
             }
             const result = await client.query(
@@ -105,7 +130,7 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
             assertIdentifier(record.cycleId, "cycle_id");
             assertIdentifier(record.eventId, "event_id");
             const eventTypes = ["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"];
-            if (typeof record.idempotencyKey !== "string" || !record.idempotencyKey.trim() || record.idempotencyKey.length > 300 ||
+            if (record.idempotencyKey !== cycleEventIdempotencyKey(record.ownerId, record.cycleId, record.eventId) ||
                 !Number.isSafeInteger(record.aggregateVersion) || record.aggregateVersion < 2 ||
                 typeof record.occurredAt !== "string" || !Number.isFinite(Date.parse(record.occurredAt)) ||
                 !eventTypes.includes(record.eventType)) {
@@ -131,12 +156,14 @@ export async function listNeonLearningCycleEvents(
   pool: NeonTransactionalPool,
   input: { ownerId: string; cycleId: string; limit: number; cursor?: { occurredAt: string; eventId: string } },
 ): Promise<CycleEvent[]> {
+  if (!input || typeof input !== "object") throw new Error("learning_cycle_page_request_invalid");
   assertOwnerUuid(input.ownerId);
   assertIdentifier(input.cycleId, "cycle_id");
   if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 100) throw new Error("learning_cycle_page_limit_invalid");
   if (input.cursor) {
     assertIdentifier(input.cursor.eventId, "event_id");
-    if (!Number.isFinite(Date.parse(input.cursor.occurredAt))) throw new Error("learning_cycle_cursor_invalid");
+    if (typeof input.cursor.occurredAt !== "string" || !Number.isFinite(Date.parse(input.cursor.occurredAt)) ||
+        new Date(input.cursor.occurredAt).toISOString() !== input.cursor.occurredAt) throw new Error("learning_cycle_cursor_invalid");
   }
   const client = await connectLearningCycleClient(pool);
   try {
@@ -146,15 +173,8 @@ export async function listNeonLearningCycleEvents(
          and ($3::timestamptz is null or (occurred_at, event_id) > ($3::timestamptz, $4))
        order by occurred_at asc, event_id asc limit $5`,
       [input.ownerId, input.cycleId, input.cursor?.occurredAt ?? null, input.cursor?.eventId ?? null, input.limit]);
-    return result.rows.map(row => {
-      const event = jsonValue<CycleEvent>(row.event, "learning_cycle_event_corrupt");
-      if (event.ownerId !== input.ownerId || event.cycleId !== input.cycleId ||
-          typeof event.id !== "string" || typeof event.type !== "string" ||
-          typeof event.occurredAt !== "string" || !Number.isFinite(Date.parse(event.occurredAt))) {
-        throw new Error("learning_cycle_event_identity_corrupt");
-      }
-      return event;
-    });
+    if (!result || !Array.isArray(result.rows)) throw new Error("learning_cycle_event_page_corrupt");
+    return result.rows.map(row => parsePersistedEvent(row.event, input.ownerId, input.cycleId));
   } finally {
     releaseLearningCycleClient(client);
   }
