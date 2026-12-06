@@ -97,8 +97,9 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
             assertOwnerUuid(event.ownerId);
             assertIdentifier(event.cycleId, "cycle_id");
             assertIdentifier(event.id, "event_id");
-            if (!record.commandFingerprint || record.commandFingerprint.length > 1024 ||
-                event.type.length > 40 || !Number.isFinite(Date.parse(event.occurredAt))) {
+            if (typeof record.commandFingerprint !== "string" || record.commandFingerprint.length < 1 || record.commandFingerprint.length > 1024 ||
+                typeof event.type !== "string" || event.type.length > 40 ||
+                typeof event.occurredAt !== "string" || !Number.isFinite(Date.parse(event.occurredAt))) {
               throw new Error("learning_cycle_event_record_invalid");
             }
             const result = await client.query(
@@ -113,9 +114,11 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
             assertOwnerUuid(record.ownerId);
             assertIdentifier(record.cycleId, "cycle_id");
             assertIdentifier(record.eventId, "event_id");
-            if (typeof record.idempotencyKey !== "string" || record.idempotencyKey.length < 1 || record.idempotencyKey.length > 300 ||
+            const eventTypes = ["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"];
+            if (typeof record.idempotencyKey !== "string" || !record.idempotencyKey.trim() || record.idempotencyKey.length > 300 ||
                 !Number.isSafeInteger(record.aggregateVersion) || record.aggregateVersion < 2 ||
-                !Number.isFinite(Date.parse(record.occurredAt)) || !record.eventType) {
+                typeof record.occurredAt !== "string" || !Number.isFinite(Date.parse(record.occurredAt)) ||
+                !eventTypes.includes(record.eventType)) {
               throw new Error("learning_cycle_outbox_record_invalid");
             }
             const result = await client.query(
@@ -163,7 +166,15 @@ export async function listNeonLearningCycleEvents(
          and ($3::timestamptz is null or (occurred_at, event_id) > ($3::timestamptz, $4))
        order by occurred_at asc, event_id asc limit $5`,
       [input.ownerId, input.cycleId, input.cursor?.occurredAt ?? null, input.cursor?.eventId ?? null, input.limit]);
-    return result.rows.map(row => jsonValue<CycleEvent>(row.event, "learning_cycle_event_corrupt"));
+    return result.rows.map(row => {
+      const event = jsonValue<CycleEvent>(row.event, "learning_cycle_event_corrupt");
+      if (event.ownerId !== input.ownerId || event.cycleId !== input.cycleId ||
+          typeof event.id !== "string" || typeof event.type !== "string" ||
+          typeof event.occurredAt !== "string" || !Number.isFinite(Date.parse(event.occurredAt))) {
+        throw new Error("learning_cycle_event_identity_corrupt");
+      }
+      return event;
+    });
   } finally {
     client.release();
   }
