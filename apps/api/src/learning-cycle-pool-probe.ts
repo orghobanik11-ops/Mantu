@@ -60,7 +60,7 @@ export async function probeLearningCyclePool(pool: LearningCycleSqlPool): Promis
       failure = "rollback_failed";
     }
   }
-  releaseLearningCycleClient(client);
+  await releaseLearningCycleClient(client);
 
   if (failure) return { status: "unavailable", reason: failure };
   if (!rollbackSucceeded) return { status: "unavailable", reason: "rollback_failed" };
