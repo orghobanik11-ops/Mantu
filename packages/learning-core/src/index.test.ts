@@ -140,6 +140,29 @@ describe("evidence-gated practical assessments", () => {
     ];
     expect(validatePracticalSubmission(twoTask, oversized).reasons).toContain("practical_artifacts_total_too_large");
   });
+  it("normalizes reviewer identities and rejects malformed review evidence", () => {
+    const sameReviewer = [
+      { reviewerId: "Reviewer-A", provider: "Gemini", modelId: "Model-X", score: 95,
+        evidence: ["artifact:implementation"], majorConcerns: [], limitations: [] },
+      { reviewerId: " reviewer-a ", provider: "OpenRouter", modelId: "Model-Y", score: 90,
+        evidence: ["artifact:implementation"], majorConcerns: [], limitations: [] },
+    ];
+    expect(summarizePracticalReviews(sameReviewer).reasons).toContain("needs_two_independent_reviews");
+    const malformed = [
+      { ...sameReviewer[0], reviewerId: "one" },
+      { ...sameReviewer[1], reviewerId: "two", evidence: "not-an-array" as unknown as string[] },
+    ];
+    expect(summarizePracticalReviews(malformed).reviewCount).toBe(1);
+  });
+  it("treats provider and model identity comparisons as case-insensitive", () => {
+    const reviews = [
+      { reviewerId: "a", provider: "Gemini", modelId: "Model-X", score: 95,
+        evidence: ["artifact:implementation"], majorConcerns: [], limitations: [] },
+      { reviewerId: "b", provider: " gemini ", modelId: "model-x", score: 90,
+        evidence: ["artifact:implementation"], majorConcerns: [], limitations: [] },
+    ];
+    expect(summarizePracticalReviews(reviews).reasons).toContain("needs_two_independent_providers");
+  });
   it("requires independent evidence-backed reviews and never auto-approves mastery", () => {
     const oneReview = [{
       reviewerId: "reviewer-1", provider: "gemini", modelId: "model-a", score: 95,
