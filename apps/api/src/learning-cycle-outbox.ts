@@ -20,7 +20,7 @@ type ClaimedOutboxRow = {
 const MAX_ATTEMPTS = 8;
 const MAX_BATCH = 10;
 const LEASE_SECONDS = 90;
-const MAX_BACKOFF_SECONDS = 1800;
+const MAX_BACKOFF_SECONDS = 1280;
 
 export function learningCycleOutboxRetryDelay(attempts: number): number {
   if (!Number.isSafeInteger(attempts) || attempts < 1 || attempts > 1000) throw new Error("learning_cycle_outbox_attempt_invalid");
