@@ -23,6 +23,7 @@ export type ObjectiveMastery = {
   confidence: number;
   evidenceCount: number;
   lastObservedAt: string | null;
+  reviewDueAt?: string;
   status: "not_started" | "developing" | "provisional" | "mastered" | "stale";
 };
 export type ReviewSchedule = {
