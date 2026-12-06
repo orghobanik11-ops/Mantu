@@ -178,6 +178,16 @@ describe("evidence-gated practical assessments", () => {
     ];
     expect(summarizePracticalReviews(malformed).reviewCount).toBe(1);
   });
+  it("does not let one reviewer inflate the practical review average", () => {
+    const duplicateReviewer = [
+      { reviewerId: "same-reviewer", provider: "gemini", modelId: "a", score: 100,
+        evidence: ["artifact:implementation"], majorConcerns: [], limitations: [] },
+      { reviewerId: "same-reviewer", provider: "openrouter", modelId: "b", score: 100,
+        evidence: ["artifact:implementation"], majorConcerns: [], limitations: [] },
+    ];
+    expect(summarizePracticalReviews(duplicateReviewer).eligibleForHumanApproval).toBe(false);
+    expect(summarizePracticalReviews(duplicateReviewer).reasons).toContain("duplicate_reviewer_submissions");
+  });
   it("treats provider and model identity comparisons as case-insensitive", () => {
     const reviews = [
       { reviewerId: "a", provider: "Gemini", modelId: "Model-X", score: 95,
