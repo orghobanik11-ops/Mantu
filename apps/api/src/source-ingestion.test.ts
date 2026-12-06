@@ -48,7 +48,7 @@ describe("Learning Master source ingestion safety", () => {
 
   it("decodes valid numeric entities and preserves invalid code points", async () => {
     const fetcher = vi.fn(async () => new Response(
-      "<p>" + "Learning text. ".repeat(8) + " decimal &#128512; hex &#x1F642; invalid &#999999999999; surrogate &#55296;</p>",
+      "<p>" + "Learning text. ".repeat(8) + " decimal &#128512; hex &#x1F642; invalid &#999999999999; surrogate &#55296; escaped &#65; &amp;#66; &amp;lt;</p>",
       { headers: { "content-type": "text/html" } },
     ));
     const result = await fetchLearningSource("https://docs.example.org/entities", ["docs.example.org"], fetcher as any);
@@ -58,6 +58,7 @@ describe("Learning Master source ingestion safety", () => {
       expect(result.source.content).toContain("🙂");
       expect(result.source.content).toContain("&#999999999999;");
       expect(result.source.content).toContain("&#55296;");
+      expect(result.source.content).toContain("escaped A &#66; &lt;");
     }
   });
 
