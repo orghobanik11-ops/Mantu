@@ -124,3 +124,77 @@ describe("bounded agent handoffs", () => {
     expect(() => parseAgentHandoff({ ...handoff, expiresAt: handoff.createdAt }, 10_000)).toThrow(/expiry/);
   });
 });
+
+
+import {
+  agentResultIdempotencyKey,
+  assignAgent,
+  buildAgentExecutionContext,
+  classifyAgentFailure,
+  createAgentProgressEvent,
+  isAgentExecutionExpired,
+  shouldStopAgentExecution,
+} from "./agents";
+
+describe("agent assignment and execution budgets", () => {
+  it("assigns the highest-priority enabled agent below its concurrency cap", () => {
+    const registry = new AgentRegistry();
+    registry.register(builder);
+    registry.register({ ...builder, id: "backup_builder", priority: 10, maxConcurrentTasks: 3 });
+    expect(assignAgent(registry, { capabilities: ["coding"] }, { code_builder: { activeTasks: 2 } }))
+      .toMatchObject({ assigned: true, agent: { id: "backup_builder" } });
+  });
+  it("returns stable reasons when no capable agent or all are busy", () => {
+    const registry = new AgentRegistry();
+    registry.register(builder);
+    expect(assignAgent(registry, { capabilities: ["research"] })).toEqual({ assigned: false, reason: "no_capability_match" });
+    expect(assignAgent(registry, { capabilities: ["coding"] }, { code_builder: { activeTasks: 2 } }))
+      .toEqual({ assigned: false, reason: "all_agents_at_capacity" });
+  });
+  it("filters specialist context through an explicit allowlist", () => {
+    const context = buildAgentExecutionContext({
+      runId: "run-1", taskId: "task-1", traceId: "trace-1", agentId: "code_builder",
+      deadlineAt: 50_000, remainingToolCalls: 4,
+      sourceContext: { task: "fix test", secret: "do-not-share", userPreference: "concise" },
+      allowedContextKeys: ["task", "userPreference"],
+    }, 10_000);
+    expect(context.context).toEqual({ task: "fix test", userPreference: "concise" });
+    expect(context.remainingToolCalls).toBe(4);
+  });
+  it("rejects expired deadlines, invalid budgets and oversized context", () => {
+    const input = {
+      runId: "run-1", taskId: "task-1", traceId: "trace-1", agentId: "code_builder",
+      deadlineAt: 10_000, remainingToolCalls: 4, sourceContext: {}, allowedContextKeys: [],
+    };
+    expect(() => buildAgentExecutionContext(input, 10_000)).toThrow(/deadline/);
+    expect(() => buildAgentExecutionContext({ ...input, deadlineAt: 20_000, remainingToolCalls: -1 }, 10_000)).toThrow(/budget/);
+    expect(() => buildAgentExecutionContext({
+      ...input, deadlineAt: 20_000, sourceContext: { task: "x".repeat(17_000) }, allowedContextKeys: ["task"],
+    }, 10_000)).toThrow(/too_large/);
+  });
+  it("detects deadlines and cancellation signals", () => {
+    expect(isAgentExecutionExpired(100, 100)).toBe(true);
+    expect(isAgentExecutionExpired(101, 100)).toBe(false);
+    expect(shouldStopAgentExecution({ aborted: true }, 1000, 1)).toBe(true);
+    expect(shouldStopAgentExecution({ aborted: false }, 1000, 1)).toBe(false);
+  });
+  it("classifies failures without retrying policy and approval failures", () => {
+    expect(classifyAgentFailure("provider_timeout")).toBe("transient");
+    expect(classifyAgentFailure("tool_denied")).toBe("policy");
+    expect(classifyAgentFailure("approval_required")).toBe("approval_required");
+    expect(classifyAgentFailure("invalid_tool_arguments")).toBe("deterministic");
+    expect(classifyAgentFailure("unexpected_failure")).toBe("unknown");
+  });
+  it("validates ordered progress events and stable result idempotency keys", () => {
+    const event = createAgentProgressEvent({
+      eventId: "event-1", runId: "run-1", taskId: "task-1", agentId: "code_builder",
+      sequence: 1, status: "started", message: "Implementation started", createdAt: 100,
+    });
+    expect(event.sequence).toBe(1);
+    expect(() => createAgentProgressEvent({ ...event, sequence: 0 })).toThrow(/order/);
+    expect(() => createAgentProgressEvent({ ...event, message: "bad\nmessage" })).toThrow(/progress_message/);
+    expect(agentResultIdempotencyKey("run-1", "task-1", "code_builder", 1))
+      .toBe("agent-result:run-1:task-1:code_builder:attempt:1");
+    expect(() => agentResultIdempotencyKey("run-1", "task-1", "code_builder", 0)).toThrow(/attempt/);
+  });
+});
