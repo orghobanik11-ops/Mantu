@@ -27,7 +27,7 @@ export function createHyperdriveLearningCyclePool(
   }
   return {
     async connect(): Promise<LearningCycleSqlClient> {
-      let client: HyperdriveDriverClient;
+      let client: HyperdriveDriverClient | null = null;
       try {
         client = createClient(binding.connectionString);
         if (!client || typeof client.connect !== "function" ||
@@ -36,13 +36,17 @@ export function createHyperdriveLearningCyclePool(
         }
         await client.connect();
       } catch {
+        if (client && typeof client.end === "function") {
+          try { await connectedClient.end(); } catch { /* preserve normalized connection failure */ }
+        }
         throw new Error("learning_cycle_hyperdrive_connect_failed");
       }
+      const connectedClient = client;
       let ended = false;
       return {
         async query<Row = Record<string, unknown>>(text: string, values?: unknown[]) {
           if (ended) throw new Error("learning_cycle_hyperdrive_client_released");
-          const result = await client.query<Row>(text, values);
+          const result = await connectedClient.query<Row>(text, values);
           if (!result || !Array.isArray(result.rows) ||
               (result.rowCount !== null && !Number.isSafeInteger(result.rowCount))) {
             throw new Error("learning_cycle_hyperdrive_query_result_invalid");
