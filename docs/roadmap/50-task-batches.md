@@ -547,3 +547,49 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - **25/25 task scopes have implementation/test/documentation foundations recorded; they are not accepted or verified tasks.** Tests have not been executed in this connected workflow.
 - Migration 010 remains draft/unapplied and depends on draft migration 009. The queue publisher and consumer are still not wired to a live Worker runtime or transaction-capable Neon Pool.
 - Mock tests do not prove Postgres row-lock behavior, transaction isolation, concurrent redelivery, Cloudflare Queue acknowledgement semantics or Worker Pool compatibility. Isolated Neon integration/concurrency tests and successful CI are still required.
+
+
+## Batch 18 — Tasks 526–550: shared transaction boundary and persistence integrity
+
+526. Define one shared transaction-capable SQL Pool/client contract for Learning Cycle persistence.
+527. Reject missing or malformed Pool objects before database work.
+528. Normalize Pool connection-acquisition errors without leaking driver messages.
+529. Validate acquired client query/release methods and safely release malformed clients.
+530. Ensure release errors cannot mask transaction outcomes or original failures.
+531. Add a single-client transaction helper for BEGIN/isolation/work/COMMIT.
+532. Attempt rollback after callback or commit errors while preserving the original failure.
+533. Document uncertain commit outcomes and require idempotent retries.
+534. Refactor the Neon aggregate repository to use the shared transaction boundary.
+535. Refactor outbox dispatch to use the shared checked Pool/client boundary.
+536. Refactor consumer receipt processing to use the shared checked Pool/client boundary.
+537. Validate persisted aggregate records with Learning Core's full aggregate validator.
+538. Validate persisted event identity, vocabulary and allowed JSON fields.
+539. Require canonical ISO event timestamps and objective identifiers for objective events.
+540. Bound and validate stored command fingerprints.
+541. Enforce Learning Core's exact event idempotency key before outbox insertion.
+542. Reject malformed aggregate, event and outbox write records with stable errors.
+543. Validate event pagination inputs before connecting.
+544. Require canonical event-page cursors.
+545. Validate every persisted event returned by history pagination.
+546. Align the outbox retry-cap constant with the documented 1,280-second maximum.
+547. Preserve bounded source envelopes in consumer DLQ records for diagnosis.
+548. Omit oversized/unserializable DLQ source payloads safely.
+549. Harden migration 009's aggregate-version, event-shape, attempt-count and idempotency constraints.
+550. Add a database trigger to bind outbox identity/type/time/key to its source event and document remaining runtime acceptance gates.
+
+### Implementation evidence
+
+- Added `apps/api/src/learning-cycle-pool.ts` and 12 focused tests. The shared boundary validates Pool/client shape, normalizes acquisition errors, safely releases, and provides one-client transaction handling with rollback attempts.
+- Refactored `learning-cycle-neon-store.ts`, `learning-cycle-outbox.ts` and `learning-cycle-consumer.ts` to use the shared Pool boundary.
+- Hardened persisted aggregate/event reads, strict event shape and timestamp validation, command fingerprint bounds, objective event requirements, outbox key formula, page cursor validation and malformed write input handling.
+- Corrected the outbox retry constant to the effective documented cap of 1,280 seconds.
+- Consumer DLQ records now include the original envelope only when bounded to 16 KiB; oversized payloads are omitted. Regression tests cover both paths.
+- Expanded authored regression suites to 23 Neon store tests, 18 outbox tests and 21 consumer tests, in addition to 12 shared Pool tests. These are authored counts only; no successful execution evidence is available yet.
+- Hardened the unapplied draft migration 009 with a safe JSON version comparison, event key/objective/timestamp checks, bounded delivery attempts, exact idempotency formula and source-event outbox trigger.
+
+### Acceptance status and limits
+
+- **25/25 task scopes have implementation/test/documentation foundations recorded; none are marked accepted from this batch.** Tests have not been executed in this connected workflow.
+- This does not add a Worker-compatible Neon Pool factory. `@mantu/db` still exposes stateless Neon HTTP SQL; no Pool WebSocket transport or Worker runtime compatibility has been verified.
+- Migration 009 remains draft/unapplied; migration 010 remains draft/unapplied. No real Postgres transaction, trigger, concurrency, queue redelivery or end-to-end integration tests have run.
+- No API route, Worker queue consumer, scheduler, secret, migration application, deployment or PR merge was enabled.
