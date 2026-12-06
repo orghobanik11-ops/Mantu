@@ -644,6 +644,35 @@ describe("Learning Master practical assessment API", () => {
     expect(calls.some(call => call.query.includes("set status = 'tested'"))).toBe(false);
   });
 
+  it("records invalid sandbox artifacts as a fenced execution failure", async () => {
+    const executionId = "00000000-0000-4000-8000-000000000023";
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select count(*)::int as count from learning.audit_events")) return [{ count: 0 }];
+      if (query.includes("returning id, questions, answers, evaluation")) return [{
+        id: executionId, questions: [], answers: [{ artifactType: "text", taskId: "task1", content: "not executable" }],
+        evaluation: { practical_status: "submitted", skill_id: "00000000-0000-4000-8000-000000000022" },
+      }];
+      if (query.includes("with saved as") && query.includes("practical_assessment.execution_failed")) return [{ id: executionId }];
+      return [];
+    });
+    const loader = { load: vi.fn() };
+    const response = await handleLearningRequest(new Request(
+      "https://mantu.test/learning/practical-assessments/" + executionId + "/execute", { method: "POST" },
+    ), { LEARNING_DATABASE_URL: "postgres://learning", LOADER: loader as any },
+    { subject: "auth-subject", name: null, email: null });
+
+    expect(response!.status).toBe(400);
+    expect(await response!.json()).toMatchObject({ error: "sandbox_artifacts_invalid" });
+    expect(loader.load).not.toHaveBeenCalled();
+    const failure = calls.find(call => call.query.includes("practical_assessment.execution_failed"));
+    expect(failure?.query).toContain("update learning.skills");
+    expect(failure?.query).toContain("evaluation->'runtime_execution'->>'claim_token'");
+    expect(failure?.values.some(value => typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value))).toBe(true);
+  });
+
   it("fails closed when the Worker Loader binding is unavailable", async () => {
     const response = await handleLearningRequest(new Request(
       "https://mantu.test/learning/practical-assessments/" + assessmentId + "/execute", { method: "POST" },
