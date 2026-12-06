@@ -99,6 +99,7 @@ describe("assessment parsing and grading", () => {
  it("rejects missing, duplicate, or forged answer IDs", () => {
   const questions = parseAssessmentDraft(valid).questions;
   expect(() => gradeAssessment(questions, [])).toThrow("assessment_answers_incomplete");
+  expect(() => gradeAssessment(questions, [null, null, null] as any)).toThrow("assessment_answer_invalid");
   expect(() => gradeAssessment(questions, [
    { questionId: "q1", selectedOptionIndex: 1 },
    { questionId: "q1", selectedOptionIndex: 1 },
