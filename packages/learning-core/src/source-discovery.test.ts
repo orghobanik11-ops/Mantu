@@ -140,11 +140,16 @@ describe("discovery adapters, quotas and evidence boundaries", () => {
   });
 
   it("times out even when a discovery adapter ignores its abort signal", async () => {
+    let signal: AbortSignal | undefined;
     const result = await executeSourceDiscovery(request, {
       id: "slow_search", kinds: ["documentation"],
-      discover: () => new Promise(resolve => setTimeout(() => resolve([source]), 100)),
+      discover: (_request, abortSignal) => {
+        signal = abortSignal;
+        return new Promise(resolve => setTimeout(() => resolve([source]), 150));
+      },
     }, 100);
     expect(result).toMatchObject({ failure: "adapter_timeout", retryable: true, sources: [] });
+    expect(signal?.aborted).toBe(true);
   });
 
   it("enforces per-owner discovery quota decisions", () => {
