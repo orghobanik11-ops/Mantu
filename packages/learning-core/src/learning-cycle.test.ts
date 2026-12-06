@@ -157,4 +157,17 @@ describe("Learning Cycle orchestration", () => {
    expect(()=>validateLearningCycle(c)).not.toThrow(); expect(validateLearningCycle(c).valid).toBe(false);
  });
 
+ it("rejects a pause command while the cycle is still planned", () => {
+   const c=cycle();
+   expect(canApplyCycleCommand(c,{ownerId:"owner-1",cycleId:"cycle-1",eventId:"e1",expectedVersion:1,type:"paused",occurredAt:now.toISOString()},"owner-1").reason).toBe("command_transition_not_allowed");
+ });
+ it("rejects a start command for an already active cycle", () => {
+   const c=startLearningCycle(cycle(),"owner-1","e1",now).cycle;
+   expect(canApplyCycleCommand(c,{ownerId:"owner-1",cycleId:"cycle-1",eventId:"e2",expectedVersion:c.version,type:"started",occurredAt:now.toISOString()},"owner-1").reason).toBe("command_transition_not_allowed");
+ });
+ it("rejects an objective command while the cycle is paused", () => {
+   const c=pauseLearningCycle(startLearningCycle(cycle(),"owner-1","e1",now).cycle,"owner-1","e2",now).cycle;
+   expect(canApplyCycleCommand(c,{ownerId:"owner-1",cycleId:"cycle-1",eventId:"e3",expectedVersion:c.version,type:"objective_started",objectiveId:"basics",occurredAt:now.toISOString()},"owner-1").reason).toBe("command_transition_not_allowed");
+ });
+
 });
