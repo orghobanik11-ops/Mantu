@@ -68,6 +68,14 @@ async function readBounded(response: Response): Promise<string> {
   return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
 }
 
+function decodeNumericEntity(entity: string, value: string, radix: 10 | 16): string {
+  const codePoint = Number.parseInt(value, radix);
+  // Malformed or non-scalar references are preserved instead of aborting ingestion.
+  if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff ||
+      (codePoint >= 0xd800 && codePoint <= 0xdfff)) return entity;
+  return String.fromCodePoint(codePoint);
+}
+
 function extractText(raw: string, contentType: string): { title: string; content: string } {
   if (contentType.includes("text/plain")) {
     const content = raw.replace(/\r/g, "").trim();
