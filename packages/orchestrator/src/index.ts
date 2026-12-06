@@ -98,7 +98,7 @@ export type TaskProfile = {
 export function assessTask(message: string): TaskProfile {
   const value = message.trim().toLowerCase();
   const words = value.split(/\s+/).filter(Boolean).length;
-  const engineering = /\b(build|code|program|deploy|database|api|website|app|debug|integrat|implement|fix)\b/.test(value) || ["কোড","ডাটাবেস","ওয়েবসাইট","ওয়েবসাইট","অ্যাপ","ইন্টিগ্রেশন","ডিপ্লয়","ডিপ্লয়","সিস্টেম তৈরি"].some(term => value.includes(term));
+  const engineering = /\b(build|code|program|deploy|database|api|website|app|debug|integrat|implement|fix)\b/.test(value) || ["কোড","কোডিং","ডাটাবেস","ওয়েবসাইট","ওয়েবসাইট","অ্যাপ","ইন্টিগ্রেশন","ডিপ্লয়","ডিপ্লয়","ডেভেলপ","ডেভেলপমেন্ট","সিস্টেম তৈরি","পুরো সিস্টেম"].some(term => value.includes(term));
   const research = /\b(research|investigate|compare|analy[sz]e|sources|report|study)\b/.test(value) || ["গবেষণা","তুলনা","বিশ্লেষণ","সূত্র","রিপোর্ট"].some(term => value.includes(term));
   const planning = /\b(plan|strategy|workflow|roadmap|steps|organize|orchestrat)\b/.test(value) || ["পরিকল্পনা","কর্মপরিকল্পনা","ধাপ","ওয়ার্কফ্লো","ওয়র্কফ্লো"].some(term => value.includes(term));
   const creation = /\b(write|draft|design|create|generate|make|compose)\b/.test(value) || ["লিখে","তৈরি","ডিজাইন","বানাও","গঠন"].some(term => value.includes(term));
