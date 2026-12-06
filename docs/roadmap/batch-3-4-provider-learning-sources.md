@@ -146,3 +146,20 @@ Status: execution scope for the next 75 tasks. The 600-task total remains provis
 - Latest branch head: `98db690de5c9b92efa0fcd28f55aa5420307fc54`.
 - No GitHub Actions run is currently associated with this exact head.
 - The preceding CI attempt on `2e33686` failed with an empty job step list, including after a rerun; no test step executed and job logs were unavailable. This is not evidence of a source-code test failure, and it is not a passing validation result.
+
+## Focused 25-task execution — Tasks 126–150
+
+### Deliverables added
+- `packages/ai-router/src/routing-observability.ts`: prevents reselecting failed provider/model pairs, validates structured routing decisions, defines representative evaluation fixture and uncertainty-aware score contracts, creates non-authoritative shadow results, redacts telemetry, bounds diagnostics, exposes secret-free inventory, detects credential-slot configuration drift, exposes model retirement metadata, and summarizes provider health.
+- `packages/ai-router/src/routing-observability.test.ts`: covers fallback exclusion, fixture/score validation, shadow isolation, telemetry redaction, bounded diagnostics, inventory, configuration drift, retirement metadata and health aggregation.
+- `packages/ai-router/src/routing-budget.ts`: adds secret-free budget audit metadata while preserving unknown cost as null; corresponding regression test added.
+- `packages/ai-router/src/index.test.ts`: adds an integration regression for provider outage → fallback → request ID and usage metadata.
+- `docs/operations/provider-routing-runbook.md`: documents safe quota, credential, outage and recovery handling.
+- `docs/architecture/model-routing-policy-changelog.md`: records routing policy version 1 and its limitations.
+- Router barrel exports the new contracts.
+
+### Scope accounting
+- Tasks 126–150 now each have a code, test or operational-documentation foundation recorded in the repository: **25/25 task scopes touched in this focused batch**.
+- This does not mean all 25 tasks are accepted. The distributed admission limit, persistent telemetry/audit storage, actual production shadow execution, quality-based routing, and operational automation are intentionally not claimed as implemented.
+- Tests have been authored but have not been run locally. Acceptance remains pending successful CI and review of any failures.
+- No provider opt-in, production secret change, migration, merge or deployment was performed.
