@@ -503,3 +503,45 @@ function validAssessmentFixture(): string {
     ],
   });
 }
+
+describe("practical review independence and metadata", () => {
+  const review = (reviewerId: string, provider: string, score: number) => ({
+    reviewerId, provider, modelId: provider + "-model", score,
+    evidence: ["Reviewed the artifact and its acceptance evidence."],
+    majorConcerns: [], limitations: [],
+  });
+
+  it("does not let duplicate reviewer submissions increase their score weight", () => {
+    const summary = summarizePracticalReviews([
+      review("reviewer-a", "gemini", 100),
+      review("reviewer-a", "xai", 0),
+      review("reviewer-b", "openrouter", 80),
+    ]);
+    expect(summary.reviewCount).toBe(3);
+    expect(summary.averageScore).toBe(90);
+    expect(summary.eligibleForHumanApproval).toBe(false);
+    expect(summary.reasons).toContain("duplicate_reviewer_submissions");
+  });
+
+  it("rejects control characters in reviewer identity and evidence fields", () => {
+    const invalidIdentity = review("reviewer\nforged", "gemini", 90);
+    expect(summarizePracticalReviews([invalidIdentity, review("reviewer-b", "xai", 90)]).reasons)
+      .toContain("needs_two_independent_reviews");
+    const invalidEvidence = review("reviewer-a", "gemini", 90);
+    invalidEvidence.evidence = ["Evidence\u0000injected"];
+    expect(summarizePracticalReviews([invalidEvidence, review("reviewer-b", "xai", 90)]).reasons)
+      .toContain("needs_two_independent_reviews");
+  });
+
+  it("rejects control characters in concerns and limitations", () => {
+    const badConcern = review("reviewer-a", "gemini", 90);
+    badConcern.majorConcerns = ["bad\u0007concern"];
+    expect(summarizePracticalReviews([badConcern, review("reviewer-b", "xai", 90)]).reasons)
+      .toContain("needs_two_independent_reviews");
+    const badLimitation = review("reviewer-a", "gemini", 90);
+    badLimitation.limitations = ["bad\u001flimitation"];
+    expect(summarizePracticalReviews([badLimitation, review("reviewer-b", "xai", 90)]).reasons)
+      .toContain("needs_two_independent_reviews");
+  });
+});
+
