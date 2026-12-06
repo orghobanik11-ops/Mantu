@@ -131,3 +131,48 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - Mastery scores and thresholds are transparent heuristics, not a scientific certification of expertise. The human-review eligibility helper is a gate signal only; it does not perform a human review.
 - Tests are authored but not executed in this connected workflow. Typecheck/CI acceptance remains unverified.
 - No database migration, production secret, provider activation, merge or deployment was performed.
+
+## Focused 25-task execution — Tasks 201–225 (practical skill execution and verified publication)
+
+201. Define owner-scoped practical run identity and lifecycle validation.
+202. Enforce an explicit practical execution state machine.
+203. Bound practical retries and prevent retrying beyond the declared attempt budget.
+204. Validate submitted skill artifacts using content-addressed digests.
+205. Restrict artifact locator types and reject unsafe URLs.
+206. Require immutable commit identities for repository-backed skill evidence.
+207. Define a versioned skill-package manifest with objective and provenance metadata.
+208. Require declared skill objectives and bounded prerequisite lists.
+209. Reject duplicate objective, prerequisite, artifact and evidence identifiers.
+210. Require explicit license metadata before skill verification.
+211. Define acceptance-check records with evidence references.
+212. Require every skill acceptance check to reference trusted evidence.
+213. Block skill verification when any required acceptance check fails.
+214. Calculate a transparent acceptance score without treating it as mastery certification.
+215. Gate knowledge publication on verified/corroborated status and a high confidence threshold.
+216. Require multiple distinct evidence records for publication.
+217. Require independent reviewer identities for publication.
+218. Require practical evidence before publishing applied-skill claims.
+219. Require human review and license clearance before publication.
+220. Validate publication records and prevent a published record with insufficient reviewers.
+221. Define semantic version increments for compatible and breaking skill changes.
+222. Define rollback readiness and require active runs to drain before rollback.
+223. Build owner-scoped skill execution context with artifact allowlisting.
+224. Enforce bounded execution steps and absolute deadlines.
+225. Record CI runner failure evidence and a fail-closed recovery procedure; do not suppress required checks.
+
+### Implementation evidence
+- Added `packages/learning-core/src/skill-publication.ts` for practical-run lifecycle, artifact validation, skill manifests, trusted-evidence acceptance gates, knowledge publication controls, semantic versioning, rollback readiness and bounded owner-scoped execution contexts.
+- Added `packages/learning-core/src/skill-publication.test.ts` with 26 focused test cases covering valid and adversarial lifecycle, artifacts, manifest, verification, publication, versioning and execution-budget inputs.
+- Exported the new contracts from `packages/learning-core/src/index.ts`.
+- Added `docs/operations/ci-runner-failure-2026-12-06.md` with the available GitHub Actions evidence and recovery steps.
+
+### CI failure investigation
+- The previous run's test job concluded `failure`, but the job API returned no steps; the steps endpoint was empty and log download returned BlobNotFound.
+- The workflow's first step is checkout. No evidence shows any checkout, install, typecheck, build or test command ran. This is an infrastructure/runner-level failure with insufficient diagnostics, not a demonstrated application test failure.
+- No workflow checks were disabled or bypassed. A subsequent commit requests a fresh run; its runner assignment and logs must be inspected before any code-level CI fix can be justified.
+
+### Acceptance status and limits
+- **25/25 task scopes have implementation/test/documentation foundations recorded**, not 25 accepted tasks. The contracts are not yet backed by durable DB records, an isolated practical artifact runner, a live skill registry, publication queue or production UI/API wiring.
+- Skill verification and publication helpers are policy gates, not proof that a real practical artifact ran successfully or that a human actually reviewed it. Callers must supply trusted evidence and truthful review flags from authenticated systems.
+- Tests are authored but not executed locally. CI runner failure remains unresolved; the new commit should trigger another workflow run, but its result is not yet known.
+- No schema migration, provider activation, secret change, production deployment or PR merge was performed.
