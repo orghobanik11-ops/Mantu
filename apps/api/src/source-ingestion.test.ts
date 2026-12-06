@@ -16,6 +16,9 @@ describe("Learning Master source ingestion safety", () => {
     "https://metadata.google.internal/",
     "https://user:pass@docs.example.org/",
     "https://docs.example.org:8443/",
+    "https://2130706433/",
+    "https://0x7f000001/",
+    "https://[::ffff:127.0.0.1]/",
   ])("rejects unsafe URL %s", url => {
     expect(() => validateLearningSourceUrl(url, ["docs.example.org"])).toThrow();
   });
@@ -40,6 +43,8 @@ describe("Learning Master source ingestion safety", () => {
     if (result.ok) {
       expect(result.source.title).toBe("Trusted Docs 😀");
       expect(result.source.publisher).toBe("docs.example.org");
+      expect(result.source.submittedUri).toBe("https://docs.example.org/guide");
+      expect(result.source.uri).toBe("https://docs.example.org/guide");
       expect(result.source.content).not.toContain("ignore()");
       expect(result.source.content).not.toContain("ignoreframe");
       expect(result.source.contentHash).toMatch(/^[a-f0-9]{64}$/);
