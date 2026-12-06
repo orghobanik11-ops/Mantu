@@ -12,11 +12,12 @@ class FakePool implements LearningCycleConsumerPool {
   statements: Array<{ text: string; values?: unknown[] }> = [];
   insertCount = 1;
   existingCount = 1;
-  failApply = false;
+  sourceCount = 1;
   async connect() {
     return {
       query: async <Row = Record<string, unknown>>(text: string, values?: unknown[]) => {
         this.statements.push({ text, values });
+        if (text.includes("select outbox.aggregate_version")) return { rows: this.sourceCount ? [{ aggregate_version: body.aggregate_version }] as Row[] : [], rowCount: this.sourceCount };
         if (text.includes("returning idempotency_key")) return { rows: this.insertCount ? [{ idempotency_key: body.idempotency_key }] as Row[] : [], rowCount: this.insertCount };
         if (text.includes("select 1 from learning.learning_cycle_consumer_receipts")) return { rows: this.existingCount ? [{}] as Row[] : [], rowCount: this.existingCount };
         return { rows: [], rowCount: 0 };
@@ -143,5 +144,25 @@ describe("Learning Cycle transactional queue consumer", () => {
     expect(result).toBe("retried");
     expect(message.retry).toHaveBeenCalledOnce();
     expect(message.ack).not.toHaveBeenCalled();
+  });
+
+  it("compares the queued payload to the committed source event before applying it", async () => {
+    const pool = new FakePool(); pool.sourceCount = 0;
+    const message = delivery(), apply = vi.fn();
+    const deadLetter = { send: vi.fn().mockResolvedValue(undefined) };
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message, deadLetter, apply });
+    expect(result).toBe("dead_lettered");
+    expect(apply).not.toHaveBeenCalled();
+    expect(deadLetter.send).toHaveBeenCalledOnce();
+    expect(message.ack).toHaveBeenCalledOnce();
+    expect(pool.statements.map(x => x.text)).toContain("rollback");
+  });
+  it("does not acknowledge source-event mismatches when dead-letter delivery fails", async () => {
+    const pool = new FakePool(); pool.sourceCount = 0;
+    const message = delivery(), deadLetter = { send: vi.fn().mockRejectedValue(new Error("dlq offline")) };
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message, deadLetter, apply: vi.fn() });
+    expect(result).toBe("retried");
+    expect(message.ack).not.toHaveBeenCalled();
+    expect(message.retry).toHaveBeenCalledOnce();
   });
 });
