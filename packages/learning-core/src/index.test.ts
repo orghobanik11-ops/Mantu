@@ -476,6 +476,23 @@ describe("Learning Core bounded-input regressions", () => {
   });
 });
 
+
+describe("bounded collection-size guards", () => {
+  it("rejects excessive teacher descriptor arrays", () => {
+    const teachers = Array.from({ length: 101 }, (_, i) => ({
+      provider: "gemini", modelId: "model-" + i, enabled: true, role: "instructor",
+    }));
+    expect(selectTeacherPanel(teachers as any)).toEqual([]);
+  });
+
+  it("rejects excessive sandbox input arrays before scanning every artifact", () => {
+    const artifacts = Array.from({ length: 21 }, (_, i) => ({
+      taskId: "task-" + i, artifactType: "code", artifact: "const x = 1;",
+    }));
+    expect(validateSandboxCodeArtifacts(artifacts).reasons).toContain("sandbox_too_many_code_artifacts");
+  });
+});
+
 function validAssessmentFixture(): string {
   return JSON.stringify({
     title: "Fixture", instructions: "Choose one answer.",
