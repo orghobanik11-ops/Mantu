@@ -111,3 +111,33 @@ export function cooldownWithJitter(baseDelayMs: number, random: () => number = M
   if (!Number.isFinite(sample) || sample < 0 || sample >= 1) throw new Error("cooldown_random_invalid");
   return Math.max(0, Math.round(baseDelayMs * (1 - jitterRatio + sample * jitterRatio * 2)));
 }
+
+export type ProviderAdmissionGate = {
+  tryAcquire(key: string, maximumConcurrent: number): (() => void) | null;
+  current(key: string): number;
+};
+
+/** Per-isolate fallback only. It is not a distributed or durable concurrency limit. */
+export function createInMemoryAdmissionGate(): ProviderAdmissionGate {
+  const active = new Map<string, number>();
+  return {
+    tryAcquire(key, maximumConcurrent) {
+      if (typeof key !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}$/.test(key) ||
+        !Number.isSafeInteger(maximumConcurrent) || maximumConcurrent < 1 || maximumConcurrent > 1_000) {
+        throw new Error("provider_admission_input_invalid");
+      }
+      const current = active.get(key) ?? 0;
+      if (current >= maximumConcurrent) return null;
+      active.set(key, current + 1);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        const remaining = Math.max(0, (active.get(key) ?? 1) - 1);
+        if (remaining === 0) active.delete(key);
+        else active.set(key, remaining);
+      };
+    },
+    current(key) { return active.get(key) ?? 0; },
+  };
+}
