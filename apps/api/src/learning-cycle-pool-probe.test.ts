@@ -97,13 +97,32 @@ describe("Learning Cycle Postgres pool capability probe", () => {
     expect(JSON.stringify(result).length).toBeLessThan(256);
   });
 
-  it("does not leak client release errors into the probe result", async () => {
+  it("fails closed when client release fails", async () => {
     const pool = new ProbePool();
     const connect = pool.connect.bind(pool);
     pool.connect = async () => {
       const client = await connect();
       return { ...client, release: () => { throw new Error("release secret"); } };
     };
-    expect((await probeLearningCyclePool(pool)).status).toBe("ready");
+    expect(await probeLearningCyclePool(pool)).toEqual({ status: "unavailable", reason: "release_failed" });
+  });
+
+  it("classifies isolation query failures separately from begin failures", async () => {
+    const pool = new ProbePool(); pool.failOn = "show transaction_isolation";
+    expect(await probeLearningCyclePool(pool)).toEqual({ status: "unavailable", reason: "isolation_check_failed" });
+    expect(pool.statements.at(-1)).toBe("rollback");
+  });
+
+  it("classifies server-version query failures separately", async () => {
+    const pool = new ProbePool();
+    pool.failOn = "select current_setting('server_version_num') as server_version_num";
+    expect(await probeLearningCyclePool(pool)).toEqual({ status: "unavailable", reason: "version_check_failed" });
+    expect(pool.statements.at(-1)).toBe("rollback");
+  });
+
+  it("does not attempt application capability queries if begin fails", async () => {
+    const pool = new ProbePool(); pool.failOn = "begin";
+    await probeLearningCyclePool(pool);
+    expect(pool.statements).toEqual(["begin"]);
   });
 });
