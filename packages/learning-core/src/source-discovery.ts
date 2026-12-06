@@ -344,6 +344,10 @@ export function classifySourceFetchFailure(error: string): {
     source_text_too_short: { code: "insufficient_text", retryable: false, retryAfterSeconds: null },
     source_host_not_allowed: { code: "host_not_allowed", retryable: false, retryAfterSeconds: null },
     source_allowlist_not_configured: { code: "allowlist_missing", retryable: false, retryAfterSeconds: null },
+    source_allowlist_invalid: { code: "allowlist_invalid", retryable: false, retryAfterSeconds: null },
+    source_url_invalid: { code: "url_invalid", retryable: false, retryAfterSeconds: null },
+    source_url_not_allowed: { code: "url_not_allowed", retryable: false, retryAfterSeconds: null },
+    source_host_not_allowed: { code: "host_not_allowed", retryable: false, retryAfterSeconds: null },
   };
   return taxonomy[error] ?? { code: "unknown", retryable: false, retryAfterSeconds: null };
 }
