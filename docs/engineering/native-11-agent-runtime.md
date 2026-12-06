@@ -24,7 +24,8 @@ The source of truth for these definitions is `packages/orchestrator/src/team.ts`
 
 - Static definitions for all eleven specialist roles.
 - A deterministic engineering-plan builder that produces eleven scoped work items, acceptance criteria, and a dedicated work branch.
-- Per-agent repository path ownership enforcement in the patch policy; a specialist patch outside its assigned scope is rejected.
+- Per-agent repository path ownership enforcement in the patch policy and final GitHub commit executor; the executor now requires an explicit native `agentId` and rejects out-of-scope patches before runner evidence is consumed or repository reads/writes begin.
+- Hardened recursive ownership-glob matching, including zero-or-more directory segments, with regression coverage for root-level test files, nested paths, sibling-prefix escapes, and traversal.
 - Authenticated `POST /engineering/plan` preview endpoint; it explicitly returns `plan_only` and does not dispatch work while the isolated runner gate is closed.
 - Deterministic capability-based work assignment with per-agent concurrency limits.
 - Validation for duplicate task IDs, malformed work requests, unknown dependencies, duplicate dependencies, and dependency cycles.
