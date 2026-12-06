@@ -33,6 +33,8 @@ export function validateLearningSourceUrl(raw: string, allowlist: string[]): URL
       url.hostname.includes(":") || !allowedHost(url.hostname, allowlist)) {
     throw new Error("source_host_not_allowed");
   }
+  // Normalize equivalent DNS spellings before fetching, hashing provenance, and deduplicating.
+  url.hostname = url.hostname.toLowerCase().replace(/\.$/, "");
   url.hash = "";
   return url;
 }
@@ -154,7 +156,7 @@ export async function fetchLearningSource(
       ok: true,
       source: {
         uri: url.toString(),
-        title: extracted.title || url.pathname.split("/").filter(Boolean).pop() || url.hostname,
+        title: (extracted.title || url.pathname.split("/").filter(Boolean).pop() || url.hostname).slice(0, 300),
         publisher: url.hostname,
         content,
         contentHash,
