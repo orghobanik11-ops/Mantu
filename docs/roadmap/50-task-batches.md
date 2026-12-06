@@ -254,3 +254,20 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - Signals are derived only from supplied mastery and evidence references; they do not prove learner traits or infer sensitive attributes. Preference changes from feedback are applied only with explicit consent.
 - The privacy export is a domain helper, not a complete account data-export or deletion workflow. Durable retention, deletion and access control remain API/database responsibilities.
 - Tests are authored but have not been executed in this connected workflow. The latest hosted CI run has a failed test job with no step metadata/logs available, so this is not evidence of a code-level failure or a passing validation. No CI bypass, schema migration, provider activation, secret change, production deployment or PR merge was performed.
+
+
+## Batch 9 — Tasks 276–300: Learning-cycle orchestration
+
+- Added `packages/learning-core/src/learning-cycle.ts` with a bounded, owner-scoped learning-cycle contract and lifecycle state machine: planned, active, paused, completed and cancelled.
+- Cycle creation validates the curriculum DAG, stores prerequisite links, uses stable topological objective ordering, and only pre-completes objectives when supplied mastery meets explicit score, confidence and evidence-count thresholds.
+- Added owner-scoped start, pause, resume and cancellation transitions; optimistic version checks; single-active-objective enforcement; prerequisite-aware readiness; and blocked-objective handling.
+- Objective completion requires linked, well-formed, time-valid learning evidence and at least one observation meeting the minimum score/reliability gate. Completion unlocks only objectives whose prerequisites are all complete.
+- Added owner-scoped next-objective and progress summaries, terminal-state checks, and audit-event validation.
+- Added `packages/learning-core/src/learning-cycle.test.ts` with 23 focused test cases covering lifecycle, ownership, optimistic concurrency, prerequisite unlocking, evidence thresholds, cancellation and summaries.
+- Exported the new module from `packages/learning-core/src/index.ts`.
+
+### Acceptance status and limits
+
+- **25/25 task scopes have implementation/test/documentation foundations recorded; they are not 25 accepted tasks.** These are framework-neutral contracts only; no durable cycle/event persistence, API endpoints, learner UI, scheduler, provider execution, or transactional outbox integration was added.
+- Evidence validation checks structure and declared reliability; it does not independently authenticate the reviewer or prove artifact quality. Durable identity, authorization, replay protection and event atomicity remain service/database responsibilities.
+- Tests are authored but have not been executed in this connected workflow. Hosted CI must run successfully before this batch can be marked verified. No migration, provider activation, secret change, deployment, PR merge or CI bypass was performed.
