@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  admitRoutingUsage, classifyProviderFailure, cooldownWithJitter, createModelCircuitKey,
+  admitRoutingUsage, classifyProviderFailure, cooldownWithJitter, createInMemoryAdmissionGate, createModelCircuitKey,
   createRoutingUsageIdempotencyKey, validateRoutingBudget,
 } from "./routing-budget";
 
@@ -53,4 +53,22 @@ describe("routing budgets and provider health policy", () => {
     expect(cooldownWithJitter(1_000, () => 0.999, 0.2)).toBe(1_200);
     expect(() => cooldownWithJitter(1_000, () => 1)).toThrow("cooldown_random_invalid");
   });
+  it("enforces per-isolate concurrency and idempotent release", () => {
+    const gate = createInMemoryAdmissionGate();
+    const releaseA = gate.tryAcquire("gemini:model-a", 1);
+    expect(releaseA).toBeTypeOf("function");
+    expect(gate.tryAcquire("gemini:model-a", 1)).toBeNull();
+    expect(gate.current("gemini:model-a")).toBe(1);
+    releaseA?.();
+    releaseA?.();
+    expect(gate.current("gemini:model-a")).toBe(0);
+    expect(gate.tryAcquire("gemini:model-a", 1)).toBeTypeOf("function");
+  });
+
+  it("rejects malformed admission limits", () => {
+    const gate = createInMemoryAdmissionGate();
+    expect(() => gate.tryAcquire("bad key", 1)).toThrow("provider_admission_input_invalid");
+    expect(() => gate.tryAcquire("gemini:model-a", 0)).toThrow("provider_admission_input_invalid");
+  });
+
 });
