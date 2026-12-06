@@ -108,6 +108,7 @@ function extractText(raw: string, contentType: string): { title: string; content
   const content = decodeHtmlEntities(raw
     .replace(/<!--[\s\S]*?-->/g, " ")
      .replace(/<(script|style|noscript|svg|iframe|object|template|head)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[a-z][a-z0-9]*\b(?=[^>]*(?:\shidden(?:\s|=|>)|\saria-hidden\s*=\s*(?:"true"|'true'|true)|\sstyle\s*=\s*(?:"[^"]*display\s*:\s*none|'[^']*display\s*:\s*none)))[^>]*>[\s\S]*?<\/[a-z][a-z0-9]*\s*>/gi, " ")
     .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/article|\/section)[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, " "))
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
@@ -177,13 +178,22 @@ export async function fetchLearningSources(
     return { sources: [], failures: [{ uri: "", error: "source_list_must_contain_1_to_5_urls" }] };
   }
   const allowlist = (allowlistValue ?? "").split(",").map(host => host.trim()).filter(Boolean);
-  if (allowlist.some(host => host.length > 253 || /[\/\s@?#]/.test(host))) {
+  if (allowlist.some(host => host.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*\.?$/i.test(host))) {
     return { sources: [], failures: rawUrls.map(uri => ({ uri: String(uri).slice(0, 2048), error: "source_allowlist_invalid" })) };
   }
   if (!allowlist.length) {
     return { sources: [], failures: rawUrls.map(uri => ({ uri: String(uri).slice(0, 2048), error: "source_allowlist_not_configured" })) };
   }
-  const uniqueUrls = [...new Set(rawUrls as string[])];
+  const canonicalUrls = new Map<string, string>();
+  for (const rawUrl of rawUrls as string[]) {
+    try {
+      const canonical = validateLearningSourceUrl(rawUrl, allowlist).toString();
+      if (!canonicalUrls.has(canonical)) canonicalUrls.set(canonical, rawUrl);
+    } catch {
+      if (!canonicalUrls.has(rawUrl)) canonicalUrls.set(rawUrl, rawUrl);
+    }
+  }
+  const uniqueUrls = [...canonicalUrls.values()];
   const results = await Promise.all(uniqueUrls.map(url => fetchLearningSource(url, allowlist, fetcher)));
   return {
     sources: results.flatMap(result => result.ok ? [result.source] : []),
