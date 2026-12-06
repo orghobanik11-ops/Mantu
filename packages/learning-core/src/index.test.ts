@@ -41,6 +41,22 @@ describe("curriculum and teacher panel",()=>{
  {provider:"xai",modelId:"b",enabled:true,role:"critic"},{provider:"openrouter",modelId:"c",enabled:false,role:"examiner"},
  {provider:"openrouter",modelId:"d",enabled:true,role:"examiner"}]);expect(selected.map(x=>x.modelId)).toEqual(["a","b","d"]);expect(JSON.stringify(selected)).not.toMatch(/api.?key|secret/i);});
  it("records evidence gaps in debates",()=>{const r=summarizeDebate([{participant:"Mantu",claim:"A",evidenceSourceIds:["s1"],uncertainty:["uncertain"]},{participant:"Teacher",claim:"B",evidenceSourceIds:[],uncertainty:[]}]);expect(r.unsupportedParticipants).toEqual(["Teacher"]);expect(r.requiresHumanReview).toBe(true);});
+ it("rejects control characters in debate claims and evidence metadata",()=>{
+  for (const position of [
+   {participant:"Mantu\u0000",claim:"A",evidenceSourceIds:["s1"],uncertainty:[]},
+   {participant:"Mantu",claim:"A\u001b",evidenceSourceIds:["s1"],uncertainty:[]},
+   {participant:"Mantu",claim:"A",evidenceSourceIds:["s1\u0000"],uncertainty:[]},
+   {participant:"Mantu",claim:"A",evidenceSourceIds:["s1"],uncertainty:["bad\u0007"]},
+  ]) expect(summarizeDebate([position]).participantCount).toBe(0);
+ });
+ it("normalizes evidence IDs before counting distinct sources",()=>{
+  const result=summarizeDebate([
+   {participant:"A",claim:"claim",evidenceSourceIds:["Source-1"],uncertainty:[]},
+   {participant:"B",claim:"claim",evidenceSourceIds:[" source-1 "],uncertainty:[]},
+  ]);
+  expect(result.distinctEvidenceCount).toBe(1);
+ });
+
 });
 
 
