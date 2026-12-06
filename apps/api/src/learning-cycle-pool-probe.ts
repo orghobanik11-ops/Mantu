@@ -2,7 +2,7 @@ import { connectLearningCycleClient, releaseLearningCycleClient, type LearningCy
 
 export type LearningCyclePoolProbeResult =
   | { status: "ready"; serverVersion: number; isolation: "read committed"; advisoryLocks: true; rolledBack: true }
-  | { status: "unavailable"; reason: "pool_invalid" | "connection_failed" | "transaction_begin_failed" | "transaction_capability_missing" | "server_version_unsupported" | "advisory_lock_unavailable" | "rollback_failed" };
+  | { status: "unavailable"; reason: "pool_invalid" | "connection_failed" | "transaction_begin_failed" | "transaction_capability_missing" | "server_version_unsupported" | "advisory_lock_unavailable" | "rollback_failed" | "release_failed" | "isolation_check_failed" | "version_check_failed" };
 
 const MINIMUM_POSTGRES_VERSION = 100000;
 type ProbeFailure = Extract<LearningCyclePoolProbeResult, { status: "unavailable" }>["reason"];
@@ -10,8 +10,7 @@ type ProbeFailure = Extract<LearningCyclePoolProbeResult, { status: "unavailable
 /**
  * A read-only capability probe for a transaction-capable Postgres pool.
  * It deliberately rolls back and never reads or writes application tables.
- * A successful probe is necessary, not sufficient, for enabling queue workers:
- * runtime binding, credentials, migrations and end-to-end delivery need separate gates.
+ * A successful probe is necessary, not sufficient, for enabling queue workers.
  */
 export async function probeLearningCyclePool(pool: LearningCycleSqlPool): Promise<LearningCyclePoolProbeResult> {
   if (!pool || typeof pool.connect !== "function") return { status: "unavailable", reason: "pool_invalid" };
@@ -28,10 +27,23 @@ export async function probeLearningCyclePool(pool: LearningCycleSqlPool): Promis
   try {
     await client.query("begin");
     began = true;
-    const isolation = await client.query<{ transaction_isolation?: unknown }>("show transaction_isolation");
-    if (isolation.rows?.[0]?.transaction_isolation !== "read committed") {
-      failure = "transaction_capability_missing";
-    } else {
+  } catch {
+    failure = "transaction_begin_failed";
+  }
+
+  if (began && !failure) {
+    try {
+      const isolation = await client.query<{ transaction_isolation?: unknown }>("show transaction_isolation");
+      if (isolation.rows?.[0]?.transaction_isolation !== "read committed") {
+        failure = "transaction_capability_missing";
+      }
+    } catch {
+      failure = "isolation_check_failed";
+    }
+  }
+
+  if (began && !failure) {
+    try {
       const version = await client.query<{ server_version_num?: unknown }>(
         "select current_setting('server_version_num') as server_version_num",
       );
@@ -40,15 +52,18 @@ export async function probeLearningCyclePool(pool: LearningCycleSqlPool): Promis
         failure = "server_version_unsupported";
       } else {
         serverVersion = parsedVersion;
-        try {
-          await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", ["mantu-learning-cycle-pool-probe"]);
-        } catch {
-          failure = "advisory_lock_unavailable";
-        }
       }
+    } catch {
+      failure = "version_check_failed";
     }
-  } catch {
-    failure = "transaction_begin_failed";
+  }
+
+  if (began && !failure) {
+    try {
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", ["mantu-learning-cycle-pool-probe"]);
+    } catch {
+      failure = "advisory_lock_unavailable";
+    }
   }
 
   let rollbackSucceeded = false;
@@ -60,7 +75,8 @@ export async function probeLearningCyclePool(pool: LearningCycleSqlPool): Promis
       failure = "rollback_failed";
     }
   }
-  await releaseLearningCycleClient(client);
+  const released = await releaseLearningCycleClient(client);
+  if (!released) failure = "release_failed";
 
   if (failure) return { status: "unavailable", reason: failure };
   if (!rollbackSucceeded) return { status: "unavailable", reason: "rollback_failed" };
