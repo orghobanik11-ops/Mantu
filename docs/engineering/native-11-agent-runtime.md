@@ -45,7 +45,7 @@ The specialist queue workers currently execute model calls and save their findin
 
 ## Validation status
 
-- The latest `Mantu CI` workflow (run `47691792474`) failed before any step started (`steps: []`); no source test or build command ran, so there is no test result for the latest code.
+- The latest `Mantu CI` workflow (run `47691978999`) failed before any step started (`steps: []`); no source test or build command ran, so there is no test result for the latest code.
 - Earlier CI runs failed before any step started (`steps: []`). That is runner/CI infrastructure evidence, not a passing test run or a source-code diagnosis.
 - The latest commits add unit tests for durable run creation, canonical agent-scope validation, owner-scoped progress reads, lease metadata, and protected checkpoint fields; these tests remain unverified until CI gets a functioning runner.
 
@@ -57,7 +57,7 @@ The specialist queue workers currently execute model calls and save their findin
 - The task claim query now returns the persisted specialist metadata to the worker executor. Lease checkpoint updates merge rather than replace the original metadata, and attempts to overwrite reserved scope fields are rejected.
 - Creating a run returns `queued_not_dispatched`. It does not send queue messages or execute repository code while the dispatch gate and isolated runner consumer remain disabled.
 - Applied the reviewed additive migrations 005–008 to the isolated Neon `learning-master-dev` branch only. Verified that `engineering_reviews`, `engineering_runner_attestations`, `engineering_runner_artifacts`, the task-plan trigger, and `finalize_engineering_runner_artifact(...)` now exist. Verified provider usage precision is `numeric(18,8)` and the required `mantu_app` insert/execute grants exist.
-- Ran a rollback-only database probe using a temporary synthetic owner to exercise the exact eleven-task plus eleven-outbox insert shape with the task-plan trigger enabled. It passed; the probe rolled back completely and left `app_users`, engineering runs, tasks, and outbox counts at zero. No real user data was created or changed.
+- Ran a rollback-only database probe using a temporary synthetic owner to exercise the exact eleven-task plus eleven-outbox insert shape with the task-plan trigger enabled. It passed; the probe rolled back completely and left `app_users`, engineering runs, tasks, and outbox counts at zero. No real user data was created or changed. The development branch currently has zero `public.app_users` rows, so a real authenticated run-creation E2E test also requires a staging test identity to be provisioned there first.
 
 ## Next implementation sequence
 
