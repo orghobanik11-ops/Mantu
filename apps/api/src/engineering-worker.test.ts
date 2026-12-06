@@ -48,8 +48,8 @@ describe("engineering task lease fencing", () => {
     const claimed = await claimEngineeringTask(sql, envelope, "worker-a");
     expect(claimed).toMatchObject(metadata);
     const query = sql.mock.calls[0][0].join(" ");
-    expect(query).toContain("t.allowed_path_patterns");
     expect(query).toContain("t.checkpoint");
+    expect(query).toContain("t.acceptance_criteria");
   });
   it("returns null for duplicate, paused, expired, or otherwise ineligible deliveries", async () => {
     const sql = mockSql([[]]);
