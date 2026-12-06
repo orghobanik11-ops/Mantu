@@ -49,6 +49,11 @@ describe("assessment parsing and grading", () => {
   expect(draft.questions).toHaveLength(3);
   expect(draft.questions[0].correctOptionIndex).toBe(1);
  });
+ it("rejects duplicate answer option labels regardless of case or whitespace", () => {
+  const duplicate = JSON.parse(valid);
+  duplicate.questions[0].options = ["Yes", " yes "];
+  expect(() => parseAssessmentDraft(JSON.stringify(duplicate))).toThrow("assessment_options_invalid");
+ });
  it("rejects malformed JSON, duplicate IDs, and invalid answer keys", () => {
   expect(() => parseAssessmentDraft("not json")).toThrow("assessment_output_must_be_json");
   const duplicate = JSON.parse(valid); duplicate.questions[1].id = "q1";
