@@ -37,6 +37,11 @@ export function validateLearningSourceUrl(raw: string, allowlist: string[]): URL
   return url;
 }
 
+function discardResponseBody(response: Response): void {
+  // Rejected responses are not parsed; cancel their streams so upstream work is not left unread.
+  if (response.body) void response.body.cancel().catch(() => undefined);
+}
+
 async function readBounded(response: Response): Promise<string> {
   if (!response.body) throw new Error("source_empty_body");
   const reader = response.body.getReader();
@@ -99,10 +104,17 @@ export async function fetchLearningSource(
       headers: { accept: "text/html, text/plain;q=0.9", "user-agent": "Mantu-LearningMaster/1.0" },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
-    if (response.status >= 300 && response.status < 400) return { ok: false, uri: url.toString(), error: "source_redirect_rejected" };
-    if (!response.ok) return { ok: false, uri: url.toString(), error: "source_http_error" };
+    if (response.status >= 300 && response.status < 400) {
+      discardResponseBody(response);
+      return { ok: false, uri: url.toString(), error: "source_redirect_rejected" };
+    }
+    if (!response.ok) {
+      discardResponseBody(response);
+      return { ok: false, uri: url.toString(), error: "source_http_error" };
+    }
     const contentType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     if (contentType !== "text/html" && contentType !== "text/plain" && contentType !== "application/xhtml+xml") {
+      discardResponseBody(response);
       return { ok: false, uri: url.toString(), error: "source_content_type_unsupported" };
     }
     const raw = await readBounded(response);
