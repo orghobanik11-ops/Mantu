@@ -15,7 +15,7 @@ type ClaimedOutboxRow = {
   event_id: string;
   event_type: string;
   aggregate_version: number;
-  occurred_at: string;
+  occurred_at: string | Date;
   attempts: number;
   lease_token: string;
   lease_expires_at: string;
@@ -42,10 +42,13 @@ function parseOutboxEvent(value: unknown, row: ClaimedOutboxRow): Record<string,
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("learning_cycle_outbox_event_corrupt");
   const event = parsed as Record<string, unknown>;
   const expectedKey = `cycle-event:${String(row.owner_user_id).toLowerCase()}:${String(row.cycle_id).toLowerCase()}:${String(row.event_id).toLowerCase()}`;
-  const occurredAt = typeof event.occurredAt === "string" && Number.isFinite(Date.parse(event.occurredAt))
-    ? new Date(event.occurredAt).toISOString() : null;
-  const rowTime = typeof row.occurred_at === "string" && Number.isFinite(Date.parse(row.occurred_at))
-    ? new Date(row.occurred_at).toISOString() : null;
+  const normalizeTimestamp = (value: unknown): string | null => {
+    if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.toISOString() : null;
+    if (typeof value === "string" && Number.isFinite(Date.parse(value))) return new Date(value).toISOString();
+    return null;
+  };
+  const occurredAt = normalizeTimestamp(event.occurredAt);
+  const rowTime = normalizeTimestamp(row.occurred_at);
   if (!UUID.test(row.owner_user_id) || !SLUG.test(row.cycle_id) || !SLUG.test(row.event_id) ||
       row.idempotency_key !== expectedKey || !Number.isSafeInteger(Number(row.aggregate_version)) || Number(row.aggregate_version) < 2 ||
       !EVENT_TYPES.has(row.event_type) || Object.keys(event).some(key => !["id", "cycleId", "ownerId", "type", "objectiveId", "occurredAt"].includes(key)) ||
