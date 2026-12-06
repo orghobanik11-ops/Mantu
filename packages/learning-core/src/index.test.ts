@@ -371,6 +371,21 @@ describe("Learning Core additional boundary regressions", () => {
   });
 });
 
+
+describe("Knowledge provenance identity", () => {
+  it("rejects duplicate source IDs even when publisher labels differ", () => {
+    const candidate = {
+      id: "k1", topic: "topic", claim: "claim", explanation: "explanation",
+      verification: "corroborated", confidence: 0.9,
+      sources: [
+        { id: "same-source", kind: "documentation", title: "A", publisher: "Publisher A", retrievedAt: "2026-01-01T00:00:00Z" },
+        { id: " SAME-SOURCE ", kind: "research", title: "B", publisher: "Publisher B", retrievedAt: "2026-01-02T00:00:00Z" },
+      ],
+    } as any;
+    expect(validateKnowledgeCandidate(candidate)).toMatchObject({ accepted: false, reasons: ["incomplete_source_metadata"] });
+  });
+});
+
 function validAssessmentFixture(): string {
   return JSON.stringify({
     title: "Fixture", instructions: "Choose one answer.",
