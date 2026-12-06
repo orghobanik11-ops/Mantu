@@ -1,5 +1,4 @@
-import { connectLearningCycleClient, releaseLearningCycleClient, type LearningCycleSqlClient, type LearningCycleSqlPool } from "./learning-cycle-pool";
-type OutboxSqlClient = LearningCycleSqlClient;
+import { connectLearningCycleClient, releaseLearningCycleClient, type LearningCycleSqlPool } from "./learning-cycle-pool";
 export type LearningCycleOutboxPool = LearningCycleSqlPool;
 export type LearningCycleQueue = {
   send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void>;
