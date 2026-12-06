@@ -175,4 +175,21 @@ describe("Learning Cycle transactional queue consumer", () => {
     expect(message.ack).not.toHaveBeenCalled();
     expect(message.retry).toHaveBeenCalledOnce();
   });
+
+  it("preserves a bounded malformed source envelope in the DLQ record", async () => {
+    const pool = new FakePool(), source = "{malformed-json";
+    const deadLetter = { send: vi.fn().mockResolvedValue(undefined) };
+    const message = delivery(source);
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message, deadLetter, apply: vi.fn() });
+    expect(result).toBe("dead_lettered");
+    expect(deadLetter.send.mock.calls[0][0]).toMatchObject({ source_message_raw: source, reason: "learning_cycle_message_malformed" });
+  });
+  it("omits oversized source payloads from DLQ records", async () => {
+    const pool = new FakePool(), deadLetter = { send: vi.fn().mockResolvedValue(undefined) };
+    const message = delivery("x".repeat(17_000));
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message, deadLetter, apply: vi.fn() });
+    expect(result).toBe("dead_lettered");
+    expect(deadLetter.send.mock.calls[0][0]).toMatchObject({ source_message_omitted: true });
+    expect(JSON.stringify(deadLetter.send.mock.calls[0][0]).length).toBeLessThan(1000);
+  });
 });
