@@ -193,6 +193,25 @@ describe("Learning Master worker lease fencing", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("retries safely when the failure-recovery database lookup also fails", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) {
+        return [{ id: jobId, topic_id: jobId, job_type: "discover", attempts: 1, max_attempts: 5, input: {} }];
+      }
+      if (query.includes("from learning.curriculum_topics")) return [];
+      if (query.includes("select attempts, max_attempts")) throw new Error("database unavailable during recovery");
+      return [];
+    });
+
+    await run();
+
+    expect(retry).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+    expect(ack).not.toHaveBeenCalled();
+  });
+
   it("retries delivery when the lease is lost before the worker phase transition", async () => {
     sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const query = strings.join(" ");
