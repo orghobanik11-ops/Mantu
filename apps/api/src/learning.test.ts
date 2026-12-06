@@ -961,6 +961,7 @@ describe("Learning Master practical assessment API", () => {
         topic_id: "00000000-0000-4000-8000-000000000003",
         job_type: "discover",
         idempotency_key: "dispatch-race-test",
+        input: { query: "calculus", kinds: ["documentation"], limit: 5 },
       }),
     }), { LEARNING_DATABASE_URL: "postgres://learning", LEARNING_QUEUE: queue },
     { subject: "auth-subject", name: null, email: null });
@@ -1139,4 +1140,63 @@ describe("engineering run task input boundaries", () => {
   });
 });
 
+});
+
+describe("Learning source discovery admission", () => {
+  it("rejects malformed discovery requests before creating a job", async () => {
+    const calls: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join("?");
+      calls.push(query);
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      return [];
+    });
+    (sql as any).transaction = vi.fn(async (queries: Array<Promise<unknown>>) => Promise.all(queries));
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/jobs", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        topic_id: "00000000-0000-4000-8000-000000000003", job_type: "discover",
+        idempotency_key: "invalid-discovery-1", input: { query: "x", kinds: ["documentation"], limit: 5 },
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning", LEARNING_QUEUE: { send: vi.fn() } },
+    { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(400);
+    expect(await response!.json()).toMatchObject({ error: "invalid_source_discovery_request" });
+    expect(calls.some(query => query.includes("insert into learning.jobs"))).toBe(false);
+  });
+
+  it("enforces a serialized per-owner daily discovery-job limit", async () => {
+    const calls: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join("?");
+      calls.push(query);
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("from learning.curriculum_topics")) {
+        return [{ id: "00000000-0000-4000-8000-000000000003", title: "Calculus", description: "Limits" }];
+      }
+      if (query.includes("select count(*)::int as used")) return [{ used: 10 }];
+      if (query.includes("insert into learning.jobs")) return [];
+      return [];
+    });
+    (sql as any).transaction = vi.fn(async (queries: Array<Promise<unknown>>) => {
+      const results: unknown[] = [];
+      for (const query of queries) results.push(await query);
+      return results;
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const queue = { send: vi.fn() };
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/jobs", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        topic_id: "00000000-0000-4000-8000-000000000003", job_type: "discover",
+        idempotency_key: "quota-discovery-1", input: { query: "calculus", kinds: ["documentation"], limit: 5 },
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning", LEARNING_QUEUE: queue },
+    { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(429);
+    expect(await response!.json()).toMatchObject({ error: "owner_discovery_daily_limit_reached", remaining: 0 });
+    expect(queue.send).not.toHaveBeenCalled();
+    expect(calls.some(query => query.includes("for update"))).toBe(true);
+  });
 });
