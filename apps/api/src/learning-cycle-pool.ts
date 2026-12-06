@@ -19,7 +19,7 @@ export async function connectLearningCycleClient(pool: LearningCycleSqlPool): Pr
       typeof (client as LearningCycleSqlClient).release !== "function") {
     try {
       const release = client && typeof client === "object" ? (client as { release?: unknown }).release : undefined;
-      if (typeof release === "function") release.call(client);
+      if (typeof release === "function") await release.call(client);
     } catch { /* malformed client cannot be safely reused */ }
     throw new Error("learning_cycle_pool_client_invalid");
   }
