@@ -2,7 +2,7 @@ export type LearningCycleSqlResult<Row> = { rows: Row[]; rowCount: number | null
 
 export interface LearningCycleSqlClient {
   query<Row = Record<string, unknown>>(text: string, values?: unknown[]): Promise<LearningCycleSqlResult<Row>>;
-  release(): void;
+  release(): void | Promise<void>;
 }
 export interface LearningCycleSqlPool {
   connect(): Promise<LearningCycleSqlClient>;
@@ -27,8 +27,8 @@ export async function connectLearningCycleClient(pool: LearningCycleSqlPool): Pr
 }
 
 /** A release failure must not mask the database result or the original exception. */
-export function releaseLearningCycleClient(client: LearningCycleSqlClient): boolean {
-  try { client.release(); return true; }
+export async function releaseLearningCycleClient(client: LearningCycleSqlClient): Promise<boolean> {
+  try { await client.release(); return true; }
   catch { return false; }
 }
 
@@ -39,7 +39,7 @@ export async function withLearningCycleClient<T>(
   if (typeof work !== "function") throw new Error("learning_cycle_pool_callback_invalid");
   const client = await connectLearningCycleClient(pool);
   try { return await work(client); }
-  finally { releaseLearningCycleClient(client); }
+  finally { await releaseLearningCycleClient(client); }
 }
 
 /**
@@ -68,6 +68,6 @@ export async function withLearningCycleTransaction<T>(
     }
     throw error;
   } finally {
-    releaseLearningCycleClient(client);
+    await releaseLearningCycleClient(client);
   }
 }
