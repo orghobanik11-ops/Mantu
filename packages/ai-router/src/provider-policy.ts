@@ -141,6 +141,11 @@ export function normalizeModelRequest(
     if (item.role === "user") hasUser = true;
     return { role: item.role as "system" | "user" | "assistant", content: item.content };
   });
+  let nonSystemSeen = false;
+  for (const message of messages) {
+    if (message.role === "system" && nonSystemSeen) throw new Error("model_message_order_invalid");
+    if (message.role !== "system") nonSystemSeen = true;
+  }
   if (totalChars > maxTotalChars || !hasUser) throw new Error(totalChars > maxTotalChars ? "model_request_too_large" : "model_user_message_required");
   const provider = value.provider;
   if (provider !== undefined && !PROVIDERS.has(provider as CatalogProviderId)) throw new Error("model_provider_invalid");
