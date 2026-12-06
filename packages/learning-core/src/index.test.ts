@@ -386,6 +386,18 @@ describe("Knowledge provenance identity", () => {
   });
 });
 
+
+  it("rejects oversized practical review evidence and finding payloads", () => {
+    const reviews = [
+      { reviewerId: "r1", provider: "gemini", modelId: "m1", score: 90, evidence: ["x".repeat(2_001)], majorConcerns: [], limitations: [] },
+      { reviewerId: "r2", provider: "openrouter", modelId: "m2", score: 90, evidence: ["valid"], majorConcerns: [], limitations: [] },
+    ] as any;
+    expect(summarizePracticalReviews(reviews).reviewCount).toBe(1);
+    reviews[0].evidence = ["valid"];
+    reviews[0].majorConcerns = ["x".repeat(501)];
+    expect(summarizePracticalReviews(reviews).reviewCount).toBe(1);
+  });
+
 function validAssessmentFixture(): string {
   return JSON.stringify({
     title: "Fixture", instructions: "Choose one answer.",
