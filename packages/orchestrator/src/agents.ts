@@ -112,7 +112,15 @@ export class AgentRegistry {
   }
 
   resolve(requirement: AgentRequirement): AgentManifest[] {
-    if (!requirement || !Array.isArray(requirement.capabilities)) throw new Error("agent_requirement_invalid");
+    if (!requirement || !Array.isArray(requirement.capabilities)
+      || requirement.capabilities.some(capability => typeof capability !== "string"
+        || !/^(research|writing|coding|web_browsing|file_read|file_write|connector|memory_read|memory_write|review|learning)$/.test(capability))
+      || (requirement.requiredTools !== undefined && (!Array.isArray(requirement.requiredTools)
+        || requirement.requiredTools.some(tool => typeof tool !== "string" || !TOOL_ID.test(tool))))
+      || (requirement.excludeAgentIds !== undefined && (!Array.isArray(requirement.excludeAgentIds)
+        || requirement.excludeAgentIds.some(id => typeof id !== "string" || !AGENT_ID.test(id))))) {
+      throw new Error("agent_requirement_invalid");
+    }
     const requiredTools = requirement.requiredTools ?? [];
     const excluded = new Set(requirement.excludeAgentIds ?? []);
     return this.list().filter(agent =>
@@ -255,6 +263,7 @@ export function assignAgent(
   requirement: AgentRequirement,
   loads: Record<string, AgentLoad> = {},
 ): AgentAssignmentResult {
+  if (!loads || typeof loads !== "object" || Array.isArray(loads)) throw new Error("agent_loads_invalid");
   const eligible = registry.resolve(requirement);
   if (eligible.length === 0) return { assigned: false, reason: "no_capability_match" };
   const available = eligible.find(agent => {
