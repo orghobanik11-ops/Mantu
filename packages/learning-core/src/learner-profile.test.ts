@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyLearningFeedback, buildLearnerSessionPlan, buildLearnerSnapshot, calculateLearningReadiness,
+  applyLearningFeedback, buildLearningSessionPlan, buildLearnerSnapshot, calculateLearningReadiness,
   canUseLearnerPersonalization, createLearnerProfile, deriveLearnerSignals, isLearnerProfileStale,
   recommendLearningActions, redactLearnerProfile, summarizeLearnerProgress, updateLearnerProfile,
   validateLearnerGoals, validateLearnerPreference, validateLearnerProfile, validateLearnerSignals,
@@ -57,11 +57,11 @@ describe("learner profile and personalization contracts", () => {
   });
   it("builds a bounded session plan", () => {
     const ranked = recommendLearningActions(buildLearnerSnapshot(profile(), mastery, signals, now), 30, now);
-    const plan = buildLearnerSessionPlan(ranked, 25);
+    const plan = buildLearningSessionPlan(ranked, 25);
     expect(plan.totalMinutes).toBeLessThanOrEqual(25);
     expect(plan.deferredObjectiveIds.length).toBeGreaterThan(0);
   });
-  it("rejects malformed session-plan recommendations", () => expect(() => buildLearnerSessionPlan([{ ...signals[0], action: "gap" } as never], 30)).toThrow("learner_recommendation_invalid"));
+  it("rejects malformed session-plan recommendations", () => expect(() => buildLearningSessionPlan([{ ...signals[0], action: "gap" } as never], 30)).toThrow("learner_recommendation_invalid"));
   it("validates feedback events", () => expect(validateLearningFeedback({ id: "f1", ownerId: "owner-1", objectiveId: "algebra", kind: "too_hard", createdAt: now.toISOString() }).valid).toBe(true));
   it("applies feedback only with consent", () => expect(applyLearningFeedback(preference, { kind: "too_hard" }, false).difficultyPreference).toBe("balanced"));
   it("adapts preference from explicit feedback with consent", () => expect(applyLearningFeedback(preference, { kind: "too_hard" }, true).difficultyPreference).toBe("gentle"));
