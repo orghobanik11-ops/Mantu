@@ -215,3 +215,42 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - Evaluator agreement is a disagreement signal, not proof of evaluator independence or truth. Identity/provider independence must be established by authenticated orchestration. Practice scores do not certify mastery.
 - Anomaly flags are for review only and must not be used alone to accuse a learner of misconduct.
 - Tests are authored but have not been run locally. CI remains the acceptance gate; the previous hosted runner failure had no step logs. No CI bypass, schema migration, provider activation, secret change, production deployment or PR merge was performed.
+
+## Focused 25-task execution — Tasks 251–275 (consent-aware learner profile and adaptive session planning)
+
+251. Define an owner-scoped learner profile contract with monotonic version identity.
+252. Validate bounded language, explanation-style, session-length and difficulty preferences.
+253. Validate learner goals, priorities, target dates and duplicate identifiers.
+254. Enforce complete learner-profile validation, including timestamps and consent state.
+255. Create version-one learner profiles with defensive copies of nested data.
+256. Add optimistic version checks to prevent stale profile overwrites.
+257. Restrict profile updates to an explicit allowlist of mutable fields.
+258. Require explicit personalization consent before profile-derived adaptation.
+259. Validate bounded, evidence-linked learner signals and reject duplicate signals.
+260. Derive strength, gap and stale signals only from supplied mastery and evidence references.
+261. Build bounded learner snapshots from profile, mastery and signal inputs.
+262. Enforce owner matching when validating learner snapshot access.
+263. Remove personalization signals from snapshots when consent is disabled.
+264. Generate evidence-linked learning recommendations from allowed learner signals.
+265. Rank recommendations deterministically with explicit goal priority and gap handling.
+266. Build session plans that respect the learner's time budget and report deferred objectives.
+267. Validate structured learner feedback with owner, objective, timestamp and bounded comment.
+268. Apply preference adaptation only when explicit consent is present.
+269. Detect stale learner profiles using a bounded configurable age threshold.
+270. Provide a privacy-oriented profile export that redacts owner identity and accessibility notes.
+271. Gate personalization on both owner identity and explicit consent.
+272. Calculate curriculum readiness from required objectives without overstating mastery.
+273. Summarize progress counts and average scores without making certification claims.
+274. Restrict generated learning actions to an explicit objective allowlist.
+275. Add regression coverage and document persistence, authentication and runtime-integration boundaries.
+
+### Implementation evidence
+- Added `packages/learning-core/src/learner-profile.ts` with profile/preference/goal validation, owner-scoped profile creation, optimistic version updates, consent-aware snapshots, evidence-linked signal derivation, deterministic recommendation ranking, time-bounded session planning, feedback validation/adaptation, profile staleness, privacy redaction, readiness checks, progress summaries and action allowlists.
+- Added `packages/learning-core/src/learner-profile.test.ts` with focused valid/adversarial cases for profile lifecycle, version conflicts, consent, ownership, evidence, planning budgets, feedback, redaction and readiness.
+- Exported the new contracts from `packages/learning-core/src/index.ts`.
+
+### Acceptance status and limits
+- **25/25 task scopes have implementation and test foundations recorded; this is not 25 accepted tasks.** The module is framework-neutral domain logic and is not yet connected to authenticated profile APIs, durable database storage, a learner-facing preference UI, or a scheduled personalization worker.
+- Signals are derived only from supplied mastery and evidence references; they do not prove learner traits or infer sensitive attributes. Preference changes from feedback are applied only with explicit consent.
+- The privacy export is a domain helper, not a complete account data-export or deletion workflow. Durable retention, deletion and access control remain API/database responsibilities.
+- Tests are authored but have not been executed in this connected workflow. The latest hosted CI run has a failed test job with no step metadata/logs available, so this is not evidence of a code-level failure or a passing validation. No CI bypass, schema migration, provider activation, secret change, production deployment or PR merge was performed.
