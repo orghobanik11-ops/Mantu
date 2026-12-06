@@ -637,3 +637,47 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - The probe and activation gate are not wired into `/ready`, queue handlers or cron triggers. No database driver was selected or added, and no real Cloudflare Worker Pool was instantiated.
 - Migrations 009 and 010 remain unapplied. No real Neon concurrency, Postgres trigger, queue delivery or end-to-end test was run.
 - The activation gate is advisory code until a trusted deployment process supplies independently verified prerequisite values. No feature flag was enabled, secret changed, migration applied, deployment performed or PR merged.
+
+
+## Batch 20 — Tasks 576–600: Hyperdrive driver adapter and asynchronous connection lifecycle
+
+576. Extend the shared SQL client contract to support asynchronous release.
+577. Await client release in the shared single-client helper.
+578. Await client release after transaction completion and rollback.
+579. Await cleanup when a malformed Pool client is acquired.
+580. Normalize synchronous and asynchronous release failures without masking work results.
+581. Define a typed Hyperdrive binding contract containing only its connection string.
+582. Define an injected native-driver client factory to keep Worker-specific dependencies at the boundary.
+583. Reject missing/blank Hyperdrive bindings before creating a driver client.
+584. Reject missing or malformed driver factories before connecting.
+585. Create and connect one logical driver client per Pool checkout.
+586. Normalize driver connection errors without exposing connection strings or credentials.
+587. Attempt to close a driver client when connection setup fails.
+588. Pin every transaction statement to the same checked-out logical driver client.
+589. Forward parameterized SQL and values without interpolation or rewriting.
+590. Validate driver query result row and row-count shape.
+591. Reject queries after a logical client has been released.
+592. Make logical client release idempotent.
+593. Await the driver's asynchronous end/close operation.
+594. Keep concurrent logical clients isolated from one another's transaction state.
+595. Preserve rollback behavior and original transaction errors through the Hyperdrive adapter.
+596. Ensure a driver close failure does not turn a committed database transaction into a false failure.
+597. Record the Cloudflare-recommended Hyperdrive path for Neon in architecture documentation.
+598. Record the documented minimum pg version and Worker Node compatibility requirements.
+599. Avoid adding an unverified Hyperdrive resource ID, database credential or production binding.
+600. Add adapter and async-cleanup regression coverage; keep live runtime acceptance explicitly separate.
+
+### Implementation evidence
+
+- Updated `apps/api/src/learning-cycle-pool.ts` so `release()` may be asynchronous and all shared cleanup paths await it. Malformed client cleanup is also awaited.
+- Updated the Neon repository, outbox dispatcher, queue consumer and Pool capability probe to await client release on every path.
+- Added `apps/api/src/learning-cycle-hyperdrive-pool.ts`, an injected Hyperdrive-to-Pool adapter. It creates one logical driver client per checkout, pins all queries to that client, validates query results, rejects post-release use, awaits `end()`, and attempts cleanup after connection failure.
+- Added 12 authored Hyperdrive adapter tests and expanded the shared Pool tests to 14 authored cases, including async cleanup, failure redaction, transaction pinning, concurrent logical-client isolation and idempotent release.
+- Added `docs/architecture/learning-cycle-hyperdrive-adapter.md` with the official Cloudflare Hyperdrive/Neon decision and a safe rollout checklist. Cloudflare currently recommends Hyperdrive for Neon Worker connections and recommends node-postgres with a minimum pg@8.16.3; the adapter remains driver-injected and does not bundle or instantiate pg.
+
+### Acceptance status and limits
+
+- **25/25 task scopes have implementation/test/documentation foundations recorded; none are accepted or runtime-verified.** The 26 adapter/Pool tests are authored only and have not been executed in this connected workflow.
+- The adapter is not wired into the Worker entrypoint. No pg dependency, Hyperdrive binding ID, Neon Hyperdrive role, connection string, secret or Cloudflare resource was added.
+- The current Wrangler config remains unchanged. The real driver factory, non-production Hyperdrive resource, Worker deployment, database migrations and isolated Neon concurrency/end-to-end tests remain gated.
+- No production flag, migration, secret, deployment or PR merge was changed.
