@@ -33,6 +33,16 @@ const validId = (v: unknown): v is string => typeof v === "string" && ID.test(v)
 const validDate = (v: unknown): v is string => typeof v === "string" && Number.isFinite(Date.parse(v));
 const clean = (v: unknown, max: number): v is string => typeof v === "string" && !!v.trim() && v.length <= max && !CONTROL.test(v);
 const unique = (values: string[]) => new Set(values.map(v => v.toLowerCase())).size === values.length;
+const validMastery = (m: unknown): m is ObjectiveMastery => {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return false;
+  const item = m as ObjectiveMastery;
+  return validId(item.objectiveId) && Number.isFinite(item.score) && item.score >= 0 && item.score <= 100 &&
+    Number.isFinite(item.confidence) && item.confidence >= 0 && item.confidence <= 1 &&
+    Number.isSafeInteger(item.evidenceCount) && item.evidenceCount >= 0 &&
+    (item.lastObservedAt === null || validDate(item.lastObservedAt)) &&
+    ["not_started", "developing", "provisional", "mastered", "stale"].includes(item.status) &&
+    (item.reviewDueAt === undefined || validDate(item.reviewDueAt));
+};
 
 export function validateLearnerPreference(input: unknown): { valid: boolean; reasons: string[] } {
   if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, reasons: ["learner_preferences_invalid"] };
@@ -122,7 +132,7 @@ export function deriveLearnerSignals(mastery: ObjectiveMastery[], evidenceByObje
 }
 
 export function buildLearnerSnapshot(profile: LearnerProfile, mastery: ObjectiveMastery[], signals: LearnerSignal[], now = new Date()): LearnerSnapshot {
-  if (!validateLearnerProfile(profile).valid || !Array.isArray(mastery) || mastery.length > 500 || !validateLearnerSignals(signals).valid || !(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error("learner_snapshot_invalid");
+  if (!validateLearnerProfile(profile).valid || !Array.isArray(mastery) || mastery.length > 500 || mastery.some(m => !validMastery(m)) || !validateLearnerSignals(signals).valid || !(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error("learner_snapshot_invalid");
   const personalizationEnabled = profile.personalizationConsent;
   return {
     ownerId: profile.ownerId, profileVersion: profile.version, generatedAt: now.toISOString(),
@@ -137,13 +147,13 @@ export function validateLearnerSnapshot(snapshot: unknown, expectedOwnerId: stri
   const s = snapshot as LearnerSnapshot, reasons: string[] = [];
   if (!validId(expectedOwnerId) || s.ownerId !== expectedOwnerId) reasons.push("learner_snapshot_owner_mismatch");
   if (!Number.isSafeInteger(s.profileVersion) || s.profileVersion < 1 || !validDate(s.generatedAt)) reasons.push("learner_snapshot_metadata_invalid");
-  if (!Array.isArray(s.mastery) || s.mastery.length > 500 || !Array.isArray(s.signals) || s.signals.length > 200 || !Array.isArray(s.activeGoalIds) || s.activeGoalIds.length > 30 || s.activeGoalIds.some(id => !validId(id))) reasons.push("learner_snapshot_payload_invalid");
+  if (!Array.isArray(s.mastery) || s.mastery.length > 500 || s.mastery.some(m => !validMastery(m)) || !validateLearnerSignals(s.signals).valid || !Array.isArray(s.activeGoalIds) || s.activeGoalIds.length > 30 || s.activeGoalIds.some(id => !validId(id)) || !unique(s.activeGoalIds)) reasons.push("learner_snapshot_payload_invalid");
   if (s.personalizationEnabled === false && Array.isArray(s.signals) && s.signals.length > 0) reasons.push("learner_snapshot_consent_violation");
   return { valid: reasons.length === 0, reasons };
 }
 
 export function recommendLearningActions(snapshot: LearnerSnapshot, sessionMinutes: number, now = new Date()): LearningRecommendation[] {
-  if (!snapshot || !validId(snapshot.ownerId) || !Number.isInteger(sessionMinutes) || sessionMinutes < 5 || sessionMinutes > 240 || !(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error("learner_recommendation_input_invalid");
+  if (!snapshot || !validateLearnerSnapshot(snapshot, snapshot.ownerId).valid || !validId(snapshot.ownerId) || !Number.isInteger(sessionMinutes) || sessionMinutes < 5 || sessionMinutes > 240 || !(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error("learner_recommendation_input_invalid");
   if (!snapshot.personalizationEnabled) return [];
   const goals = new Set(snapshot.activeGoalIds);
   const recommendations: LearningRecommendation[] = [];
