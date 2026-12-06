@@ -129,6 +129,7 @@ export function completeCycleObjective(current: LearningCycle, input: { ownerId:
   return { cycle: next, event: event(next, input.eventId, next.status === "completed" ? "completed" : "objective_completed", now, item.objectiveId) };
 }
 export function blockCycleObjective(current: LearningCycle, ownerId: string, objectiveId: string, eventId: string, expectedVersion: number, now = new Date()): CycleTransition {
+  if (!validId(objectiveId)) throw new Error("learning_cycle_objective_not_blockable");
   if (!validateLearningCycle(current).valid || current.ownerId !== ownerId || current.status !== "active" || current.version !== expectedVersion || !(now instanceof Date) || !Number.isFinite(now.getTime()) || now.getTime() < Date.parse(current.updatedAt)) throw new Error("learning_cycle_block_denied");
   if (!validId(objectiveId)) throw new Error("learning_cycle_objective_not_blockable");
   const next = copyCycle(current), item = next.objectives.find(o => o.objectiveId.toLowerCase() === objectiveId.toLowerCase());
@@ -169,6 +170,7 @@ export function unblockCycleObjective(current: LearningCycle, ownerId: string, o
 
 /** Releases a failed in-progress attempt back to ready without erasing its attempt count. */
 export function retryCycleObjective(current: LearningCycle, input: { ownerId: string; objectiveId: string; eventId: string; expectedVersion: number; now?: Date }): CycleTransition {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("learning_cycle_retry_denied");
   const now = input.now ?? new Date();
   if (!validateLearningCycle(current).valid || current.ownerId !== input.ownerId || current.status !== "active" || current.version !== input.expectedVersion || !validId(input.objectiveId) || !validId(input.eventId) || !(now instanceof Date) || !Number.isFinite(now.getTime()) || now.getTime() < Date.parse(current.updatedAt)) throw new Error("learning_cycle_retry_denied");
   const next = copyCycle(current), item = next.objectives.find(o => o.objectiveId.toLowerCase() === input.objectiveId.toLowerCase());
