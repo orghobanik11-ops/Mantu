@@ -408,6 +408,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         message.retry({ delaySeconds: 30 });
         continue;
       }
+      message.ack();
     } catch {
       stopHeartbeat?.();
       // Before a successful claim response, a transient database failure is
