@@ -37,3 +37,16 @@
 - The test suite uses an in-memory transactional fake to exercise orchestration behavior. It does not prove Neon transaction isolation, SQL constraints, RLS, Worker retry semantics, or actual concurrent transactions.
 - No Neon migration, database adapter, API route, outbox dispatcher, queue consumer, deployment, or production activation was added in this batch.
 - Before acceptance, implement a real adapter, add database-level unique constraints, and run integration tests for concurrent duplicates, stale versions, transaction rollback, uncertain commits, owner isolation, and outbox redelivery.
+## Shared transaction-capable Pool boundary (Batch 18)
+
+- `apps/api/src/learning-cycle-pool.ts` now defines the shared `LearningCycleSqlPool` / `LearningCycleSqlClient` contract used by the aggregate repository, outbox dispatcher and queue consumer.
+- The boundary validates `connect()`, validates the acquired client's `query()` and `release()`, normalizes connection-acquisition errors without returning driver details, and safely releases clients without masking the original transaction result.
+- `withLearningCycleTransaction` uses one checked-out client for BEGIN, isolation setup, caller work and COMMIT; failures attempt ROLLBACK. A failed COMMIT remains an uncertain outcome and must be retried using the same command/event idempotency identity.
+- The Neon repository now validates complete persisted aggregates and strict event shapes, including canonical ISO timestamps, known event types, objective-ID requirements, bounded fingerprints and Learning Core's exact outbox idempotency-key formula. Event pagination rejects malformed cursors and malformed stored rows.
+- The outbox and consumer use the same checked Pool boundary. A post-send outbox acknowledgement connection failure is intentionally treated as uncertain delivery; the lease expires and consumer deduplication remains mandatory.
+- Migration 009's draft adds exact publisher-key checks, strict event JSON shape/objective constraints, a safe aggregate-version comparison (no cast of untrusted JSON text), bounded attempts, and a trigger that checks outbox event type/timestamp/key against its immutable source event.
+- Consumer DLQ records now preserve the original source envelope only when it can be serialized within 16 KiB; oversized or unserializable inputs are explicitly omitted.
+
+## Runtime compatibility boundary
+
+This is still a transaction contract, not a live Neon Pool runtime. `packages/db` currently creates stateless `neon()` HTTP SQL and Drizzle's `neon-http` driver. The API package has `@neondatabase/serverless`, but there is no verified Worker-compatible Pool factory, WebSocket transport configuration, pool lifecycle strategy or live connection test in this branch. The new boundary deliberately accepts an injected Pool; it does not pretend the existing HTTP SQL client supports multi-statement transactions. Do not wire it into Worker request handlers until Worker compatibility, connection limits, transaction behavior and shutdown/reuse semantics are verified on an isolated non-production environment.
