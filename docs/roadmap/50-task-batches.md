@@ -503,3 +503,47 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - **25/25 task scopes have implementation/test/documentation foundations recorded; they are not accepted or verified tasks.** Tests have not been executed in this connected workflow.
 - The migration remains unapplied. The handler remains dependency-injected and is not connected to a real Neon Pool or Cloudflare Queue consumer.
 - SQL checks and mocks do not prove database concurrency, Neon Pool support in the Worker runtime, or queue acknowledgement semantics. A real isolated Neon integration run, concurrency tests and successful CI remain required.
+
+
+## Batch 17 — Tasks 501–525: Learning Cycle delivery integrity and bug fixes
+
+501. Repair the malformed draft consumer-receipt migration as one complete SQL definition.
+502. Recheck migration 010's event foreign key against migration 009's composite event primary key.
+503. Enforce the canonical Learning Core idempotency-key formula in the receipt schema.
+504. Enforce fail-closed objective-event payload constraints in SQL.
+505. Keep consumer receipts append-only for the application role.
+506. Verify the queue envelope against the committed outbox row before receipt insertion.
+507. Verify the exact committed source event JSONB payload, not just event identifiers.
+508. Bind source verification to owner, cycle, event, type and aggregate version.
+509. Bind source verification to the persisted event timestamp.
+510. Lock the outbox source row during consumer receipt processing.
+511. Roll back and dead-letter deterministic source-event mismatches.
+512. Retry source mismatch delivery when the DLQ is unavailable.
+513. Route idempotency-key reuse with a different payload to the DLQ.
+514. Retry deterministic conflict handling when the DLQ is unavailable.
+515. Preserve retry behavior for transient database failures.
+516. Validate outbox event owner/cycle/event identity against the claimed row.
+517. Validate the publisher idempotency key before queue send.
+518. Validate event type and objective identifier shape before queue send.
+519. Validate event time against the persisted outbox time.
+520. Dead-letter corrupt outbox records without publishing them.
+521. Accept native JavaScript Date values returned by PostgreSQL timestamp parsers.
+522. Reject invalid native Date values before queue send.
+523. Align the outbox test fixture with Learning Core's real idempotency-key format.
+524. Add regression coverage for source mismatch, conflict DLQ, timestamp Date parsing and poisoned outbox rows.
+525. Record remaining runtime, real database concurrency and CI acceptance gates.
+
+### Implementation evidence
+
+- Rewrote `packages/learning-core/migrations/010_learning_cycle_consumer_receipts.sql` after review exposed a malformed duplicated SQL fragment. The replacement is a complete single table definition with the source-event FK, canonical idempotency key, event-shape checks, owner index and append-only application grants.
+- Hardened `apps/api/src/learning-cycle-consumer.ts` to lock and verify the exact committed outbox/source-event record (including owner/cycle/event/type/version/time and JSONB payload) before creating a receipt or applying a side effect.
+- Deterministic source-event and idempotency conflicts now roll back and go to the DLQ; failure to deliver to the DLQ retries without acknowledging.
+- Hardened `apps/api/src/learning-cycle-outbox.ts` to validate each claimed event against its durable row and the publisher's canonical idempotency key. It now accepts valid native `Date` values as well as timestamp strings from Postgres drivers.
+- Updated consumer tests to 19 authored cases and outbox tests to 16 authored cases, including source authenticity, conflict/DLQ behavior, corrupt event rows and native Date timestamps.
+- Updated the consumer architecture documentation with the corrected source-of-truth and timestamp contracts.
+
+### Acceptance status and limits
+
+- **25/25 task scopes have implementation/test/documentation foundations recorded; they are not accepted or verified tasks.** Tests have not been executed in this connected workflow.
+- Migration 010 remains draft/unapplied and depends on draft migration 009. The queue publisher and consumer are still not wired to a live Worker runtime or transaction-capable Neon Pool.
+- Mock tests do not prove Postgres row-lock behavior, transaction isolation, concurrent redelivery, Cloudflare Queue acknowledgement semantics or Worker Pool compatibility. Isolated Neon integration/concurrency tests and successful CI are still required.
