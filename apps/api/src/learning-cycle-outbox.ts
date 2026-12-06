@@ -30,16 +30,32 @@ export function learningCycleOutboxRetryDelay(attempts: number): number {
   if (!Number.isSafeInteger(attempts) || attempts < 1 || attempts > 1000) throw new Error("learning_cycle_outbox_attempt_invalid");
   return Math.min(MAX_BACKOFF_SECONDS, 10 * (2 ** Math.min(7, attempts - 1)));
 }
-function parseOutboxEvent(value: unknown): Record<string, unknown> {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const EVENT_TYPES = new Set(["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"]);
+const OBJECTIVE_EVENT_TYPES = new Set(["objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled"]);
+function parseOutboxEvent(value: unknown, row: ClaimedOutboxRow): Record<string, unknown> {
   let parsed = value;
   if (typeof parsed === "string") {
     try { parsed = JSON.parse(parsed) as unknown; } catch { throw new Error("learning_cycle_outbox_event_corrupt"); }
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("learning_cycle_outbox_event_corrupt");
   const event = parsed as Record<string, unknown>;
-  if (typeof event.id !== "string" || typeof event.cycleId !== "string" ||
-      typeof event.ownerId !== "string" || typeof event.type !== "string" ||
-      typeof event.occurredAt !== "string") throw new Error("learning_cycle_outbox_event_corrupt");
+  const expectedKey = `cycle-event:${String(row.owner_user_id).toLowerCase()}:${String(row.cycle_id).toLowerCase()}:${String(row.event_id).toLowerCase()}`;
+  const occurredAt = typeof event.occurredAt === "string" && Number.isFinite(Date.parse(event.occurredAt))
+    ? new Date(event.occurredAt).toISOString() : null;
+  const rowTime = typeof row.occurred_at === "string" && Number.isFinite(Date.parse(row.occurred_at))
+    ? new Date(row.occurred_at).toISOString() : null;
+  if (!UUID.test(row.owner_user_id) || !SLUG.test(row.cycle_id) || !SLUG.test(row.event_id) ||
+      row.idempotency_key !== expectedKey || !Number.isSafeInteger(Number(row.aggregate_version)) || Number(row.aggregate_version) < 2 ||
+      !EVENT_TYPES.has(row.event_type) || Object.keys(event).some(key => !["id", "cycleId", "ownerId", "type", "objectiveId", "occurredAt"].includes(key)) ||
+      event.id !== row.event_id || event.cycleId !== row.cycle_id || event.ownerId !== row.owner_user_id ||
+      event.type !== row.event_type || !occurredAt || occurredAt !== rowTime ||
+      (OBJECTIVE_EVENT_TYPES.has(row.event_type)
+        ? typeof event.objectiveId !== "string" || !SLUG.test(event.objectiveId)
+        : event.objectiveId !== undefined)) {
+    throw new Error("learning_cycle_outbox_event_corrupt");
+  }
   return event;
 }
 
@@ -111,7 +127,7 @@ export async function dispatchLearningCycleOutbox(input: {
   let sent = 0, deferred = 0, dead = exhaustedCount;
   for (const row of rows) {
     let event: Record<string, unknown>;
-    try { event = parseOutboxEvent(row.event); }
+    try { event = parseOutboxEvent(row.event, row); }
     catch {
       const poisonClient = await pool.connect();
       try {
