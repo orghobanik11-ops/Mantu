@@ -184,13 +184,13 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
       catch (error) { return json({ error: error instanceof Error ? error.message : "engineering_plan_invalid" }, 400); }
       for (const task of rawTasks) {
         if (!boundedText(task.title, 240) || !boundedText(task.instructions, 12000)
-          || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(String(task.title) + String(task.instructions))) {
+          || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(String(task.title) + String(task.instructions))) {
           return json({ error: "engineering_task_title_or_instructions_invalid" }, 400);
         }
         if (task.acceptance_criteria !== undefined
           && (!Array.isArray(task.acceptance_criteria) || task.acceptance_criteria.length > 30
             || task.acceptance_criteria.some(item => typeof item !== "string" || !item.trim() || item.length > 1000
-              || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(item)))) {
+              || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(item)))) {
           return json({ error: "engineering_acceptance_criteria_invalid" }, 400);
         }
       }
