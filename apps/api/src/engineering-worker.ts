@@ -3,7 +3,19 @@ import type { createDatabase } from "@mantu/db";
 export type LearningSql = ReturnType<typeof createDatabase>["sql"];
 
 export type EngineeringQueueEnvelope = { outbox_id: string; owner_user_id: string; run_id: string; task_id: string; idempotency_key: string };
-export type ClaimedEngineeringTask = { task_id: string; run_id: string; owner_user_id: string; lease_token: string; attempts: number; lease_expires_at: string };
+export type ClaimedEngineeringTask = {
+  task_id: string;
+  run_id: string;
+  owner_user_id: string;
+  lease_token: string;
+  attempts: number;
+  lease_expires_at: string;
+  sequence?: number;
+  title?: string;
+  instructions?: string;
+  acceptance_criteria?: unknown[];
+  checkpoint?: Record<string, unknown>;
+};
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function validateLeaseIdentity(task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">): void {
@@ -161,7 +173,7 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
       set status = 'claimed', attempts = t.attempts + 1, worker_id = ${workerId}, lease_token = gen_random_uuid(),
           lease_expires_at = clock_timestamp() + (${leaseSeconds}::text || ' seconds')::interval, updated_at = now(), last_error = null
       from claimable c where t.id = c.id and t.run_id = c.run_id and t.owner_user_id = c.owner_user_id
-      returning t.id, t.run_id, t.owner_user_id, t.lease_token, t.attempts, t.lease_expires_at
+      returning t.id, t.run_id, t.owner_user_id, t.lease_token, t.attempts, t.lease_expires_at,\n        t.sequence, t.title, t.instructions, t.acceptance_criteria, t.checkpoint
     ),
     run_update as (
       update learning.engineering_runs r set status = 'running', started_at = coalesce(r.started_at, now()), updated_at = now()
@@ -171,7 +183,20 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
     from claimed c inner join run_update r on r.id = c.run_id
   `;
   if (!rows.length) return null;
-  return { task_id: String(rows[0].task_id), run_id: String(rows[0].run_id), owner_user_id: String(rows[0].owner_user_id), lease_token: String(rows[0].lease_token), attempts: Number(rows[0].attempts), lease_expires_at: String(rows[0].lease_expires_at) };
+  return {
+    task_id: String(rows[0].task_id),
+    run_id: String(rows[0].run_id),
+    owner_user_id: String(rows[0].owner_user_id),
+    lease_token: String(rows[0].lease_token),
+    attempts: Number(rows[0].attempts),
+    lease_expires_at: String(rows[0].lease_expires_at),
+    ...(Number.isInteger(rows[0].sequence) ? { sequence: Number(rows[0].sequence) } : {}),
+    ...(typeof rows[0].title === "string" ? { title: String(rows[0].title) } : {}),
+    ...(typeof rows[0].instructions === "string" ? { instructions: String(rows[0].instructions) } : {}),
+    ...(Array.isArray(rows[0].acceptance_criteria) ? { acceptance_criteria: rows[0].acceptance_criteria as unknown[] } : {}),
+    ...(rows[0].checkpoint && typeof rows[0].checkpoint === "object" && !Array.isArray(rows[0].checkpoint)
+      ? { checkpoint: rows[0].checkpoint as Record<string, unknown> } : {}),
+  };
 }
 
 /** Extends a lease only while the current worker still owns an unexpired lease. */
@@ -213,6 +238,10 @@ export async function renewEngineeringTaskLease(sql: LearningSql, task: Pick<Cla
 export async function saveEngineeringCheckpoint(sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, checkpoint: Record<string, unknown>): Promise<boolean> {
   validateLeaseIdentity(task);
   if (!checkpoint || typeof checkpoint !== "object" || Array.isArray(checkpoint)) throw new Error("engineering_checkpoint_invalid");
+  const protectedKeys = ["agent_id", "allowed_path_patterns", "work_branch", "repository", "base_ref"];
+  if (Object.keys(checkpoint).some((key) => protectedKeys.includes(key))) {
+    throw new Error("engineering_checkpoint_reserved_field");
+  }
   let serialized: string;
   try { serialized = JSON.stringify(checkpoint); } catch { throw new Error("engineering_checkpoint_invalid"); }
   if (serialized.length > 30_000) throw new Error("engineering_checkpoint_too_large");
@@ -234,7 +263,7 @@ export async function saveEngineeringCheckpoint(sql: LearningSql, task: Pick<Cla
     ),
     checkpoint_saved as (
       update learning.engineering_tasks t
-      set checkpoint = ${serialized}::jsonb, updated_at = now()
+      set checkpoint = t.checkpoint || ${serialized}::jsonb, updated_at = now()
       from locked_task lt
       inner join locked_run lr on lr.id = lt.run_id and lr.owner_user_id = lt.owner_user_id
       where t.id = lt.id and t.run_id = lt.run_id and t.owner_user_id = lt.owner_user_id
