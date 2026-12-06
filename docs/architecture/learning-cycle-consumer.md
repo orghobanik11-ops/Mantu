@@ -29,3 +29,13 @@ Review migrations 009 and 010 together on an isolated branch, implement and test
 - Receipt rows enforce the same stable idempotency-key formula and objective-event shape in SQL. The application role receives select/insert only; receipts are append-only.
 - These checks were added after comparing the consumer contract with the actual Learning Core publisher. The earlier illustrative test key was not publisher-compatible; tests now use the exact production key format.
 
+
+## Source authenticity, conflict handling and Postgres timestamp compatibility
+
+- Before inserting a receipt, the consumer locks and verifies the committed outbox row and source event. The stable key, owner/cycle/event identity, event type, aggregate version, timestamp and exact JSONB event payload must all match the queued envelope.
+- A missing or mismatched source record is a deterministic poison message. The transaction is rolled back; the message is acknowledged only after a safe metadata-only DLQ send succeeds. If the DLQ is unavailable, it is retried.
+- Reuse of an existing consumer idempotency key with a different stored payload is also a deterministic conflict and follows the same DLQ-first rule. Transient database errors continue to retry.
+- The outbox publisher validates every claimed row against the canonical publisher key and event identity before sending. Corrupt rows are fenced to dead-letter state without queue delivery.
+- PostgreSQL drivers may decode `timestamptz` as a native `Date`, not a string. The publisher now accepts either a valid Date or parseable timestamp string and normalizes both to canonical ISO for comparison with the JSON event.
+- Migration 010 was fully rewritten after review found a malformed duplicated SQL fragment. The current draft is a single complete CREATE TABLE statement with identity, event-shape, key, FK and append-only privilege constraints. It remains unapplied.
+
