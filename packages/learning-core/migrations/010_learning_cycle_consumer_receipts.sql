@@ -18,7 +18,22 @@ create table if not exists learning.learning_cycle_consumer_receipts (
   check ((event_payload->>'ownerId') = owner_user_id::text),
   check ((event_payload->>'cycleId') = cycle_id),
   check ((event_payload->>'id') = event_id),
-  check ((event_payload->>'type') = event_type)
+  check ((event_payload->>'type') = event_type),
+  check (idempotency_key = 'cycle-event:' || lower(owner_user_id::text) || ':' || lower(cycle_id) || ':' || lower(event_id)),
+  check (
+    (event_type in ('objective_started','objective_completed','objective_blocked','objective_unblocked','objective_retry_scheduled')
+      and event_payload->>'objectiveId' ~ '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}
+
+create index if not exists learning_cycle_consumer_receipts_owner_idx
+  on learning.learning_cycle_consumer_receipts(owner_user_id, cycle_id, received_at desc);
+
+grant select, insert on learning.learning_cycle_consumer_receipts to mantu_app;
+grant usage, select on sequence learning.learning_cycle_consumer_receipts_id_seq to mantu_app;
+revoke update, delete on table learning.learning_cycle_consumer_receipts from mantu_app;
+)
+    or (event_type not in ('objective_started','objective_completed','objective_blocked','objective_unblocked','objective_retry_scheduled')
+      and not (event_payload ? 'objectiveId'))
+  )
 );
 
 create index if not exists learning_cycle_consumer_receipts_owner_idx
