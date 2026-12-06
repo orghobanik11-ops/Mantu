@@ -420,4 +420,72 @@ describe("Learning Master worker lease fencing", () => {
     expect(calls.some(call => call.query.includes("set status = 'queued'"))).toBe(false);
   });
 
+
+  it("acknowledges malformed queue envelopes without touching the database", async () => {
+    await processLearningQueue({
+      queue: "mantu-learning",
+      messages: [{ body: null as any, ack, retry }],
+    }, { LEARNING_DATABASE_URL: "postgres://learning" });
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges envelopes with invalid UUID fields as poison messages", async () => {
+    await processLearningQueue({
+      queue: "mantu-learning",
+      messages: [{ body: { job_id: "bad", owner_user_id: ownerId }, ack, retry }],
+    }, { LEARNING_DATABASE_URL: "postgres://learning" });
+    expect(ack).toHaveBeenCalledOnce();
+    expect(retry).not.toHaveBeenCalled();
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("does not silently treat unsupported persisted job types as discovery jobs", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) {
+        return [{ id: jobId, topic_id: jobId, job_type: "unknown_job", attempts: 1, max_attempts: 5, input: {} }];
+      }
+      if (query.includes("select attempts, max_attempts")) return [{ attempts: 1, max_attempts: 5 }];
+      if (query.includes("set status = 'queued', last_error")) return [{ id: jobId }];
+      return [];
+    });
+    await run();
+    expect(calls.some(call => call.query.includes("from learning.curriculum_topics"))).toBe(true);
+    expect(calls.some(call => call.query.includes("with finalized as"))).toBe(false);
+    expect(retry).toHaveBeenCalledOnce();
+    expect(ack).not.toHaveBeenCalled();
+  });
+
+  it("validates heartbeat identities before scheduling a timer or querying SQL", () => {
+    const heartbeatSql = vi.fn();
+    expect(() => startLearningLeaseHeartbeat(heartbeatSql as any, "bad", ownerId, workerId))
+      .toThrow("learning_heartbeat_identity_invalid");
+    expect(() => startLearningLeaseHeartbeat(heartbeatSql as any, jobId, ownerId, "bad\nworker"))
+      .toThrow("learning_heartbeat_identity_invalid");
+    expect(heartbeatSql).not.toHaveBeenCalled();
+  });
+
+  it("treats JSON arrays and primitive JSON as empty job input objects", async () => {
+    sql.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      calls.push({ query, values });
+      if (query.includes("set status = 'claimed'")) {
+        return [{ id: jobId, topic_id: jobId, job_type: "discover", attempts: 1, max_attempts: 5, input: "[1,2,3]" }];
+      }
+      if (query.includes("from learning.curriculum_topics t")) {
+        return [{ title: "Topic", description: "Objective", level: 1, curriculum_title: "Course" }];
+      }
+      if (query.includes("set status =") && query.includes("checkpoint = jsonb_build_object('phase'")) return [{ id: jobId }];
+      if (query.includes("with finalized as")) return [{ id: jobId, assessment_id: null }];
+      return [];
+    });
+    const { chat } = await import("@mantu/ai-router");
+    await run();
+    const userPrompt = vi.mocked(chat).mock.calls.at(-1)?.[1]?.messages?.at(-1)?.content ?? "";
+    expect(String(userPrompt)).toContain("Additional learner input: {}");
+  });
+
 });
