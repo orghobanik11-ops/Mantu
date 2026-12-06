@@ -176,3 +176,42 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - Skill verification and publication helpers are policy gates, not proof that a real practical artifact ran successfully or that a human actually reviewed it. Callers must supply trusted evidence and truthful review flags from authenticated systems.
 - Tests are authored but not executed locally. CI runner failure remains unresolved; the new commit should trigger another workflow run, but its result is not yet known.
 - No schema migration, provider activation, secret change, production deployment or PR merge was performed.
+
+## Focused 25-task execution — Tasks 226–250 (adaptive practical learning engine)
+
+226. Define a bounded practical exercise contract with objective, difficulty and time estimate.
+227. Validate weighted rubric dimensions and require a 100-point total.
+228. Reject malformed, duplicate or self-referential exercise prerequisites.
+229. Create owner-scoped practice attempts with bounded attempt numbering.
+230. Enforce a closed practice lifecycle state machine.
+231. Validate learner response identity and criterion-answer structure.
+232. Reject duplicate criterion responses and unsafe artifact URLs.
+233. Bound individual and aggregate learner response size.
+234. Validate that every exercise rubric criterion has exactly one result.
+235. Calculate deterministic weighted practice scores from rubric evidence.
+236. Require every required criterion to pass before accepting a practice attempt.
+237. Validate evaluator identity, evidence and score consistency.
+238. Require independent reviewer identities and providers before consensus comparison.
+239. Detect score and per-criterion disagreement between independent reviews.
+240. Build bounded, actionable feedback with explicit confidence.
+241. Identify objective-linked gaps from rubric evidence.
+242. Generate time-bounded remediation activities for identified gaps.
+243. Adapt exercise difficulty only after a minimum sample of recent scores.
+244. Detect recurring error categories from bounded learner history.
+245. Generate reflection prompts tied to performance and gaps.
+246. Create content-addressed practice evidence linked to owner, exercise and attempt.
+247. Calculate skill trends from chronological score samples with conservative thresholds.
+248. Prioritize overdue retrieval practice and validate learner practice-plan budgets.
+249. Summarize practice progress, choose safe next actions and flag anomalous submission patterns without asserting misconduct.
+250. Calculate curriculum objective coverage and total practice workload.
+
+### Implementation evidence
+- Added `packages/learning-core/src/learning-practice.ts` with practical exercise/rubric validation, attempt lifecycle, response validation, deterministic scoring, evaluator validation/consensus, feedback, gap detection, remediation, adaptive difficulty, recurring error detection, reflection prompts, content-addressed evidence, skill trend/confidence, due-practice queue, plan budgets, progress summary, next-action selection, anomaly flags, workload and objective coverage.
+- Added `packages/learning-core/src/learning-practice.test.ts` with focused tests for valid and adversarial inputs across the new contracts.
+- Exported the new module from `packages/learning-core/src/index.ts`.
+
+### Acceptance status and limits
+- **25/25 task scopes have implementation/test foundations recorded**, not 25 accepted tasks. The new helpers are domain-level contracts; they are not yet connected to a persistent practice-attempt store, actual sandbox runner, provider evaluation orchestration, learner UI, or a durable review scheduler.
+- Evaluator agreement is a disagreement signal, not proof of evaluator independence or truth. Identity/provider independence must be established by authenticated orchestration. Practice scores do not certify mastery.
+- Anomaly flags are for review only and must not be used alone to accuse a learner of misconduct.
+- Tests are authored but have not been run locally. CI remains the acceptance gate; the previous hosted runner failure had no step logs. No CI bypass, schema migration, provider activation, secret change, production deployment or PR merge was performed.
