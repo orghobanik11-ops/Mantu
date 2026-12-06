@@ -645,6 +645,23 @@ describe("additional adversarial learning input cases", () => {
     expect(() => parsePracticalChallengeDraft(JSON.stringify(corrupted))).toThrow();
   });
   it.each([
+    ["challenge title control", (value: any) => { value.title = "Bad\u0000title"; }],
+    ["challenge instructions control", (value: any) => { value.instructions = "Bad\u001b instructions"; }],
+    ["task expected artifact control", (value: any) => { value.tasks[0].expectedArtifact = "Bad\u0007artifact"; }],
+    ["acceptance criterion control", (value: any) => { value.tasks[0].acceptanceCriteria[0] = "Bad\u0000criterion"; }],
+    ["rubric description control", (value: any) => { value.rubric[0].description = "Bad\u001b rubric"; }],
+    ["rubric duplicate ID", (value: any) => { value.rubric[1].id = value.rubric[0].id; }],
+    ["rubric invalid weight total", (value: any) => { value.rubric[0].weight = 50; }],
+  ])("rejects unsafe practical challenge draft fields: %s", (_name, mutate) => {
+    const corrupted = {
+      title: "Practical", instructions: "Complete the task.",
+      tasks: [{ id: "task", prompt: "Build a feature.", expectedArtifact: "Working code", acceptanceCriteria: ["Works", "Tested"] }],
+      rubric: [{ id: "quality", description: "Quality", weight: 60 }, { id: "testing", description: "Testing", weight: 40 }],
+    };
+    mutate(corrupted);
+    expect(() => parsePracticalChallengeDraft(JSON.stringify(corrupted))).toThrow();
+  });
+  it.each([
     ["task prompt control", (value: any) => { value.tasks[0].prompt = "Bad\u0000prompt"; }],
     ["expected artifact empty", (value: any) => { value.tasks[0].expectedArtifact = " "; }],
     ["acceptance criteria missing", (value: any) => { delete value.tasks[0].acceptanceCriteria; }],
