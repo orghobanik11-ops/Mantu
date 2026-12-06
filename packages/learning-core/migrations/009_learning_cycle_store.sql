@@ -37,7 +37,7 @@ create table if not exists learning.learning_cycle_events (
   check ((event->>'cycleId') = cycle_id),
   check ((event->>'id') = event_id),
   check ((event->>'type') = event_type),
-  check (event - array['id','ownerId','cycleId','type','objectiveId','occurredAt']::text[] = '{}'::jsonb),
+  check ((event - array['id','ownerId','cycleId','type','objectiveId','occurredAt']::text[]) = '{}'::jsonb),
   check ((event->>'occurredAt') = to_char(occurred_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   check (
     (event_type in ('objective_started','objective_completed','objective_blocked','objective_unblocked','objective_retry_scheduled')
