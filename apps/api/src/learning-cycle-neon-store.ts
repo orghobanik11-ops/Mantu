@@ -57,6 +57,12 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
             assertUuid(ownerId, "owner_id");
             assertUuid(cycleId, "cycle_id");
             assertUuid(eventId, "event_id");
+            // Serialize commands for this aggregate before the replay lookup. Without
+            // this transaction-scoped lock, concurrent identical commands could both
+            // miss the event before one waits on SELECT FOR UPDATE.
+            await client.query(
+              `select pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))`,
+              [ownerId, cycleId]);
             const result = await client.query<EventRow>(
               `select event, command_fingerprint from learning.learning_cycle_events
                where owner_user_id = $1::uuid and cycle_id = $2::uuid and event_id = $3::uuid`,
