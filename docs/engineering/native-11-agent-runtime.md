@@ -23,6 +23,8 @@ The source of truth for these definitions is `packages/orchestrator/src/team.ts`
 ## Implemented in this branch
 
 - Static definitions for all eleven specialist roles.
+- A deterministic engineering-plan builder that produces eleven scoped work items, acceptance criteria, and a dedicated work branch.
+- Authenticated `POST /engineering/plan` preview endpoint; it explicitly returns `plan_only` and does not dispatch work while the isolated runner gate is closed.
 - Deterministic capability-based work assignment with per-agent concurrency limits.
 - Validation for duplicate task IDs, malformed work requests, unknown dependencies, duplicate dependencies, and dependency cycles.
 - Authenticated `GET /agents/team` endpoint with binding-derived readiness (not credential validation).
@@ -41,13 +43,15 @@ The specialist queue workers currently execute model calls and save their findin
 
 ## Next implementation sequence
 
-1. Verify the `mantu-tasks` and dead-letter queue resources and the database's agent/task constraints without changing production.
-2. Run the branch CI and resolve any code or infrastructure failures.
-3. Create an isolated staging Worker with the branch code, isolated database credentials, and the task queue bindings.
-4. Run a staging end-to-end test that proves all eleven specialist tasks are persisted, dispatched, executed, and reviewed, with bounded concurrency and usage accounting.
-5. Add task progress, failure, cancellation, and approval visibility to the UI.
-6. Increase concurrency only after provider rate limits and per-run cost budgets are validated.
-7. Enable production execution only after the owner explicitly approves deployment and any paid provider usage.
+1. Complete the runner bridge: authenticated task intake, isolated repository checkout, patch validation, test execution, signed attestations, and artifact upload.
+2. Connect the eleven scoped planner outputs to durable `learning.engineering_runs`, `engineering_tasks`, and outbox records.
+3. Wire the queue consumer only after the runner bridge is independently tested and its trust key is configured.
+4. Run the branch CI and resolve any code or infrastructure failures.
+5. Create an isolated staging Worker with the branch code, isolated database credentials, and task queue bindings.
+6. Run a staging end-to-end test proving all eleven tasks are persisted, dispatched, executed, independently reviewed, and accounted for.
+7. Add task progress, failure, cancellation, and approval visibility to the UI.
+8. Increase concurrency only after provider rate limits and per-run cost budgets are validated.
+9. Enable production execution only after the owner explicitly approves deployment and any paid provider usage.
 
 ## Safety and delivery rules
 
