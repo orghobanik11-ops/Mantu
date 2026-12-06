@@ -82,4 +82,25 @@ describe("Learning Cycle runtime activation gate", () => {
     const result = evaluateLearningCycleRuntimeGate({ ...readyInput, databaseSecretConfigured: false });
     expect(JSON.stringify(result)).not.toMatch(/postgres|password|secret-value|connection-string/i);
   });
+  it.each([0, 99999, 100000.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN])("rejects malformed or unsupported server version %s", serverVersion => {
+    const input = { ...readyInput, pool: { ...readyInput.pool, serverVersion } };
+    expect(evaluateLearningCycleRuntimeGate(input).blockers).toContain("pool_capability_unverified");
+  });
+
+  it("rejects a probe that reports an unexpected isolation level", () => {
+    const input = { ...readyInput, pool: { ...readyInput.pool, isolation: "serializable" as never } };
+    expect(evaluateLearningCycleRuntimeGate(input).blockers).toContain("pool_capability_unverified");
+  });
+
+  it("does not accept truthy strings in independent prerequisite flags", () => {
+    const input = { ...readyInput, migration009Applied: "true" as never };
+    expect(evaluateLearningCycleRuntimeGate(input).blockers).toContain("migration_009_not_applied");
+  });
+
+  it("does not mutate nested pool evidence while evaluating readiness", () => {
+    const pool = { ...readyInput.pool };
+    evaluateLearningCycleRuntimeGate({ ...readyInput, pool });
+    expect(pool).toEqual(readyInput.pool);
+  });
+
 });
