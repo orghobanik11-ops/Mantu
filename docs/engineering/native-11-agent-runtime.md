@@ -54,6 +54,7 @@ The specialist queue workers currently execute model calls and save their findin
 - Authenticated `POST /engineering/runs` now creates one `learning.engineering_runs` row, exactly eleven specialist task rows, and eleven idempotent outbox rows in one SQL statement.
 - Each task persists its specialist ID, immutable allowed-path patterns, repository, base ref, work branch, and acceptance criteria in its initial checkpoint/instructions.
 - Authenticated `GET /engineering/runs/:id` returns run/task progress only to the owning user.
+- The `/engineering` UI now creates native eleven-agent runs through the new API proxy and displays each persisted specialist task, status, attempt count, and agent identity. It clearly labels dispatch as gated rather than offering lifecycle actions the native API does not yet implement.
 - The task claim query now returns the persisted specialist metadata to the worker executor. Lease checkpoint updates merge rather than replace the original metadata, and attempts to overwrite reserved scope fields are rejected.
 - Creating a run returns `queued_not_dispatched`. It does not send queue messages or execute repository code while the dispatch gate and isolated runner consumer remain disabled.
 - Applied the reviewed additive migrations 005–008 to the isolated Neon `learning-master-dev` branch only. Verified that `engineering_reviews`, `engineering_runner_attestations`, `engineering_runner_artifacts`, the task-plan trigger, and `finalize_engineering_runner_artifact(...)` now exist. Verified provider usage precision is `numeric(18,8)` and the required `mantu_app` insert/execute grants exist.
@@ -68,7 +69,7 @@ The specialist queue workers currently execute model calls and save their findin
 5. Run the branch CI and resolve any code or infrastructure failures.
 6. Create an isolated staging Worker with the branch code, isolated database credentials, and task queue bindings.
 7. Run a staging end-to-end test proving all eleven tasks are persisted, dispatched, executed, independently reviewed, and accounted for.
-8. Add task progress, failure, cancellation, and approval visibility to the UI.
+8. Add pause/resume/cancel controls, failure recovery visibility, and owner approval controls to the native engineering UI.
 9. Increase concurrency only after provider rate limits and per-run cost budgets are validated.
 10. Enable production execution only after the owner explicitly approves deployment and any paid provider usage.
 
