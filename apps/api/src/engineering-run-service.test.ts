@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from "vitest";
+import { createNativeEngineeringRun, getNativeEngineeringRun } from "./engineering-run-service.js";
+import type { LearningSql } from "./engineering-worker.js";
+import type { NativeEngineeringPlan } from "@mantu/orchestrator";
+
+const owner = "11111111-1111-4111-8111-111111111111";
+const plan = {
+  goal: "Build Mantu native runtime",
+  repository: "orghobanik11-ops/Mantu",
+  baseRef: "architecture/two-brain-foundation",
+  workBranch: "mantu/engineering/native-runtime",
+  maxTasks: 11,
+  tasks: Array.from({ length: 11 }, (_, index) => ({
+    id: "agent-" + index,
+    sequence: index,
+    agentId: "agent_" + index,
+    title: "Agent " + index,
+    instructions: "Implement your scoped work.",
+    allowedPathPatterns: ["apps/api/src/**"],
+    acceptanceCriteria: ["Add regression tests"],
+  })),
+  reviewPolicy: {
+    independentSecurityReview: true,
+    independentQaReview: true,
+    requirePassingRunnerEvidence: true,
+    requireOwnerApprovalBeforeProduction: true,
+  },
+} as unknown as NativeEngineeringPlan;
+
+function mockSql(rows: Record<string, unknown>[]) {
+  const query = vi.fn(async () => rows);
+  return query as unknown as LearningSql;
+}
+
+describe("native engineering run persistence", () => {
+  it("atomically persists eleven scoped tasks and eleven outbox records", async () => {
+    const sql = mockSql([{ run_id: "22222222-2222-4222-8222-222222222222", task_count: 11, outbox_count: 11 }]);
+    const result = await createNativeEngineeringRun(sql, owner, plan);
+    expect(result).toEqual({
+      runId: "22222222-2222-4222-8222-222222222222",
+      taskCount: 11,
+      outboxCount: 11,
+      status: "queued",
+    });
+    expect((sql as unknown as ReturnType<typeof vi.fn>)).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects incomplete plans before issuing a database query", async () => {
+    const sql = mockSql([]);
+    await expect(createNativeEngineeringRun(sql, owner, {
+      ...plan,
+      tasks: plan.tasks.slice(0, 10),
+    } as unknown as NativeEngineeringPlan)).rejects.toThrow("engineering_plan_invalid");
+    expect((sql as unknown as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
+  });
+
+  it("rejects duplicate specialist identities", async () => {
+    const sql = mockSql([]);
+    const duplicate = {
+      ...plan,
+      tasks: plan.tasks.map((task, index) => index === 10 ? { ...task, agentId: plan.tasks[0].agentId } : task),
+    };
+    await expect(createNativeEngineeringRun(sql, owner, duplicate as unknown as NativeEngineeringPlan))
+      .rejects.toThrow("engineering_plan_task_invalid");
+    expect((sql as unknown as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
+  });
+
+  it("returns no run when the owner does not match", async () => {
+    const sql = mockSql([]);
+    await expect(getNativeEngineeringRun(sql, owner, "33333333-3333-4333-8333-333333333333"))
+      .resolves.toBeNull();
+  });
+});
