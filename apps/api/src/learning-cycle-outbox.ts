@@ -64,15 +64,17 @@ export async function dispatchLearningCycleOutbox(input: {
   let exhaustedCount = 0;
   try {
     await client.query("begin");
+    const exhausted = await client.query(
+      `update learning.learning_cycle_outbox
+       set status = 'dead', lease_token = null, lease_expires_at = null,
+           last_error = coalesce(last_error, 'delivery_attempts_exhausted')
+       where attempts >= $1
+         and (status = 'pending' or (status = 'leased' and lease_expires_at <= clock_timestamp()))
+       returning id`,
+      [MAX_ATTEMPTS]);
+    exhaustedCount = exhausted.rowCount ?? exhausted.rows.length;
     const claimed = await client.query<ClaimedOutboxRow>(
-      `with exhausted as (
-         update learning.learning_cycle_outbox
-         set status = 'dead', lease_token = null, lease_expires_at = null,
-             last_error = coalesce(last_error, 'delivery_attempts_exhausted')
-         where attempts >= $1
-           and (status = 'pending' or (status = 'leased' and lease_expires_at <= clock_timestamp()))
-         returning id
-       ), candidates as (
+      `with candidates as (
          select outbox.id
          from learning.learning_cycle_outbox outbox
          where outbox.attempts < $1
