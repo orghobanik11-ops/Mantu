@@ -97,6 +97,10 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
             assertOwnerUuid(event.ownerId);
             assertIdentifier(event.cycleId, "cycle_id");
             assertIdentifier(event.id, "event_id");
+            if (!record.commandFingerprint || record.commandFingerprint.length > 1024 ||
+                event.type.length > 40 || !Number.isFinite(Date.parse(event.occurredAt))) {
+              throw new Error("learning_cycle_event_record_invalid");
+            }
             const result = await client.query(
               `insert into learning.learning_cycle_events
                 (owner_user_id, cycle_id, event_id, event_type, occurred_at, event, command_fingerprint)
@@ -109,6 +113,11 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
             assertOwnerUuid(record.ownerId);
             assertIdentifier(record.cycleId, "cycle_id");
             assertIdentifier(record.eventId, "event_id");
+            if (typeof record.idempotencyKey !== "string" || record.idempotencyKey.length < 1 || record.idempotencyKey.length > 300 ||
+                !Number.isSafeInteger(record.aggregateVersion) || record.aggregateVersion < 2 ||
+                !Number.isFinite(Date.parse(record.occurredAt)) || !record.eventType) {
+              throw new Error("learning_cycle_outbox_record_invalid");
+            }
             const result = await client.query(
               `insert into learning.learning_cycle_outbox
                 (idempotency_key, owner_user_id, cycle_id, event_id, event_type, aggregate_version, occurred_at)
@@ -134,7 +143,7 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
   };
 }
 
-/** Stable owner-scoped keyset page; a cursor always advances by timestamp then UUID. */
+/** Stable owner-scoped keyset page; a cursor advances by timestamp then event ID. */
 export async function listNeonLearningCycleEvents(
   pool: NeonTransactionalPool,
   input: { ownerId: string; cycleId: string; limit: number; cursor?: { occurredAt: string; eventId: string } },
