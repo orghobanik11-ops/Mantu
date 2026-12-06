@@ -1000,7 +1000,7 @@ describe("Learning Master practical assessment API", () => {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({
         knowledge_id: knowledgeId, source_kind: "documentation",
-        uri: "https://docs.example.org/reference", title: "Reference",
+        uri: "https://docs.example.org/reference#section", title: "Reference",
         publisher: "Example Docs", excerpt: "A sufficiently long evidence excerpt that supports the submitted knowledge claim.",
       }),
     }), { LEARNING_DATABASE_URL: "postgres://learning" },
@@ -1015,6 +1015,9 @@ describe("Learning Master practical assessment API", () => {
     const insertion = calls.find(call => call.query.includes("insert into learning.evidence_sources"));
     expect(insertion?.query).toContain("verification_status = 'unverified'");
     expect(insertion?.query).toContain("insert into learning.audit_events");
+    expect(insertion?.values).toContain("https://docs.example.org/reference");
+    expect(insertion?.values.some(value => typeof value === "string" && value.includes('"original_uri":"https://docs.example.org/reference#section"'))).toBe(true);
+    expect(insertion?.values.some(value => typeof value === "string" && value.includes('"content_trust":"untrusted"'))).toBe(true);
   });
 
   it("holds the knowledge row lock through evidence counting, review transition and audit", async () => {
