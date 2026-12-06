@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFoundationalCurriculum, canTransitionJob, selectTeacherPanel, summarizeDebate, transitionLearningJob, validateKnowledgeCandidate, parseAssessmentDraft, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, validateSandboxCodeArtifacts, PRACTICAL_SANDBOX_POLICY, calculateLearningRetryDelay, type LearningJob } from "./index";
+import { buildFoundationalCurriculum, canTransitionJob, selectTeacherPanel, summarizeDebate, transitionLearningJob, validateKnowledgeCandidate, parseAssessmentDraft, gradeAssessment, parsePracticalChallengeDraft, validatePracticalSubmission, summarizePracticalReviews, validateSandboxCodeArtifacts, PRACTICAL_SANDBOX_POLICY, calculateLearningRetryDelay, createLearningIdempotencyKey, isLearningLeaseExpired, type LearningJob } from "./index";
 describe("learning retry policy", () => {
  it("does not schedule another retry after the final allowed attempt", () => {
   const policy = { maxAttempts: 3, baseDelaySeconds: 30, maxDelaySeconds: 1800 };
@@ -245,3 +245,74 @@ describe("practical sandbox execution policy", () => {
     expect(validateSandboxCodeArtifacts([{ taskId: "large", artifactType: "code", artifact: "x".repeat(8_001) }]).reasons).toContain("sandbox_code_too_large");
   });
 });
+
+
+describe("Learning Core defensive input boundaries", () => {
+  it("returns false for unknown job lifecycle states", () => {
+    expect(canTransitionJob("unknown" as any, "queued")).toBe(false);
+    expect(canTransitionJob("queued", "unknown" as any)).toBe(false);
+  });
+  it("rejects malformed job records and oversized checkpoints", () => {
+    const valid: LearningJob = { id: "j", topic: "t", status: "queued", attempts: 0, idempotencyKey: "k" };
+    expect(() => transitionLearningJob({ ...valid, attempts: -1 }, "claimed")).toThrow("learning_job_invalid");
+    expect(() => transitionLearningJob(valid, "claimed", "x".repeat(2_001))).toThrow("learning_checkpoint_invalid");
+  });
+  it("rejects delimiter-colliding idempotency components and trims valid parts", () => {
+    expect(createLearningIdempotencyKey(" owner ", "topic", "quiz", 2)).toBe("owner:topic:quiz:2");
+    expect(() => createLearningIdempotencyKey("owner:other", "topic", "quiz", 2)).toThrow("invalid_learning_idempotency_parts");
+  });
+  it("treats malformed or invalid-clock leases as expired", () => {
+    expect(isLearningLeaseExpired(null as any)).toBe(true);
+    expect(isLearningLeaseExpired({ workerId: "", expiresAt: "2030-01-01T00:00:00Z" })).toBe(true);
+    expect(isLearningLeaseExpired({ workerId: "w", expiresAt: "2030-01-01T00:00:00Z" }, Number.NaN)).toBe(true);
+  });
+  it("ignores malformed debate positions and normalizes evidence identifiers", () => {
+    const result = summarizeDebate([
+      null as any,
+      { participant: " A ", claim: "claim", evidenceSourceIds: [" s1 ", "s1"], uncertainty: [" uncertain "] },
+      { participant: "B", claim: "claim", evidenceSourceIds: [], uncertainty: [] },
+    ]);
+    expect(result).toMatchObject({
+      participantCount: 2, distinctEvidenceCount: 1,
+      unsupportedParticipants: ["B"], unresolvedUncertainties: ["uncertain"], requiresHumanReview: true,
+    });
+  });
+  it("filters malformed teacher descriptors and normalizes duplicate model identities", () => {
+    const selected = selectTeacherPanel([
+      null as any,
+      { provider: "gemini", modelId: " Model-A ", enabled: true, role: "instructor" },
+      { provider: "gemini", modelId: "model-a", enabled: true, role: "critic" },
+      { provider: "xai", modelId: "Model-B", enabled: true, role: "critic" },
+    ]);
+    expect(selected.map(item => item.modelId)).toEqual([" Model-A ", "Model-B"]);
+  });
+  it("rejects malformed options and case-colliding question IDs during grading", () => {
+    const questions = parseAssessmentDraft(validAssessmentFixture()).questions;
+    expect(() => gradeAssessment([{ ...questions[0], options: ["A", 2] as any }], [
+      { questionId: questions[0].id, selectedOptionIndex: 0 },
+    ])).toThrow("assessment_grading_config_invalid");
+    expect(() => gradeAssessment([
+      { ...questions[0], id: "Q1" }, { ...questions[1], id: "q1" },
+    ], [
+      { questionId: "Q1", selectedOptionIndex: 0 }, { questionId: "q1", selectedOptionIndex: 0 },
+    ])).toThrow("assessment_grading_config_invalid");
+  });
+  it("matches practical artifact task IDs case-insensitively", () => {
+    const task = { id: "Build", prompt: "Do it", expectedArtifact: "Code", acceptanceCriteria: ["Works", "Tested"] };
+    const challenge = { tasks: [task] } as any;
+    expect(validatePracticalSubmission(challenge, [
+      { taskId: "build", artifactType: "text", artifact: "A sufficiently long artifact description for validation." },
+    ]).accepted).toBe(true);
+  });
+});
+
+function validAssessmentFixture(): string {
+  return JSON.stringify({
+    title: "Fixture", instructions: "Choose one answer.",
+    questions: [
+      { id: "q1", prompt: "One?", options: ["A", "B"], correctOptionIndex: 0, explanation: "A." },
+      { id: "q2", prompt: "Two?", options: ["C", "D"], correctOptionIndex: 1, explanation: "D." },
+      { id: "q3", prompt: "Three?", options: ["E", "F"], correctOptionIndex: 0, explanation: "E." },
+    ],
+  });
+}
