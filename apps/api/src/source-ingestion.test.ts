@@ -220,7 +220,7 @@ describe("Learning Master source ingestion safety", () => {
   it("rejects an empty response body", async () => {
     const fetcher = vi.fn(async () => new Response(null, { headers: { "content-type": "text/plain" } }));
     const result = await fetchLearningSource("https://docs.example.org/empty", ["docs.example.org"], fetcher as any);
-    expect(result).toMatchObject({ ok: false, error: "source_fetch_failed" });
+    expect(result).toMatchObject({ ok: false, error: "source_empty_body" });
   });
 
   it("rejects extracted text shorter than the minimum", async () => {
