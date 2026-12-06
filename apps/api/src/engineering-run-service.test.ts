@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createNativeEngineeringRun, getNativeEngineeringRun } from "./engineering-run-service.js";
+import { createNativeEngineeringRun, getNativeEngineeringRun, listNativeEngineeringRuns } from "./engineering-run-service.js";
 import type { LearningSql } from "./engineering-worker.js";
 import { MANTU_AGENT_TEAM, type NativeEngineeringPlan } from "@mantu/orchestrator";
 
@@ -97,6 +97,17 @@ describe("native engineering run persistence", () => {
     const query = (sql as any).mock.calls[0][0].join(" ");
     expect(query).toContain("r.owner_user_id =");
     expect(query).toContain("t.checkpoint->>'agent_id'");
+  });
+
+  it("lists only owner-scoped recent runs with a bounded limit", async () => {
+    const sql = mockSql([{ id: "33333333-3333-4333-8333-333333333333", tasks: [] }]);
+    await expect(listNativeEngineeringRuns(sql, owner, 10))
+      .resolves.toEqual([{ id: "33333333-3333-4333-8333-333333333333", tasks: [] }]);
+    const query = (sql as any).mock.calls[0][0].join(" ");
+    expect(query).toContain("r.owner_user_id =");
+    expect(query).toContain("order by r.created_at desc");
+    await expect(listNativeEngineeringRuns(mockSql([]), owner, 51))
+      .rejects.toThrow("engineering_run_list_limit_invalid");
   });
 
   it("returns no run when the owner does not match", async () => {
