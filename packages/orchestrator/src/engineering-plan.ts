@@ -120,14 +120,32 @@ export function buildNativeEngineeringPlan(
   };
 }
 
+function globPatternToRegExp(pattern: string): RegExp {
+  let source = "^";
+  for (let index = 0; index < pattern.length; index += 1) {
+    const char = pattern[index];
+    if (char === "*" && pattern[index + 1] === "*") {
+      index += 1;
+      if (pattern[index + 1] === "/") {
+        index += 1;
+        source += "(?:.*/)?";
+      } else {
+        source += ".*";
+      }
+    } else if (char === "*") {
+      source += "[^/]*";
+    } else {
+      source += char.replace(/[|\\{}()[\\]^$+?.]/g, "\\$&");
+    }
+  }
+  return new RegExp(`${source}$`);
+}
+
 export function isNativeAgentPathAllowed(agentId: MantuAgentId, path: string): boolean {
-  if (typeof path !== "string" || !path || path.startsWith("/") || path.includes("\\")
+  if (typeof path !== "string" || !path || path.length > 400 || path.startsWith("/")
+    || path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)
     || path.split("/").some(part => !part || part === "." || part === "..")) return false;
   const agent = MANTU_AGENT_TEAM.find(item => item.id === agentId);
   if (!agent) return false;
-  return agent.owns.some(pattern => {
-    const escaped = pattern.split("").map(char => /[.+^${}()|[\]\\]/.test(char) ? `\\${char}` : char).join("");
-    const regex = new RegExp(`^${escaped.replace(/\*\*/g, "§").replace(/\*/g, "[^/]*").replace(/§/g, ".*")}$`);
-    return regex.test(path);
-  });
+  return agent.owns.some(pattern => globPatternToRegExp(pattern).test(path));
 }
