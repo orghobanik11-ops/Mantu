@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatMessage, type RouterEnv } from "@mantu/ai-router";
 import { checkDatabase, createDatabase } from "@mantu/db";
-import { assessTask, masterBrainSystemPrompt, specialistAgentTypes, MANTU_AGENT_TEAM, buildNativeEngineeringPlan } from "@mantu/orchestrator";
+import { assessTask, masterBrainSystemPrompt, specialistAgentTypes, MANTU_AGENT_TEAM, buildNativeEngineeringPlan, type NativeEngineeringPlan } from "@mantu/orchestrator";
 import { handleLearningRequest } from "./learning.js";
 import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
@@ -127,7 +127,7 @@ export default {
       try { body = await request.json() as typeof body; }
       catch { return json({ error: "invalid_json" }, 400); }
       if (typeof body.goal !== "string") return json({ error: "engineering_goal_required" }, 400);
-      let plan;
+      let plan: NativeEngineeringPlan;
       try {
         plan = buildNativeEngineeringPlan(body.goal, {
           ...(typeof body.repository === "string" ? { repository: body.repository } : {}),
