@@ -37,7 +37,7 @@ export function createHyperdriveLearningCyclePool(
         await client.connect();
       } catch {
         if (client && typeof client.end === "function") {
-          try { await connectedClient.end(); } catch { /* preserve normalized connection failure */ }
+          try { await client.end(); } catch { /* preserve normalized connection failure */ }
         }
         throw new Error("learning_cycle_hyperdrive_connect_failed");
       }
@@ -56,7 +56,7 @@ export function createHyperdriveLearningCyclePool(
         async release() {
           if (ended) return;
           ended = true;
-          await client.end();
+          await connectedClient.end();
         },
       };
     },
