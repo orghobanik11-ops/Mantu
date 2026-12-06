@@ -325,7 +325,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         external_evidence_required: true,
         ...(assessmentDraft ? { assessment_title: assessmentDraft.title, assessment_question_count: assessmentDraft.questions.length } : {}),
         fetched_source_count: sourceFetch.sources.length,
-        source_fetch_failures: sourceFetch.failures,
+        source_fetch_failures: sourceFetch.failures.map(failure => ({ ...failure, ...classifySourceFetchFailure(failure.error) })),
         input_tokens: teacherRuns.reduce((sum, run) => sum + run.result.usage.input_tokens, result.usage.input_tokens),
         output_tokens: teacherRuns.reduce((sum, run) => sum + run.result.usage.output_tokens, result.usage.output_tokens),
         fallback_count: teacherRuns.reduce((sum, run) => sum + run.result.fallback_count, result.fallback_count),
