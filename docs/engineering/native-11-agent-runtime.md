@@ -24,6 +24,7 @@ The source of truth for these definitions is `packages/orchestrator/src/team.ts`
 
 - Static definitions for all eleven specialist roles.
 - A deterministic engineering-plan builder that produces eleven scoped work items, acceptance criteria, and a dedicated work branch.
+- Per-agent repository path ownership enforcement in the patch policy; a specialist patch outside its assigned scope is rejected.
 - Authenticated `POST /engineering/plan` preview endpoint; it explicitly returns `plan_only` and does not dispatch work while the isolated runner gate is closed.
 - Deterministic capability-based work assignment with per-agent concurrency limits.
 - Validation for duplicate task IDs, malformed work requests, unknown dependencies, duplicate dependencies, and dependency cycles.
@@ -37,9 +38,14 @@ The source of truth for these definitions is `packages/orchestrator/src/team.ts`
 
 The eleven roles are now connected to the branch's existing task-queue workflow in code. This means a high-complexity engineering request submitted to the branch's authenticated `POST /tasks` route creates eleven specialist task records, then the queue consumer can execute them through the existing AI Router. Up to four queue messages are processed concurrently; the remaining tasks wait in the queue. The Master Brain still synthesizes specialist findings and the Reviewer path remains in place.
 
-This is **branch code, not a live deployment**. The currently deployed Cloudflare Worker was previously found to be an older diagnostic-only build, so the new native team is not yet available on the live service. Queue resource existence, provider credential validity, task completion, and reviewer behavior still require staging verification. The API team endpoint deliberately reports binding readiness, not live agent health.
+This is **branch code, not a live deployment**. The currently deployed Cloudflare Worker was previously found to be an older diagnostic-only build, so the new native team is not yet available on the live service. Queue resource existence, provider credential validity, task completion, and reviewer behavior still require staging verification. The API team endpoint deliberately distinguishes specialist queue configuration from autonomous code execution; it does not report agents as online.
 
 The specialist queue workers currently execute model calls and save their findings; they do **not** independently edit repository files or create commits. Autonomous coding requires the separate isolated Engineering Runner and GitHub execution path. That path remains gated: the engineering consumer is not wired/enabled, and a sandboxed repository test runner still needs to be provisioned and verified. Keep specialist planning and repository-changing execution as separate trust boundaries.
+
+## Validation status
+
+- GitHub Actions created a CI job for this branch, but the latest observed job failed before any step started: runner ID/name were empty and the job had no steps. This is runner/CI infrastructure evidence, not a passing test run or a source-code diagnosis.
+- The new planner and ownership tests are committed but have not been verified by a functioning CI runner yet.
 
 ## Next implementation sequence
 
