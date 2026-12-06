@@ -124,7 +124,7 @@ export default {
         runtime_state: executionEnabled ? "queue_backed_code_configured" : "configuration_required",
         execution_enabled: executionEnabled,
         provider_key_counts: providers,
-        note: "This reports configured bindings only. It does not prove provider credentials are valid or that a queue consumer is healthy; use health checks and task execution evidence.",
+        note: "This reports configured bindings only. It does not prove provider credentials are valid or that a queue consumer is healthy. Specialist model tasks return findings; repository-changing coding still requires the isolated Engineering Runner, which is separately gated.",
       });
     }
 
