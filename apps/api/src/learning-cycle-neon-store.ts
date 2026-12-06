@@ -182,6 +182,6 @@ export async function listNeonLearningCycleEvents(
     if (!result || !Array.isArray(result.rows)) throw new Error("learning_cycle_event_page_corrupt");
     return result.rows.map(row => parsePersistedEvent(row.event, input.ownerId, input.cycleId));
   } finally {
-    releaseLearningCycleClient(client);
+    await releaseLearningCycleClient(client);
   }
 }
