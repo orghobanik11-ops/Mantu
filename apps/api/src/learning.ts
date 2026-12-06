@@ -166,24 +166,31 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
         dependsOn: Array.isArray(task.depends_on) ? task.depends_on.filter((item): item is string => typeof item === "string") : [],
         priority: "normal" as const,
       }));
-      const invalidDependencies = rawTasks.some(task => {
+      const normalizedTaskIds = planTasks.map(task => task.id.toLowerCase());
+      const duplicateTaskIds = new Set(normalizedTaskIds).size !== normalizedTaskIds.length;
+      const invalidDependencies = rawTasks.some((task, index) => {
         if (task.depends_on === undefined) return false;
         return !Array.isArray(task.depends_on)
-          || task.depends_on.some(item => typeof item !== "string");
+          || task.depends_on.length > 40
+          || task.depends_on.some(item => typeof item !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(item))
+          || new Set(task.depends_on.map(item => typeof item === "string" ? item.toLowerCase() : "")).size !== task.depends_on.length
+          || task.depends_on.some(item => typeof item === "string" && item.toLowerCase() === planTasks[index].id.toLowerCase());
       });
-      if (invalidDependencies || planTasks.some(task => !/^[a-zA-Z0-9_-]{1,64}$/.test(task.id))) {
+      if (duplicateTaskIds || invalidDependencies || planTasks.some(task => !/^[a-zA-Z0-9_-]{1,64}$/.test(task.id))) {
         return json({ error: "engineering_task_ids_or_dependencies_invalid" }, 400);
       }
       const plan: WorkflowPlan = { title: body.goal.trim().slice(0, 120), complexity: "high", tasks: planTasks };
       try { validatePlan(plan); }
       catch (error) { return json({ error: error instanceof Error ? error.message : "engineering_plan_invalid" }, 400); }
       for (const task of rawTasks) {
-        if (!boundedText(task.title, 240) || !boundedText(task.instructions, 12000)) {
+        if (!boundedText(task.title, 240) || !boundedText(task.instructions, 12000)
+          || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(String(task.title) + String(task.instructions))) {
           return json({ error: "engineering_task_title_or_instructions_invalid" }, 400);
         }
         if (task.acceptance_criteria !== undefined
           && (!Array.isArray(task.acceptance_criteria) || task.acceptance_criteria.length > 30
-            || task.acceptance_criteria.some(item => typeof item !== "string" || !item.trim() || item.length > 1000))) {
+            || task.acceptance_criteria.some(item => typeof item !== "string" || !item.trim() || item.length > 1000
+              || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(item)))) {
           return json({ error: "engineering_acceptance_criteria_invalid" }, 400);
         }
       }
