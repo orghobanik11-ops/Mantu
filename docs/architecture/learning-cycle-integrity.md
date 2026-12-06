@@ -8,7 +8,7 @@ This document records the framework-neutral integrity contracts added in Batch 1
 
 - A mastered objective is not pre-completed while any prerequisite remains incomplete.
 - A `ready` or `completed` objective must have every prerequisite completed; a `locked` objective cannot remain locked once all prerequisites are complete.
-- At most one objective may be `in_progress`; an in-progress objective requires an active or paused cycle and at least one attempt.
+- At most one objective may be `in_progress`; an in-progress objective requires an active or paused cycle and at least one attempt. Cancelling a cycle releases any in-progress objective back to `ready` while preserving its attempt count.
 - Completed objectives must carry a positive mastery-evidence count or explicit evidence references. Non-completed objectives cannot retain a mastery-evidence count.
 - Evidence identifiers cannot be reused across objectives in one cycle.
 - Objective completion timestamps must fall within the cycle aggregate's creation/update window. Cycle start/completion/cancellation timestamps are bounded by aggregate timestamps.
