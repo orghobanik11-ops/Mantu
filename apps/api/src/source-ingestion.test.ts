@@ -110,4 +110,39 @@ describe("Learning Master source ingestion safety", () => {
     expect(await fetchLearningSources([], "docs.example.org")).toMatchObject({ sources: [], failures: [{ error: "source_list_must_contain_1_to_5_urls" }] });
     expect(await fetchLearningSources(["https://docs.example.org/"], undefined)).toMatchObject({ sources: [], failures: [{ error: "source_allowlist_not_configured" }] });
   });
+
+  it("rejects ambiguous whitespace and backslash URL inputs", () => {
+    expect(() => validateLearningSourceUrl(" https://docs.example.org/a", ["docs.example.org"])).toThrow("source_url_invalid");
+    expect(() => validateLearningSourceUrl("https://docs.example.org\\@evil.example/a", ["docs.example.org"])).toThrow();
+    expect(() => validateLearningSourceUrl("https://docs.example.org/a\n", ["docs.example.org"])).toThrow("source_url_invalid");
+  });
+
+  it("rejects invalid or oversized declared content lengths before reading", async () => {
+    for (const length of ["not-a-number", String(257 * 1024)]) {
+      const cancel = vi.fn();
+      const body = new ReadableStream<Uint8Array>({ cancel });
+      const fetcher = vi.fn(async () => new Response(body, { headers: { "content-type": "text/plain", "content-length": length } }));
+      const result = await fetchLearningSource("https://docs.example.org/length", ["docs.example.org"], fetcher as any);
+      expect(result).toMatchObject({ ok: false, error: "source_too_large" });
+      await Promise.resolve();
+      expect(cancel).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("rejects malformed host allowlist entries", async () => {
+    const result = await fetchLearningSources(["https://docs.example.org/"], "docs.example.org/path");
+    expect(result).toMatchObject({ sources: [], failures: [{ error: "source_allowlist_invalid" }] });
+  });
+
+  it("fetches duplicate source URLs only once", async () => {
+    const fetcher = vi.fn(async () => new Response("<p>" + "Learning material. ".repeat(10) + "</p>", { headers: { "content-type": "text/html" } }));
+    const result = await fetchLearningSources(
+      ["https://docs.example.org/a", "https://docs.example.org/a"],
+      "docs.example.org",
+      fetcher as any,
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(result.sources).toHaveLength(1);
+  });
+
 });
