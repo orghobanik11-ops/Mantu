@@ -19,7 +19,7 @@ class OutboxPool implements LearningCycleOutboxPool {
   }
 }
 const row = {
-  id: "41", idempotency_key: "cycle:owner:cycle:event",
+  id: "41", idempotency_key: "cycle-event:123e4567-e89b-42d3-a456-426614174000:cycle_01:event_01",
   owner_user_id: "123e4567-e89b-42d3-a456-426614174000",
   cycle_id: "cycle_01", event_id: "event_01", event_type: "started",
   aggregate_version: 2, occurred_at: "2026-12-06T12:00:00.000Z",
@@ -114,6 +114,30 @@ describe("Learning Cycle outbox dispatcher", () => {
     const result = await dispatchLearningCycleOutbox({ pool, queue: { send: vi.fn().mockRejectedValue(new Error("offline")) } });
     const update = pool.statements.find(item => item.text.includes("queue_delivery_failed"));
     expect(update?.text).toContain("then 'dead' else 'pending'");
+    expect(result.dead).toBe(1);
+  });
+
+  it("dead-letters an event whose identity differs from its outbox row", async () => {
+    const pool = new OutboxPool(); pool.claimedRows = [{ ...row, event: { ...row.event, id: "other_event" } }];
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    const result = await dispatchLearningCycleOutbox({ pool, queue });
+    expect(queue.send).not.toHaveBeenCalled();
+    expect(pool.statements.some(item => item.text.includes("event_payload_invalid"))).toBe(true);
+    expect(result.dead).toBe(1);
+  });
+  it("dead-letters an outbox row with a non-publisher idempotency key", async () => {
+    const pool = new OutboxPool(); pool.claimedRows = [{ ...row, idempotency_key: "wrong-key" }];
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    const result = await dispatchLearningCycleOutbox({ pool, queue });
+    expect(queue.send).not.toHaveBeenCalled();
+    expect(result.dead).toBe(1);
+  });
+  it("dead-letters objective events without a valid objective identifier", async () => {
+    const pool = new OutboxPool(); pool.claimedRows = [{ ...row, event_type: "objective_completed",
+      event: { ...row.event, type: "objective_completed" } }];
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    const result = await dispatchLearningCycleOutbox({ pool, queue });
+    expect(queue.send).not.toHaveBeenCalled();
     expect(result.dead).toBe(1);
   });
 });
