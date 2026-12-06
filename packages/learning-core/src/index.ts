@@ -130,8 +130,17 @@ export function parseAssessmentDraft(raw: string): { title: string; instructions
 
 /** Server-side deterministic grading. Client-supplied scores are never accepted. */
 export function gradeAssessment(questions: AssessmentQuestion[], answers: AssessmentAnswer[], threshold = 85): AssessmentGrade {
-  if (!Number.isFinite(threshold) || threshold < 1 || threshold > 100 || questions.length < 1) throw new Error("assessment_grading_config_invalid");
-  if (answers.length !== questions.length) throw new Error("assessment_answers_incomplete");
+  if (!Number.isFinite(threshold) || threshold < 1 || threshold > 100 ||
+      !Array.isArray(questions) || questions.length < 1 || questions.length > 20 ||
+      questions.some(question => !question || typeof question.id !== "string" ||
+        !question.id.trim() || !Array.isArray(question.options) ||
+        !Number.isInteger(question.correctOptionIndex) ||
+        question.correctOptionIndex < 0 || question.correctOptionIndex >= question.options.length ||
+        typeof question.explanation !== "string")) throw new Error("assessment_grading_config_invalid");
+  if (new Set(questions.map(question => question.id)).size !== questions.length) {
+    throw new Error("assessment_grading_config_invalid");
+  }
+  if (!Array.isArray(answers) || answers.length !== questions.length) throw new Error("assessment_answers_incomplete");
   const expected = new Map(questions.map(question => [question.id, question]));
   const seen = new Set<string>();
   for (const answer of answers) {
