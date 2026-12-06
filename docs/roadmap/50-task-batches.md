@@ -419,3 +419,45 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - The in-memory fake verifies orchestration and rollback expectations only. It does not prove database isolation, concurrent duplicate behavior or production security.
 - Latest Mantu CI run `47655491105` for this batch completed as failure, but its job returned `steps: null`, the step endpoint returned an empty list, and the log artifact returned `BlobNotFound`. This is insufficient evidence to identify a code failure or a successful test run; runner/diagnostic recovery is still required.
 - No migration, provider activation, secret change, deployment, PR merge or CI bypass was performed. A successful CI run, real database integration tests and independent review remain required.
+
+## Batch 15 — Tasks 426–450: Learning Cycle consumer idempotency
+
+426. Define a bounded queue-consumer envelope for Learning Cycle events.
+427. Validate owner UUIDs and cycle/event slug identifiers before database access.
+428. Validate the event vocabulary and aggregate-version lower bound.
+429. Bind event owner, cycle, event ID, type and timestamp to the envelope.
+430. Reject malformed JSON and non-object payloads deterministically.
+431. Require an explicit consumer namespace for deduplication.
+432. Add a durable receipt schema unique by consumer and idempotency key.
+433. Bind each receipt to the original owner/cycle/event foreign key.
+434. Persist the event payload and aggregate version in the receipt.
+435. Detect idempotency-key reuse with changed identity or payload.
+436. Insert the receipt and invoke the side-effect callback in one transaction.
+437. Roll back the receipt when the side effect fails.
+438. Acknowledge queue delivery only after successful transaction commit.
+439. Acknowledge exact duplicate deliveries without reapplying side effects.
+440. Retry transient database and side-effect failures with a bounded delay.
+441. Route malformed messages to an injected dead-letter queue before acknowledgement.
+442. Retry poison messages when DLQ delivery is unavailable or fails.
+443. Keep untrusted malformed message bodies out of DLQ metadata.
+444. Validate consumer names and reject unsafe namespaces before DB access.
+445. Keep independent consumer receipt namespaces.
+446. Document that callback side effects must use the supplied transaction client.
+447. Document transactional outbox requirements for external side effects.
+448. Document Neon Pool/runtime incompatibility with the current stateless HTTP database helper.
+449. Add focused tests for duplicates, rollback, identity mismatch, DLQ and retry behavior.
+450. Record the remaining runtime wiring, migrations and real concurrency acceptance gates.
+
+### Implementation evidence
+
+- Added `apps/api/src/learning-cycle-consumer.ts` with strict envelope validation, consumer-specific receipt insertion, exact-payload duplicate detection, transactional side-effect callback, post-commit acknowledgement, bounded retry behavior and fail-closed DLQ handling.
+- Added `apps/api/src/learning-cycle-consumer.test.ts` with 10 authored tests covering commit-before-ack, duplicate suppression, idempotency conflicts, rollback, malformed payloads, DLQ success/failure, identity binding and consumer namespace validation.
+- Added draft migration `packages/learning-core/migrations/010_learning_cycle_consumer_receipts.sql`, which creates durable per-consumer receipts linked to the source Learning Cycle event.
+- Added `docs/architecture/learning-cycle-consumer.md` documenting the at-least-once delivery contract, transaction boundary and safe rollout.
+- The handler is intentionally injected and is not wired to a Cloudflare Queue binding or live Neon Pool. The current `@mantu/db` package uses stateless Neon HTTP SQL; no transaction-capable Pool runtime or WebSocket compatibility has been established.
+
+### Acceptance status and limits
+
+- **25/25 task scopes have implementation/test/documentation foundations recorded; they are not accepted or verified tasks.** Tests are authored but have not been executed in this connected workflow.
+- Migration 010 is unapplied and depends on unapplied migration 009. No database schema, queue consumer, DLQ binding, provider, secret, deployment or production setting was changed.
+- Mock tests do not establish Postgres isolation, real concurrent deduplication, Neon Pool support in Workers or Cloudflare Queue delivery semantics. A real isolated Neon integration test and independent review remain required.
