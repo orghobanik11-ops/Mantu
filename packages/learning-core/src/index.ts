@@ -348,14 +348,15 @@ export function summarizePracticalReviews(reviews: PracticalReview[], threshold 
     typeof review.modelId === "string" && !!review.modelId.trim() && review.modelId.length <= 160 && review.reviewerId.length <= 160 && review.provider.length <= 80 &&
     Number.isFinite(review.score) && review.score >= 0 && review.score <= 100 &&
     Array.isArray(review.evidence) && review.evidence.length > 0 && review.evidence.length <= 20 &&
-    review.evidence.every(item => typeof item === "string" && !!item.trim() && item.length <= 2_000) &&
-    Array.isArray(review.majorConcerns) && review.majorConcerns.length <= 20 && review.majorConcerns.every(item => typeof item === "string" && !!item.trim() && item.length <= 500) &&
-    Array.isArray(review.limitations) && review.limitations.length <= 20 && review.limitations.every(item => typeof item === "string" && !!item.trim() && item.length <= 500)
+    review.evidence.every(item => typeof item === "string" && !!item.trim() && item.length <= 2_000 && !/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(item)) &&
+    Array.isArray(review.majorConcerns) && review.majorConcerns.length <= 20 && review.majorConcerns.every(item => typeof item === "string" && !!item.trim() && item.length <= 500 && !/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(item)) &&
+    Array.isArray(review.limitations) && review.limitations.length <= 20 && review.limitations.every(item => typeof item === "string" && !!item.trim() && item.length <= 500 && !/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(item))
   ) : [];
   const reviewerKey = (review: PracticalReview) => review.reviewerId.trim().toLowerCase();
   const providerKey = (review: PracticalReview) => review.provider.trim().toLowerCase();
   const modelKey = (review: PracticalReview) => `${providerKey(review)}:${review.modelId.trim().toLowerCase()}`;
   const reviewers = new Set(valid.map(reviewerKey));
+  const uniqueReviewerReviews = valid.filter((review, index) => valid.findIndex(candidate => reviewerKey(candidate) === reviewerKey(review)) === index);
   const providers = new Set(valid.map(providerKey));
   const models = new Set(valid.map(modelKey));
   if (tooManyReviews) reasons.push("too_many_practical_reviews");
@@ -364,7 +365,8 @@ export function summarizePracticalReviews(reviews: PracticalReview[], threshold 
   if (providers.size < 2 || models.size < 2) reasons.push("needs_two_independent_providers");
   if (valid.some(review => review.majorConcerns.length > 0)) reasons.push("reviewers_report_major_concerns");
   if (valid.some(review => review.limitations.length > 0)) reasons.push("review_has_unresolved_limitations");
-  const averageScore = valid.length ? Math.round((valid.reduce((sum, review) => sum + review.score, 0) / valid.length) * 100) / 100 : null;
+  // Duplicate submissions from one reviewer never increase that reviewer's weight.
+  const averageScore = uniqueReviewerReviews.length ? Math.round((uniqueReviewerReviews.reduce((sum, review) => sum + review.score, 0) / uniqueReviewerReviews.length) * 100) / 100 : null;
   if (averageScore !== null && averageScore < threshold) reasons.push("practical_review_below_threshold");
   return {
     reviewCount: valid.length,
