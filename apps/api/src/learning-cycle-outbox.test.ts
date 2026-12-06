@@ -73,7 +73,7 @@ describe("Learning Cycle outbox dispatcher", () => {
     pool.connect = async () => {
       connections++;
       const client = await originalConnect();
-      if (connections === 3) return { ...client, query: async <Row = Record<string, unknown>>(text: string, values?: unknown[]) => {
+      if (connections === 2) return { ...client, query: async <Row = Record<string, unknown>>(text: string, values?: unknown[]) => {
         if (text.includes("set status = 'delivered'")) throw new Error("ack db outage");
         return client.query<Row>(text, values);
       }};
