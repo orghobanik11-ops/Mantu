@@ -213,8 +213,17 @@ export async function fetchLearningSources(
   }
   const uniqueUrls = [...canonicalUrls.values()];
   const results = await Promise.all(uniqueUrls.map(url => fetchLearningSource(url, allowlist, fetcher)));
+  const seenHashes = new Set<string>();
+  const seenUris = new Set<string>();
+  const sources = results.flatMap(result => result.ok ? [result.source] : []).filter(source => {
+    const uriKey = source.uri.toLowerCase();
+    if (seenUris.has(uriKey) || seenHashes.has(source.contentHash)) return false;
+    seenUris.add(uriKey);
+    seenHashes.add(source.contentHash);
+    return true;
+  });
   return {
-    sources: results.flatMap(result => result.ok ? [result.source] : []),
+    sources,
     failures: results.flatMap(result => result.ok ? [] : [{ uri: result.uri, error: result.error }]),
   };
 }
