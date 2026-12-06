@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatMessage, type RouterEnv } from "@mantu/ai-router";
 import { checkDatabase, createDatabase } from "@mantu/db";
-import { assessTask, masterBrainSystemPrompt, specialistAgentTypes } from "@mantu/orchestrator";
+import { assessTask, masterBrainSystemPrompt, specialistAgentTypes, MANTU_AGENT_TEAM } from "@mantu/orchestrator";
 import { handleLearningRequest } from "./learning.js";
 import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
@@ -101,6 +101,18 @@ function specialistSystemPrompt(role: string, profile: ReturnType<typeof assessT
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/agents/team" && request.method === "GET") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      return json({
+        team: MANTU_AGENT_TEAM,
+        total_agents: MANTU_AGENT_TEAM.length,
+        runtime_state: "catalog_only",
+        execution_enabled: false,
+        note: "Agent definitions are registered in code; queue-backed model execution, persistence, and independent workspaces must be wired and verified before these agents are reported as active.",
+      });
+    }
 
     if (url.pathname === "/engineering/runner/artifacts/capability") {
       if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
