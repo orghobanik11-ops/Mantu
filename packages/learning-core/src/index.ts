@@ -77,12 +77,13 @@ export function summarizeDebate(positions: DebatePosition[]) {
     typeof position.participant === "string" && !!position.participant.trim() &&
     typeof position.claim === "string" && !!position.claim.trim() &&
     position.participant.length <= 160 && position.claim.length <= 2_000 &&
+    !/[\u0000-\u001f\u007f]/.test(position.participant) && !/[\u0000-\u001f\u007f]/.test(position.claim) &&
     Array.isArray(position.evidenceSourceIds) && position.evidenceSourceIds.length <= 50 &&
-    position.evidenceSourceIds.every(id => typeof id === "string" && id.length <= 160) &&
+    position.evidenceSourceIds.every(id => typeof id === "string" && id.length <= 160 && !/[\u0000-\u001f\u007f]/.test(id)) &&
     Array.isArray(position.uncertainty) && position.uncertainty.length <= 20 &&
-    position.uncertainty.every(item => typeof item === "string" && item.length <= 500)
+    position.uncertainty.every(item => typeof item === "string" && item.length <= 500 && !/[\u0000-\u001f\u007f]/.test(item))
   ) : [];
-  const evidenceIds = new Set(valid.flatMap(position => position.evidenceSourceIds.map(id => id.trim()).filter(Boolean)));
+  const evidenceIds = new Set(valid.flatMap(position => position.evidenceSourceIds.map(id => id.trim().toLowerCase()).filter(Boolean)));
   const unsupported = valid.filter(position => !position.evidenceSourceIds.some(id => id.trim())).map(position => position.participant.trim());
   const uncertainties = [...new Set(valid.flatMap(position => position.uncertainty.map(item => item.trim()).filter(Boolean)))];
   return { participantCount: valid.length, distinctEvidenceCount: evidenceIds.size, unsupportedParticipants: unsupported, unresolvedUncertainties: uncertainties, requiresHumanReview: valid.length > 1 && (unsupported.length > 0 || uncertainties.length > 0) };
