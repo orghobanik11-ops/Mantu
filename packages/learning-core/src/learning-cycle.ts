@@ -164,7 +164,9 @@ export function blockCycleObjective(current: LearningCycle, ownerId: string, obj
 }
 export function cancelLearningCycle(current: LearningCycle, ownerId: string, eventId: string, expectedVersion: number, now = new Date()): CycleTransition {
   if (!validateLearningCycle(current).valid || current.ownerId !== ownerId || !["planned", "active", "paused"].includes(current.status) || current.version !== expectedVersion || !(now instanceof Date) || !Number.isFinite(now.getTime()) || now.getTime() < Date.parse(current.updatedAt)) throw new Error("learning_cycle_cancel_denied");
-  const next = copyCycle(current); next.status = "cancelled"; next.cancelledAt = now.toISOString(); next.updatedAt = now.toISOString(); next.version++;
+  const next = copyCycle(current);
+  for (const objective of next.objectives) if (objective.status === "in_progress") objective.status = "ready";
+  next.status = "cancelled"; next.cancelledAt = now.toISOString(); next.updatedAt = now.toISOString(); next.version++;
   return { cycle: next, event: event(next, eventId, "cancelled", now) };
 }
 export function getNextCycleObjective(cycle: LearningCycle, ownerId: string): CycleObjective | null {
