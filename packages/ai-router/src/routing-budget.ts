@@ -141,3 +141,36 @@ export function createInMemoryAdmissionGate(): ProviderAdmissionGate {
     current(key) { return active.get(key) ?? 0; },
   };
 }
+
+export type BudgetAuditMetadata = {
+  requestId: string;
+  policyVersion: string;
+  admission: RoutingAdmission["reason"];
+  maxAttempts: number;
+  maxWallTimeMs: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  reportedCostUsd: number | null;
+  costKnown: boolean;
+};
+
+export function createBudgetAuditMetadata(
+  requestId: string,
+  policyVersion: string,
+  budget: RoutingBudget,
+  usage: RoutingUsage,
+  admission: RoutingAdmission,
+): BudgetAuditMetadata {
+  if (typeof requestId !== "string" || !/^[a-zA-Z0-9._-]{1,160}$/.test(requestId) ||
+    typeof policyVersion !== "string" || !/^[a-zA-Z0-9._-]{1,40}$/.test(policyVersion) ||
+    !validateRoutingBudget(budget) || !usage || typeof usage !== "object" ||
+    !admission || typeof admission.reason !== "string") throw new Error("budget_audit_metadata_invalid");
+  const checked = admitRoutingUsage(budget, usage);
+  if (checked.reason === "usage_metadata_invalid") throw new Error("budget_audit_metadata_invalid");
+  return {
+    requestId, policyVersion, admission: admission.reason,
+    maxAttempts: budget.maxAttempts, maxWallTimeMs: budget.maxWallTimeMs,
+    inputTokens: usage.inputTokens ?? null, outputTokens: usage.outputTokens ?? null,
+    reportedCostUsd: usage.reportedCostUsd ?? null, costKnown: usage.reportedCostUsd != null,
+  };
+}
