@@ -593,3 +593,47 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - This does not add a Worker-compatible Neon Pool factory. `@mantu/db` still exposes stateless Neon HTTP SQL; no Pool WebSocket transport or Worker runtime compatibility has been verified.
 - Migration 009 remains draft/unapplied; migration 010 remains draft/unapplied. No real Postgres transaction, trigger, concurrency, queue redelivery or end-to-end integration tests have run.
 - No API route, Worker queue consumer, scheduler, secret, migration application, deployment or PR merge was enabled.
+
+
+## Batch 19 — Tasks 551–575: Worker pool capability probe and fail-closed activation
+
+551. Define a read-only capability probe for the Learning Cycle transaction pool.
+552. Validate that the supplied Pool exposes a connection acquisition function.
+553. Normalize connection acquisition failures without exposing driver details.
+554. Verify that a checked-out client can begin a database transaction.
+555. Verify the active transaction isolation level is read committed.
+556. Read and validate the PostgreSQL server version without querying application data.
+557. Require PostgreSQL 10 or later for the advisory-lock hash function contract.
+558. Verify transaction-scoped advisory-lock availability.
+559. Always attempt rollback after a successfully started probe transaction.
+560. Treat rollback failure as an unavailable Pool capability.
+561. Release the checked-out client regardless of probe outcome.
+562. Return only a bounded, secret-free readiness reason.
+563. Prove the probe does not query or mutate Learning Cycle application tables.
+564. Add tests for successful capability detection and client release.
+565. Add tests for missing Pool, connection failure and transaction-begin failure.
+566. Add tests for unsupported isolation and malformed/old server versions.
+567. Add tests for unavailable advisory locks and failed rollback.
+568. Define a separate activation gate rather than equating Pool capability with runtime readiness.
+569. Require explicit verification that migration 009 is applied to the intended isolated database.
+570. Require explicit verification that migration 010 is applied after migration 009.
+571. Require a real queue binding and a wired consumer before activation.
+572. Require a verified non-production Worker deployment and configured database secret.
+573. Require successful end-to-end publish, source verification, receipt, side effect and acknowledgement evidence.
+574. Document Worker-compatible driver selection, session pinning, connection limits and real Neon concurrency tests.
+575. Keep all Learning Cycle runtime activation blocked until every prerequisite is independently verified.
+
+### Implementation evidence
+
+- Added `apps/api/src/learning-cycle-pool-probe.ts`: a read-only transaction capability probe that checks read-committed isolation, PostgreSQL version 10+, transaction advisory locks, rollback and client release. It does not touch application tables and emits only bounded failure reasons.
+- Added `apps/api/src/learning-cycle-pool-probe.test.ts` with 15 authored test cases for success, malformed Pool, connection/begin failures, isolation/version rejection, advisory-lock failure, rollback failure, release behavior and no application-table access.
+- Added `apps/api/src/learning-cycle-runtime-gate.ts`: a pure fail-closed activation checklist requiring the Pool probe, both migrations, queue binding, wired consumer, verified non-production deployment, configured database secret and end-to-end delivery evidence.
+- Added `apps/api/src/learning-cycle-runtime-gate.test.ts` with 17 authored test cases for every blocker, all-prerequisite success, deterministic blocker ordering, defensive behavior and secret-free output.
+- Added `docs/architecture/learning-cycle-worker-runtime-gate.md` documenting the difference between a compatible TypeScript interface and a real Worker-compatible database driver, the required session/concurrency checks, and activation prerequisites.
+
+### Acceptance status and limits
+
+- **25/25 task scopes have implementation/test/documentation foundations recorded; none are accepted or runtime-verified.** The 32 probe/gate test cases are authored only and have not been executed in this connected workflow.
+- The probe and activation gate are not wired into `/ready`, queue handlers or cron triggers. No database driver was selected or added, and no real Cloudflare Worker Pool was instantiated.
+- Migrations 009 and 010 remain unapplied. No real Neon concurrency, Postgres trigger, queue delivery or end-to-end test was run.
+- The activation gate is advisory code until a trusted deployment process supplies independently verified prerequisite values. No feature flag was enabled, secret changed, migration applied, deployment performed or PR merged.
