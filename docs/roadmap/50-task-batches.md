@@ -367,8 +367,8 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 
 ### Implementation evidence
 
-- Hardened `packages/learning-core/src/learning-cycle.ts` with prerequisite-aware mastery pre-completion, evidence-count provenance, objective/cycle state invariants, timestamp bounds, event-shape checks, command-envelope validation, stable idempotency-key construction, optimistic-version/lifecycle checks, bounded event-batch validation and owner-scoped checkpoints.
-- Added regression coverage in `packages/learning-core/src/learning-cycle.test.ts`; the file now contains 75 authored test cases covering the new invariants and command/event contracts.
+- Hardened `packages/learning-core/src/learning-cycle.ts` with prerequisite-aware mastery pre-completion, evidence-count provenance, objective/cycle state invariants, timestamp bounds, event-shape checks, command-envelope validation, stable idempotency-key construction, optimistic-version/lifecycle checks, bounded event-batch validation and owner-scoped checkpoints, and safe cancellation of an in-progress objective without losing attempt history.
+- Added regression coverage in `packages/learning-core/src/learning-cycle.test.ts`; the file now contains 76 authored test cases covering the new invariants and command/event contracts.
 - Added `docs/architecture/learning-cycle-integrity.md` describing the domain-layer guarantees and the transactional persistence requirements that remain outside these helpers.
 
 ### Acceptance status and limits
