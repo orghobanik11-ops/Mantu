@@ -20,3 +20,12 @@ Malformed messages are sent to an injected dead-letter queue before acknowledgem
 ## Safe rollout
 
 Review migrations 009 and 010 together on an isolated branch, implement and test the transaction-capable Pool lifecycle in the Worker runtime, wire a dedicated queue consumer and DLQ binding, then run concurrent duplicate-delivery integration tests before enabling any producer or deployment.
+
+## Envelope compatibility and integrity hardening
+
+- The consumer validates the exact publisher idempotency format: `cycle-event:<lowercase-owner-uuid>:<lowercase-cycle-id>:<lowercase-event-id>`. This is the key emitted by `cycleEventIdempotencyKey` in Learning Core; arbitrary keys are rejected before SQL.
+- Both the outer envelope and the domain event reject unknown fields. Objective event types require a bounded `objectiveId`; non-objective events must not carry one.
+- Event timestamps must be canonical ISO strings (round-tripping through `toISOString()`). The raw JSON body and normalized serialized envelope are each bounded to 16 KiB before database work.
+- Receipt rows enforce the same stable idempotency-key formula and objective-event shape in SQL. The application role receives select/insert only; receipts are append-only.
+- These checks were added after comparing the consumer contract with the actual Learning Core publisher. The earlier illustrative test key was not publisher-compatible; tests now use the exact production key format.
+
