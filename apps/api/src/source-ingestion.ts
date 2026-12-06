@@ -1,4 +1,5 @@
 export type FetchedLearningSource = {
+  submittedUri: string;
   uri: string;
   title: string;
   publisher: string;
@@ -168,6 +169,7 @@ export async function fetchLearningSource(
     return {
       ok: true,
       source: {
+        submittedUri: rawUrl,
         uri: url.toString(),
         title: (extracted.title || url.pathname.split("/").filter(Boolean).pop() || url.hostname).slice(0, 300),
         publisher: url.hostname,
