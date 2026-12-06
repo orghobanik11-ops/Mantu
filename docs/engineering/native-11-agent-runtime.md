@@ -37,6 +37,8 @@ The eleven roles are now connected to the branch's existing task-queue workflow 
 
 This is **branch code, not a live deployment**. The currently deployed Cloudflare Worker was previously found to be an older diagnostic-only build, so the new native team is not yet available on the live service. Queue resource existence, provider credential validity, task completion, and reviewer behavior still require staging verification. The API team endpoint deliberately reports binding readiness, not live agent health.
 
+The specialist queue workers currently execute model calls and save their findings; they do **not** independently edit repository files or create commits. Autonomous coding requires the separate isolated Engineering Runner and GitHub execution path. That path remains gated: the engineering consumer is not wired/enabled, and a sandboxed repository test runner still needs to be provisioned and verified. Keep specialist planning and repository-changing execution as separate trust boundaries.
+
 ## Next implementation sequence
 
 1. Verify the `mantu-tasks` and dead-letter queue resources and the database's agent/task constraints without changing production.
