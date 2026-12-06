@@ -140,4 +140,19 @@ describe("Learning Cycle outbox dispatcher", () => {
     expect(queue.send).not.toHaveBeenCalled();
     expect(result.dead).toBe(1);
   });
+
+  it("accepts native Date values returned by Postgres timestamp parsers", async () => {
+    const pool = new OutboxPool(); pool.claimedRows = [{ ...row, occurred_at: new Date(row.occurred_at) }];
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    const result = await dispatchLearningCycleOutbox({ pool, queue });
+    expect(queue.send).toHaveBeenCalledOnce();
+    expect(result.sent).toBe(1);
+  });
+  it("dead-letters an invalid native timestamp instead of publishing", async () => {
+    const pool = new OutboxPool(); pool.claimedRows = [{ ...row, occurred_at: new Date("invalid") }];
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    const result = await dispatchLearningCycleOutbox({ pool, queue });
+    expect(queue.send).not.toHaveBeenCalled();
+    expect(result.dead).toBe(1);
+  });
 });
