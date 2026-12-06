@@ -120,4 +120,117 @@ describe("Hyperdrive Learning Cycle Pool adapter", () => {
     await expect(withLearningCycleTransaction(pool, async () => "committed")).resolves.toBe("committed");
     expect(driver.ended).toBe(1);
   });
+
+  it("serializes concurrent queries on one checked-out driver client", async () => {
+    const calls: string[] = [];
+    let finishFirst!: () => void;
+    const firstGate = new Promise<void>(resolve => { finishFirst = resolve; });
+    const driver: HyperdriveDriverClient = {
+      connect: async () => {},
+      query: async <Row>(text: string) => {
+        calls.push(`start:${text}`);
+        if (text === "first") await firstGate;
+        calls.push(`end:${text}`);
+        return { rows: [] as Row[], rowCount: 0 };
+      },
+      end: async () => { calls.push("end:client"); },
+    };
+    const client = await createHyperdriveLearningCyclePool(binding, () => driver).connect();
+    const first = client.query("first");
+    const second = client.query("second");
+    await Promise.resolve();
+    expect(calls).toEqual(["start:first"]);
+    finishFirst();
+    await Promise.all([first, second]);
+    expect(calls).toEqual(["start:first", "end:first", "start:second", "end:second"]);
+    await client.release();
+  });
+
+  it("waits for an in-flight query before closing the driver", async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const calls: string[] = [];
+    const driver: HyperdriveDriverClient = {
+      connect: async () => {},
+      query: async <Row>() => { calls.push("query-start"); await gate; calls.push("query-end"); return { rows: [] as Row[], rowCount: 0 }; },
+      end: async () => { calls.push("driver-end"); },
+    };
+    const client = await createHyperdriveLearningCyclePool(binding, () => driver).connect();
+    const query = client.query("select 1");
+    await Promise.resolve();
+    const release = client.release();
+    await expect(client.query("select 2")).rejects.toThrow("learning_cycle_hyperdrive_client_released");
+    expect(calls).toEqual(["query-start"]);
+    finish();
+    await Promise.all([query, release]);
+    expect(calls).toEqual(["query-start", "query-end", "driver-end"]);
+  });
+
+  it("shares one in-progress release operation across concurrent callers", async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    let endCalls = 0;
+    const driver: HyperdriveDriverClient = {
+      connect: async () => {},
+      query: async <Row>() => ({ rows: [] as Row[], rowCount: 0 }),
+      end: async () => { endCalls++; await gate; },
+    };
+    const client = await createHyperdriveLearningCyclePool(binding, () => driver).connect();
+    const a = client.release(), b = client.release();
+    await Promise.resolve();
+    expect(endCalls).toBe(1);
+    finish();
+    await Promise.all([a, b]);
+    expect(endCalls).toBe(1);
+  });
+
+  it("rejects blank, oversized SQL and excessive parameter lists before driver calls", async () => {
+    const driver = new Driver();
+    const client = await createHyperdriveLearningCyclePool(binding, () => driver).connect();
+    await expect(client.query(" ")).rejects.toThrow("learning_cycle_hyperdrive_query_invalid");
+    await expect(client.query("x".repeat(65 * 1024))).rejects.toThrow("learning_cycle_hyperdrive_query_invalid");
+    await expect(client.query("select 1", Array(1_001).fill("x"))).rejects.toThrow("learning_cycle_hyperdrive_query_invalid");
+    expect(driver.statements).toEqual([]);
+    await client.release();
+  });
+
+  it("rejects negative, fractional and unsafe row counts", async () => {
+    for (const rowCount of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      const driver: HyperdriveDriverClient = {
+        connect: async () => {},
+        query: async <Row>() => ({ rows: [] as Row[], rowCount }),
+        end: async () => {},
+      };
+      const client = await createHyperdriveLearningCyclePool(binding, () => driver).connect();
+      await expect(client.query("select 1")).rejects.toThrow("learning_cycle_hyperdrive_query_result_invalid");
+      await client.release();
+    }
+  });
+
+  it("normalizes factory exceptions without exposing connection details", async () => {
+    const pool = createHyperdriveLearningCyclePool(binding, () => { throw new Error("secret connection string"); });
+    await expect(pool.connect()).rejects.toThrow("learning_cycle_hyperdrive_connect_failed");
+  });
+
+  it("does not allow a queued query to start after release begins", async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const statements: string[] = [];
+    const driver: HyperdriveDriverClient = {
+      connect: async () => {},
+      query: async <Row>(text: string) => { statements.push(text); if (text === "active") await gate; return { rows: [] as Row[], rowCount: 0 }; },
+      end: async () => { statements.push("closed"); },
+    };
+    const client = await createHyperdriveLearningCyclePool(binding, () => driver).connect();
+    const active = client.query("active");
+    const queued = client.query("queued");
+    await Promise.resolve();
+    const releasing = client.release();
+    finish();
+    await active;
+    await expect(queued).rejects.toThrow("learning_cycle_hyperdrive_client_released");
+    await releasing;
+    expect(statements).toEqual(["active", "closed"]);
+  });
+
 });
