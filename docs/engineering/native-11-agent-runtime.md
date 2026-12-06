@@ -45,8 +45,9 @@ The specialist queue workers currently execute model calls and save their findin
 
 ## Validation status
 
-- GitHub Actions created a CI job for this branch, but the latest observed job failed before any step started: runner ID/name were empty and the job had no steps. This is runner/CI infrastructure evidence, not a passing test run or a source-code diagnosis.
-- The new planner and ownership tests are committed but have not been verified by a functioning CI runner yet.
+- The current branch head has a `Mantu CI` workflow queued (run `47691515077`); no runner has started it yet, so there is no test result for the latest code.
+- Earlier CI runs failed before any step started (`steps: []`). That is runner/CI infrastructure evidence, not a passing test run or a source-code diagnosis.
+- The latest commits add unit tests for durable run creation, canonical agent-scope validation, owner-scoped progress reads, lease metadata, and protected checkpoint fields; these tests remain unverified until CI gets a functioning runner.
 
 ## Durable engineering runs
 
@@ -55,18 +56,20 @@ The specialist queue workers currently execute model calls and save their findin
 - Authenticated `GET /engineering/runs/:id` returns run/task progress only to the owning user.
 - The task claim query now returns the persisted specialist metadata to the worker executor. Lease checkpoint updates merge rather than replace the original metadata, and attempts to overwrite reserved scope fields are rejected.
 - Creating a run returns `queued_not_dispatched`. It does not send queue messages or execute repository code while the dispatch gate and isolated runner consumer remain disabled.
+- The dedicated development database currently contains the runs, tasks, outbox, and provider-usage tables. The independent-review and signed-runner evidence tables/functions required by the existing gated commit path are not yet present there; migrations 005–008 still require reviewed application on the isolated development branch before that path can be integration-tested.
 
 ## Next implementation sequence
 
-1. Complete and independently validate the isolated runner bridge: authenticated task intake, isolated repository checkout, patch generation, patch validation, test execution, signed attestations, and artifact upload.
-2. Add a trusted task executor that consumes the persisted specialist metadata, obtains model-generated patches, and routes each patch through path ownership validation. The durable run/task/outbox persistence and owner-scoped progress API are now implemented.
-3. Wire the queue consumer only after the runner bridge is independently tested and its trust key is configured.
-4. Run the branch CI and resolve any code or infrastructure failures.
-5. Create an isolated staging Worker with the branch code, isolated database credentials, and task queue bindings.
-6. Run a staging end-to-end test proving all eleven tasks are persisted, dispatched, executed, independently reviewed, and accounted for.
-7. Add task progress, failure, cancellation, and approval visibility to the UI.
-8. Increase concurrency only after provider rate limits and per-run cost budgets are validated.
-9. Enable production execution only after the owner explicitly approves deployment and any paid provider usage.
+1. Apply and verify the pending additive engineering migrations on the isolated development branch, then validate the existing runner artifact and review stores against that schema.
+2. Complete and independently validate the isolated runner bridge: authenticated task intake, isolated repository checkout, patch generation, patch validation, test execution, signed attestations, and artifact upload.
+3. Add a trusted task executor that consumes the persisted specialist metadata, obtains model-generated patches, and routes each patch through path ownership validation. The durable run/task/outbox persistence and owner-scoped progress API are now implemented.
+4. Wire the queue consumer only after the runner bridge is independently tested and its trust key is configured.
+5. Run the branch CI and resolve any code or infrastructure failures.
+6. Create an isolated staging Worker with the branch code, isolated database credentials, and task queue bindings.
+7. Run a staging end-to-end test proving all eleven tasks are persisted, dispatched, executed, independently reviewed, and accounted for.
+8. Add task progress, failure, cancellation, and approval visibility to the UI.
+9. Increase concurrency only after provider rate limits and per-run cost budgets are validated.
+10. Enable production execution only after the owner explicitly approves deployment and any paid provider usage.
 
 ## Safety and delivery rules
 
