@@ -66,6 +66,7 @@ export function validateLearningCycle(input: unknown): { valid: boolean; reasons
       if (Array.isArray(item.prerequisiteIds) && item.prerequisiteIds.some(id => typeof id === "string" && !completedIds.has(id.toLowerCase())) && ["ready", "completed"].includes(item.status)) reasons.push("learning_cycle_prerequisite_state_invalid");
       if (item.status === "locked" && Array.isArray(item.prerequisiteIds) && item.prerequisiteIds.every(id => typeof id === "string" && completedIds.has(id.toLowerCase()))) reasons.push("learning_cycle_locked_objective_ready");
       for (const evidenceId of Array.isArray(item.evidenceIds) ? item.evidenceIds : []) {
+        if (typeof evidenceId !== "string") continue;
         if (seenEvidence.has(evidenceId.toLowerCase())) reasons.push("learning_cycle_duplicate_evidence_reference");
         seenEvidence.add(evidenceId.toLowerCase());
       }
@@ -280,7 +281,7 @@ export function canApplyCycleCommand(cycle: LearningCycle, command: unknown, exp
 
 /** Validates a bounded chronological event batch before a repository persists it. */
 export function validateCycleEventBatch(input: unknown, cycle: LearningCycle, maxEvents = 500): { valid: boolean; reasons: string[] } {
-  if (!validateLearningCycle(cycle) || !Array.isArray(input) || !Number.isSafeInteger(maxEvents) || maxEvents < 1 || maxEvents > 500 || input.length > maxEvents) {
+  if (!validateLearningCycle(cycle).valid || !Array.isArray(input) || !Number.isSafeInteger(maxEvents) || maxEvents < 1 || maxEvents > 500 || input.length > maxEvents) {
     return { valid: false, reasons: ["learning_cycle_event_batch_invalid"] };
   }
   const reasons: string[] = [];
