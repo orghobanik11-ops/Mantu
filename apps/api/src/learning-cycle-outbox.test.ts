@@ -93,4 +93,26 @@ describe("Learning Cycle outbox dispatcher", () => {
     await dispatchLearningCycleOutbox({ pool, queue: { send: vi.fn().mockResolvedValue(undefined) } });
     expect(pool.releases).toBe(2);
   });
+
+  it("dead-letters malformed event payloads without queue delivery", async () => {
+    const pool = new OutboxPool(); pool.claimedRows = [{ ...row, event: "{broken" }];
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    const result = await dispatchLearningCycleOutbox({ pool, queue });
+    expect(queue.send).not.toHaveBeenCalled();
+    expect(pool.statements.some(item => item.text.includes("event_payload_invalid"))).toBe(true);
+    expect(result.dead).toBe(1);
+  });
+  it("does not acknowledge a lease that has expired or been replaced", async () => {
+    const pool = new OutboxPool(); pool.claimedRows = [row]; pool.affectedRows = 0;
+    const result = await dispatchLearningCycleOutbox({ pool, queue: { send: vi.fn().mockResolvedValue(undefined) } });
+    expect(result.sent).toBe(0);
+    expect(result.deferred).toBe(1);
+  });
+  it("marks the final failed delivery attempt dead instead of retrying forever", async () => {
+    const pool = new OutboxPool(); pool.claimedRows = [{ ...row, attempts: 8 }];
+    const result = await dispatchLearningCycleOutbox({ pool, queue: { send: vi.fn().mockRejectedValue(new Error("offline")) } });
+    const update = pool.statements.find(item => item.text.includes("queue_delivery_failed"));
+    expect(update?.text).toContain("then 'dead' else 'pending'");
+    expect(result.dead).toBe(1);
+  });
 });
