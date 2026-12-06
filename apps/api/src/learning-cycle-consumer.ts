@@ -123,6 +123,25 @@ export async function consumeLearningCycleEvent(input: {
   try {
     await client.query("begin");
     began = true;
+    const source = await client.query(
+      `select outbox.aggregate_version
+       from learning.learning_cycle_outbox outbox
+       join learning.learning_cycle_events event
+         on event.owner_user_id = outbox.owner_user_id
+        and event.cycle_id = outbox.cycle_id
+        and event.event_id = outbox.event_id
+       where outbox.idempotency_key = $1
+         and outbox.owner_user_id = $2::uuid
+         and outbox.cycle_id = $3
+         and outbox.event_id = $4
+         and outbox.event_type = $5
+         and outbox.aggregate_version = $6
+         and outbox.occurred_at = $7::timestamptz
+         and event.event = $8::jsonb
+       for update of outbox`,
+      [message.idempotency_key, message.owner_user_id, message.cycle_id, message.event_id,
+        message.event_type, message.aggregate_version, message.event.occurredAt, JSON.stringify(message.event)]);
+    if (source.rowCount !== 1) throw new Error("learning_cycle_source_event_mismatch");
     const inserted = await client.query(
       `insert into learning.learning_cycle_consumer_receipts
         (consumer_name, idempotency_key, owner_user_id, cycle_id, event_id,
@@ -152,9 +171,24 @@ export async function consumeLearningCycleEvent(input: {
     began = false;
     delivery.ack();
     return "duplicate";
-  } catch {
+  } catch (error) {
     if (began) {
       try { await client.query("rollback"); } catch { /* preserve retry semantics */ }
+      began = false;
+    }
+    if (error instanceof Error && error.message === "learning_cycle_source_event_mismatch" && input.deadLetter) {
+      try {
+        await input.deadLetter.send({
+          consumer_name: input.consumerName,
+          reason: "learning_cycle_source_event_mismatch",
+          received_at: new Date().toISOString(),
+        }, { contentType: "json" });
+        delivery.ack();
+        return "dead_lettered";
+      } catch {
+        delivery.retry({ delaySeconds: 30 });
+        return "retried";
+      }
     }
     delivery.retry({ delaySeconds: 30 });
     return "retried";
