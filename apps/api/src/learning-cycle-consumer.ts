@@ -24,6 +24,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const EVENT_TYPES = new Set(["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"]);
 const CONSUMER_NAME = /^[a-z][a-z0-9_-]{1,62}$/;
+const OBJECTIVE_EVENT_TYPES = new Set(["objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled"]);
+const MESSAGE_FIELDS = new Set(["idempotency_key", "owner_user_id", "cycle_id", "event_id", "event_type", "aggregate_version", "event"]);
+const EVENT_FIELDS = new Set(["id", "ownerId", "cycleId", "type", "objectiveId", "occurredAt"]);
 
 function parseLearningCycleDelivery(value: unknown): LearningCycleConsumerMessage {
   let body = value;
@@ -32,6 +35,7 @@ function parseLearningCycleDelivery(value: unknown): LearningCycleConsumerMessag
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("learning_cycle_message_malformed");
   const message = body as Record<string, unknown>;
+  if (Object.keys(message).some(key => !MESSAGE_FIELDS.has(key))) throw new Error("learning_cycle_message_unknown_field");
   const event = message.event;
   if (typeof message.idempotency_key !== "string" || !message.idempotency_key.trim() ||
       message.idempotency_key.length > 300 || typeof message.owner_user_id !== "string" || !UUID.test(message.owner_user_id) ||
@@ -43,11 +47,20 @@ function parseLearningCycleDelivery(value: unknown): LearningCycleConsumerMessag
     throw new Error("learning_cycle_message_malformed");
   }
   const payload = event as Record<string, unknown>;
-  if (payload.ownerId !== message.owner_user_id || payload.cycleId !== message.cycle_id ||
+  if (Object.keys(payload).some(key => !EVENT_FIELDS.has(key)) ||
+      payload.ownerId !== message.owner_user_id || payload.cycleId !== message.cycle_id ||
       payload.id !== message.event_id || payload.type !== message.event_type ||
-      typeof payload.occurredAt !== "string" || !Number.isFinite(Date.parse(payload.occurredAt))) {
+      typeof payload.occurredAt !== "string" || !Number.isFinite(Date.parse(payload.occurredAt)) ||
+      new Date(payload.occurredAt).toISOString() !== payload.occurredAt ||
+      (OBJECTIVE_EVENT_TYPES.has(String(message.event_type))
+        ? typeof payload.objectiveId !== "string" || !SLUG.test(payload.objectiveId)
+        : payload.objectiveId !== undefined)) {
     throw new Error("learning_cycle_message_identity_mismatch");
   }
+  const expectedKey = `cycle-event:${String(message.owner_user_id).toLowerCase()}:${String(message.cycle_id).toLowerCase()}:${String(message.event_id).toLowerCase()}`;
+  if (message.idempotency_key !== expectedKey) throw new Error("learning_cycle_idempotency_key_mismatch");
+  const serialized = JSON.stringify(message);
+  if (new TextEncoder().encode(serialized).byteLength > 16 * 1024) throw new Error("learning_cycle_message_too_large");
   return {
     idempotency_key: message.idempotency_key,
     owner_user_id: message.owner_user_id,
