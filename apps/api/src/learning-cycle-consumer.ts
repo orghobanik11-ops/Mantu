@@ -1,9 +1,6 @@
-type QueryResult<Row> = { rows: Row[]; rowCount: number | null };
-type ConsumerSqlClient = {
-  query<Row = Record<string, unknown>>(text: string, values?: unknown[]): Promise<QueryResult<Row>>;
-  release(): void;
-};
-export type LearningCycleConsumerPool = { connect(): Promise<ConsumerSqlClient> };
+import { connectLearningCycleClient, releaseLearningCycleClient, type LearningCycleSqlClient, type LearningCycleSqlPool } from "./learning-cycle-pool";
+type ConsumerSqlClient = LearningCycleSqlClient;
+export type LearningCycleConsumerPool = LearningCycleSqlPool;
 export type LearningCycleConsumerMessage = {
   idempotency_key: string;
   owner_user_id: string;
@@ -114,7 +111,7 @@ export async function consumeLearningCycleEvent(input: {
 
   let client: ConsumerSqlClient;
   try {
-    client = await pool.connect();
+    client = await connectLearningCycleClient(pool);
   } catch {
     delivery.retry({ delaySeconds: 30 });
     return "retried";
@@ -196,6 +193,6 @@ export async function consumeLearningCycleEvent(input: {
     delivery.retry({ delaySeconds: 30 });
     return "retried";
   } finally {
-    client.release();
+    releaseLearningCycleClient(client);
   }
 }
