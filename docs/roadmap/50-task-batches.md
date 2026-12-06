@@ -461,3 +461,45 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - **25/25 task scopes have implementation/test/documentation foundations recorded; they are not accepted or verified tasks.** Tests are authored but have not been executed in this connected workflow.
 - Migration 010 is unapplied and depends on unapplied migration 009. No database schema, queue consumer, DLQ binding, provider, secret, deployment or production setting was changed.
 - Mock tests do not establish Postgres isolation, real concurrent deduplication, Neon Pool support in Workers or Cloudflare Queue delivery semantics. A real isolated Neon integration test and independent review remain required.
+
+
+## Batch 16 — Tasks 451–475: Publisher-compatible consumer integrity
+
+451. Compare the queue consumer envelope against the actual Learning Core publisher.
+452. Enforce the exact stable `cycle-event:<owner>:<cycle>:<event>` idempotency-key format.
+453. Normalize owner UUID and slug identity casing consistently for key validation.
+454. Reject unknown fields in the queue envelope.
+455. Reject unknown fields in the embedded domain event.
+456. Enforce objective identifiers for objective lifecycle event types.
+457. Reject objective identifiers on non-objective event types.
+458. Require canonical ISO-8601 event timestamps.
+459. Bound raw queue payload bytes before JSON parsing.
+460. Bound normalized serialized message size before database access.
+461. Keep all envelope validation ahead of acquiring a database connection.
+462. Retry safely when the transaction pool cannot acquire a client.
+463. Add regression coverage for publisher-key compatibility and mismatch.
+464. Add regression coverage for unknown envelope fields.
+465. Add regression coverage for objective-event shape.
+466. Add regression coverage for non-canonical timestamps.
+467. Add regression coverage for oversized raw JSON bodies.
+468. Add regression coverage for database connection acquisition failure.
+469. Add a SQL constraint matching the Learning Core idempotency-key algorithm.
+470. Add SQL constraints binding objective event payload shape to event type.
+471. Make consumer receipts append-only for the application role.
+472. Keep receipt writes limited to select/insert privileges.
+473. Document the corrected publisher/consumer contract and prior fixture mismatch.
+474. Review consumer message fields against the domain event union.
+475. Record that real Postgres, Pool runtime and concurrency validation remain acceptance gates.
+
+### Implementation evidence
+
+- Hardened `apps/api/src/learning-cycle-consumer.ts` to compare against the exact `cycleEventIdempotencyKey` emitted by Learning Core, reject unknown envelope/event fields, validate objective-event shape, require canonical ISO timestamps, bound raw and normalized payload sizes to 16 KiB, and retry when Pool connection acquisition fails.
+- Updated `apps/api/src/learning-cycle-consumer.test.ts` to use the real publisher key and added regression cases for wrong keys, unknown fields, objective-event shape, timestamp canonicalization, oversized raw payloads and connection acquisition failure. The file now contains 16 authored test cases.
+- Tightened draft migration `010_learning_cycle_consumer_receipts.sql` with publisher-key and objective-event SQL checks, and revoked update/delete privileges to keep receipt records append-only.
+- Updated `docs/architecture/learning-cycle-consumer.md` with the actual publisher contract and validation boundary.
+
+### Acceptance status and limits
+
+- **25/25 task scopes have implementation/test/documentation foundations recorded; they are not accepted or verified tasks.** Tests have not been executed in this connected workflow.
+- The migration remains unapplied. The handler remains dependency-injected and is not connected to a real Neon Pool or Cloudflare Queue consumer.
+- SQL checks and mocks do not prove database concurrency, Neon Pool support in the Worker runtime, or queue acknowledgement semantics. A real isolated Neon integration run, concurrency tests and successful CI remain required.
