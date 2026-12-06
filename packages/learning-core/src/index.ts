@@ -38,9 +38,9 @@ export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { acc
   }
   const reasons: string[] = [];
   if (typeof candidate.id !== "string" || !/^[a-z0-9_-]{1,80}$/i.test(candidate.id)) reasons.push("candidate_id_invalid");
-  if (typeof candidate.topic !== "string" || !candidate.topic.trim() || candidate.topic.length > 180 || /[\\u0000-\\u001f\\u007f]/.test(candidate.topic)) reasons.push("missing_topic");
-  if (typeof candidate.claim !== "string" || !candidate.claim.trim() || candidate.claim.length > 2_000 || /[\\u0000-\\u001f\\u007f]/.test(candidate.claim)) reasons.push("missing_claim");
-  if (typeof candidate.explanation !== "string" || !candidate.explanation.trim() || candidate.explanation.length > 8_000 || /[\\u0000-\\u001f\\u007f]/.test(candidate.explanation)) reasons.push("missing_explanation");
+  if (typeof candidate.topic !== "string" || !candidate.topic.trim() || candidate.topic.length > 180 || /[\u0000-\u001f\u007f]/.test(candidate.topic)) reasons.push("missing_topic");
+  if (typeof candidate.claim !== "string" || !candidate.claim.trim() || candidate.claim.length > 2_000 || /[\u0000-\u001f\u007f]/.test(candidate.claim)) reasons.push("missing_claim");
+  if (typeof candidate.explanation !== "string" || !candidate.explanation.trim() || candidate.explanation.length > 8_000 || /[\u0000-\u001f\u007f]/.test(candidate.explanation)) reasons.push("missing_explanation");
   const sources = Array.isArray(candidate.sources) ? candidate.sources : [];
   if (!Array.isArray(candidate.sources) || sources.length > 20) reasons.push("invalid_provenance");
   if (!sources.length) reasons.push("missing_provenance");
@@ -53,9 +53,9 @@ export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { acc
   const validSources = sources.filter(source => !!source && typeof source === "object" && !Array.isArray(source) &&
     typeof source.id === "string" && !!source.id.trim() && source.id.length <= 160 &&
     typeof source.kind === "string" && ["documentation", "research", "repository", "educational_media", "teacher_model", "practical_test"].includes(source.kind) &&
-    typeof source.title === "string" && source.title.length <= 300 && !/[\\u0000-\\u001f\\u007f]/.test(source.title) && typeof source.retrievedAt === "string" &&
-    (source.publisher === undefined || (typeof source.publisher === "string" && source.publisher.length <= 200 && !/[\\u0000-\\u001f\\u007f]/.test(source.publisher))) &&
-    (source.license === undefined || (typeof source.license === "string" && source.license.length <= 200 && !/[\\u0000-\\u001f\\u007f]/.test(source.license))) &&
+    typeof source.title === "string" && source.title.length <= 300 && !/[\u0000-\u001f\u007f]/.test(source.title) && typeof source.retrievedAt === "string" &&
+    (source.publisher === undefined || (typeof source.publisher === "string" && source.publisher.length <= 200 && !/[\u0000-\u001f\u007f]/.test(source.publisher))) &&
+    (source.license === undefined || (typeof source.license === "string" && source.license.length <= 200 && !/[\u0000-\u001f\u007f]/.test(source.license))) &&
     (source.contentHash === undefined || (typeof source.contentHash === "string" && /^[a-f0-9]{64}$/i.test(source.contentHash))) &&
     (source.uri === undefined || (typeof source.uri === "string" && (() => { try { const url = new URL(source.uri as string); return url.protocol === "https:" && !url.username && !url.password; } catch { return false; } })()));
   if (validSources.length !== sources.length || validSources.some(source => !source.title.trim() || !source.retrievedAt.trim() || !Number.isFinite(Date.parse(source.retrievedAt))) ||
@@ -167,8 +167,8 @@ export function parseAssessmentDraft(raw: string): { title: string; instructions
   try { parsed = JSON.parse(raw); } catch { throw new Error("assessment_output_must_be_json"); }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("assessment_output_invalid");
   const draft = parsed as Record<string, unknown>;
-  if (typeof draft.title !== "string" || !draft.title.trim() || draft.title.length > 180 || /[\\u0000-\\u001f\\u007f]/.test(draft.title)) throw new Error("assessment_title_invalid");
-  if (typeof draft.instructions !== "string" || !draft.instructions.trim() || draft.instructions.length > 1000 || /[\\u0000-\\u001f\\u007f]/.test(draft.instructions)) throw new Error("assessment_instructions_invalid");
+  if (typeof draft.title !== "string" || !draft.title.trim() || draft.title.length > 180 || /[\u0000-\u001f\u007f]/.test(draft.title)) throw new Error("assessment_title_invalid");
+  if (typeof draft.instructions !== "string" || !draft.instructions.trim() || draft.instructions.length > 1000 || /[\u0000-\u001f\u007f]/.test(draft.instructions)) throw new Error("assessment_instructions_invalid");
   if (!Array.isArray(draft.questions) || draft.questions.length < 3 || draft.questions.length > 20) throw new Error("assessment_question_count_invalid");
   const ids = new Set<string>();
   const questions = draft.questions.map((item): AssessmentQuestion => {
@@ -176,14 +176,14 @@ export function parseAssessmentDraft(raw: string): { title: string; instructions
     const question = item as Record<string, unknown>;
     if (typeof question.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(question.id) || ids.has(question.id.toLowerCase())) throw new Error("assessment_question_id_invalid");
     ids.add(question.id.toLowerCase());
-    if (typeof question.prompt !== "string" || !question.prompt.trim() || question.prompt.length > 1200 || /[\\u0000-\\u001f\\u007f]/.test(question.prompt)) throw new Error("assessment_question_prompt_invalid");
+    if (typeof question.prompt !== "string" || !question.prompt.trim() || question.prompt.length > 1200 || /[\u0000-\u001f\u007f]/.test(question.prompt)) throw new Error("assessment_question_prompt_invalid");
     if (!Array.isArray(question.options) || question.options.length < 2 || question.options.length > 6 ||
-        question.options.some(option => typeof option !== "string" || !option.trim() || option.length > 300 || /[\\u0000-\\u001f\\u007f]/.test(option)) ||
+        question.options.some(option => typeof option !== "string" || !option.trim() || option.length > 300 || /[\u0000-\u001f\u007f]/.test(option)) ||
         new Set(question.options.map(option => typeof option === "string" ? option.trim().toLowerCase() : "")).size !== question.options.length) {
       throw new Error("assessment_options_invalid");
     }
     if (!Number.isInteger(question.correctOptionIndex) || Number(question.correctOptionIndex) < 0 || Number(question.correctOptionIndex) >= question.options.length) throw new Error("assessment_answer_key_invalid");
-    if (typeof question.explanation !== "string" || !question.explanation.trim() || question.explanation.length > 1000 || /[\\u0000-\\u001f\\u007f]/.test(question.explanation)) throw new Error("assessment_explanation_invalid");
+    if (typeof question.explanation !== "string" || !question.explanation.trim() || question.explanation.length > 1000 || /[\u0000-\u001f\u007f]/.test(question.explanation)) throw new Error("assessment_explanation_invalid");
     return { id: question.id, prompt: question.prompt.trim(), options: (question.options as string[]).map(option => option.trim()), correctOptionIndex: Number(question.correctOptionIndex), explanation: question.explanation.trim() };
   });
   return { title: draft.title.trim(), instructions: draft.instructions.trim(), questions };
@@ -348,9 +348,9 @@ export function summarizePracticalReviews(reviews: PracticalReview[], threshold 
     typeof review.modelId === "string" && !!review.modelId.trim() && review.modelId.length <= 160 && review.reviewerId.length <= 160 && review.provider.length <= 80 &&
     Number.isFinite(review.score) && review.score >= 0 && review.score <= 100 &&
     Array.isArray(review.evidence) && review.evidence.length > 0 && review.evidence.length <= 20 &&
-    review.evidence.every(item => typeof item === "string" && !!item.trim() && item.length <= 2_000 && !/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(item)) &&
-    Array.isArray(review.majorConcerns) && review.majorConcerns.length <= 20 && review.majorConcerns.every(item => typeof item === "string" && !!item.trim() && item.length <= 500 && !/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(item)) &&
-    Array.isArray(review.limitations) && review.limitations.length <= 20 && review.limitations.every(item => typeof item === "string" && !!item.trim() && item.length <= 500 && !/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(item))
+    review.evidence.every(item => typeof item === "string" && !!item.trim() && item.length <= 2_000 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(item)) &&
+    Array.isArray(review.majorConcerns) && review.majorConcerns.length <= 20 && review.majorConcerns.every(item => typeof item === "string" && !!item.trim() && item.length <= 500 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(item)) &&
+    Array.isArray(review.limitations) && review.limitations.length <= 20 && review.limitations.every(item => typeof item === "string" && !!item.trim() && item.length <= 500 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(item))
   ) : [];
   const reviewerKey = (review: PracticalReview) => review.reviewerId.trim().toLowerCase();
   const providerKey = (review: PracticalReview) => review.provider.trim().toLowerCase();
