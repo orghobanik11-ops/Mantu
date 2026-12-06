@@ -31,7 +31,7 @@ The GitHub branch `architecture/two-brain-foundation` contains the current API r
 - authenticated `POST /providers/verify`, which returns redacted per-key results;
 - xAI remains opt-in.
 
-The branch head is `5fca1b17da08f870d732aded22a277de2a1f53b9`; PR #5 remains Draft/Open and has not been merged. The deployed Worker predates this branch's current implementation.
+The latest branch head after this audit report is `591e87174362c095f6f1c0fd202f76a109d3410c`; PR #5 remains Draft/Open, with 153 changed files, and has not been merged. The deployed Worker predates this branch's current implementation.
 
 ## Provider verification result
 
@@ -52,10 +52,10 @@ The 11 workstream roles in `docs/engineering/agent-team-operating-model.md` are 
 
 ## CI and source verification
 
-- PR #5: Draft/Open, 152 changed files.
-- Current head: `5fca1b17da08f870d732aded22a277de2a1f53b9`.
-- Current head's GitHub Actions run: `47685829242`, conclusion `failure`.
-- The job returned no step summaries and no downloadable log (GitHub returned `BlobNotFound`). A rerun was requested; its latest job response still had no steps/logs and remained failed.
+- PR #5: Draft/Open, 153 changed files.
+- Current head: `591e87174362c095f6f1c0fd202f76a109d3410c`.
+- Latest current-head GitHub Actions run: `47686466125`, conclusion `failure`.
+- The job returned no step summaries and no downloadable log (`logs_url: null`; GitHub returned `BlobNotFound` on the earlier job-log attempt). The earlier implementation-head run `47685829242` was rerun; its latest job response also had no steps/logs and remained failed.
 - This is inconclusive runner evidence, not proof that TypeScript checks or unit tests ran and failed. It is also not evidence of a passing current-head test suite.
 - The repository has historical successful CI on earlier commits; those results do not validate the current head.
 
