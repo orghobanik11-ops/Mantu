@@ -259,7 +259,7 @@ export function cycleEventIdempotencyKey(ownerId: string, cycleId: string, event
 
 /** Checks optimistic-concurrency and lifecycle preconditions without mutating the aggregate. */
 export function canApplyCycleCommand(cycle: LearningCycle, command: unknown, expectedOwnerId: string): { accepted: boolean; reason: string | null } {
-  if (!validateLearningCycle(cycle)) return { accepted: false, reason: "cycle_invalid" };
+  if (!validateLearningCycle(cycle).valid) return { accepted: false, reason: "cycle_invalid" };
   if (!validateCycleCommandEnvelope(command, expectedOwnerId)) return { accepted: false, reason: "command_invalid" };
   if (cycle.ownerId !== expectedOwnerId || command.ownerId !== cycle.ownerId || command.cycleId !== cycle.id) return { accepted: false, reason: "owner_or_cycle_mismatch" };
   if (command.expectedVersion !== cycle.version) return { accepted: false, reason: "version_conflict" };
