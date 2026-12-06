@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatMessage, type RouterEnv } from "@mantu/ai-router";
 import { checkDatabase, createDatabase } from "@mantu/db";
-import { assessTask, masterBrainSystemPrompt, specialistAgentTypes, MANTU_AGENT_TEAM } from "@mantu/orchestrator";
+import { assessTask, masterBrainSystemPrompt, specialistAgentTypes, MANTU_AGENT_TEAM, buildNativeEngineeringPlan } from "@mantu/orchestrator";
 import { handleLearningRequest } from "./learning.js";
 import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
@@ -112,6 +112,37 @@ function specialistSystemPrompt(role: string, profile: ReturnType<typeof assessT
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/engineering/plan" && request.method === "POST") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      let body: { goal?: unknown; repository?: unknown; base_ref?: unknown; work_branch?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (typeof body.goal !== "string") return json({ error: "engineering_goal_required" }, 400);
+      try {
+        const plan = buildNativeEngineeringPlan(body.goal, {
+          ...(typeof body.repository === "string" ? { repository: body.repository } : {}),
+          ...(typeof body.base_ref === "string" ? { baseRef: body.base_ref } : {}),
+          ...(typeof body.work_branch === "string" ? { workBranch: body.work_branch } : {}),
+        });
+        return json({
+          plan,
+          execution: {
+            status: "plan_only",
+            dispatched: false,
+            reason: "isolated_engineering_runner_not_wired",
+            dispatch_gate: engineeringDispatchGateStatus({
+              enabled: env.ENGINEERING_DISPATCH_ENABLED === "true",
+              consumerWired: ENGINEERING_CONSUMER_WIRED,
+              queueConfigured: Boolean(env.ENGINEERING_QUEUE),
+            }),
+          },
+        }, 200);
+      } catch (error) {
+        return json({ error: safeError(error) }, 400);
+      }
+    }
 
     if (url.pathname === "/agents/team" && request.method === "GET") {
       const identity = await authenticatedUser(request);
