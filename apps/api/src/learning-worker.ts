@@ -71,11 +71,23 @@ export function startLearningLeaseHeartbeat(sql: LearningLeaseSql, jobId: string
 }
 
 function parseJson(value: unknown): Record<string, unknown> {
+  let parsed = value;
   if (typeof value === "string") {
-    try { return JSON.parse(value) as Record<string, unknown>; } catch { return {}; }
+    try { parsed = JSON.parse(value) as unknown; } catch { return {}; }
   }
-  return value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+    ? parsed as Record<string, unknown> : {};
 }
+
+function parseLearningMessage(value: unknown): LearningMessage | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (typeof row.job_id !== "string" || typeof row.owner_user_id !== "string" ||
+      !UUID_RE.test(row.job_id) || !UUID_RE.test(row.owner_user_id)) return null;
+  return { job_id: row.job_id, owner_user_id: row.owner_user_id };
+}
+
+const SUPPORTED_JOB_TYPES = new Set(["discover", "ingest", "compare", "verify", "practice", "assess", "review"]);
 
 function sessionKind(jobType: string): "lesson" | "question" | "debate" | "review" | "exam" {
   if (jobType === "practice") return "question";
@@ -113,7 +125,12 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
   }
   const { sql } = createDatabase(databaseUrl);
   for (const message of batch.messages) {
-    const { job_id: jobId, owner_user_id: ownerId } = message.body;
+    const parsedMessage = parseLearningMessage(message.body);
+    if (!parsedMessage) {
+      message.ack();
+      continue;
+    }
+    const { job_id: jobId, owner_user_id: ownerId } = parsedMessage;
     if (!UUID_RE.test(jobId) || !UUID_RE.test(ownerId)) {
       message.ack();
       continue;
@@ -232,6 +249,7 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
       const topic = topicRows[0];
       const input = parseJson(job.input);
       const jobType = String(job.job_type);
+      if (!SUPPORTED_JOB_TYPES.has(jobType)) throw new Error("learning_job_type_unsupported");
       const status = ["discover","ingest","compare","verify"].includes(jobType) ? "collecting" : "assessing";
       const phaseTransition = await sql`
         update learning.jobs set status = ${status}, checkpoint = jsonb_build_object('phase', ${status}, 'worker_id', ${workerId}),
