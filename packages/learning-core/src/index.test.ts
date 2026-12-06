@@ -395,8 +395,86 @@ describe("Knowledge provenance identity", () => {
     reviews[0].evidence = ["valid"];
     reviews[0].majorConcerns = ["x".repeat(501)];
     expect(summarizePracticalReviews(reviews).reviewCount).toBe(1);
-  });});
+  });
+});
 
+
+
+describe("Learning Core bounded-input regressions", () => {
+  it("rejects non-string assessment and practical challenge payloads", () => {
+    expect(() => parseAssessmentDraft(null as any)).toThrow("assessment_output_must_be_json");
+    expect(() => parsePracticalChallengeDraft(null as any)).toThrow("practical_challenge_must_be_json");
+  });
+
+  it("rejects knowledge candidates with invalid IDs and oversized claims", () => {
+    const candidate = {
+      id: "bad id", topic: "topic", claim: "x".repeat(2_001), explanation: "explanation",
+      sources: [{ id: "s1", kind: "documentation", title: "Doc", publisher: "A", retrievedAt: "2026-12-01T00:00:00Z" },
+        { id: "s2", kind: "research", title: "Paper", publisher: "B", retrievedAt: "2026-12-01T00:00:00Z" }],
+      verification: "corroborated", confidence: 0.9,
+    } as any;
+    expect(validateKnowledgeCandidate(candidate)).toMatchObject({ accepted: false });
+  });
+
+  it("rejects malformed provenance URI and content hashes", () => {
+    const candidate = {
+      id: "k1", topic: "topic", claim: "claim", explanation: "explanation",
+      sources: [
+        { id: "s1", kind: "documentation", title: "A", publisher: "A", retrievedAt: "2026-12-01T00:00:00Z", uri: "http://example.org", contentHash: "bad" },
+        { id: "s2", kind: "research", title: "B", publisher: "B", retrievedAt: "2026-12-01T00:00:00Z" },
+      ],
+      verification: "corroborated", confidence: 0.9,
+    } as any;
+    expect(validateKnowledgeCandidate(candidate).reasons).toContain("incomplete_source_metadata");
+  });
+
+  it("rejects invalid review timestamps", () => {
+    const candidate = {
+      id: "k1", topic: "topic", claim: "claim", explanation: "explanation",
+      sources: [
+        { id: "s1", kind: "documentation", title: "A", publisher: "A", retrievedAt: "2026-12-01T00:00:00Z" },
+        { id: "s2", kind: "research", title: "B", publisher: "B", retrievedAt: "2026-12-01T00:00:00Z" },
+      ],
+      verification: "corroborated", confidence: 0.9, reviewedAt: "not-a-date",
+    } as any;
+    expect(validateKnowledgeCandidate(candidate).reasons).toContain("review_timestamp_invalid");
+  });
+
+  it("rejects jobs with unreasonable retry counts and oversized identifiers", () => {
+    const valid: LearningJob = { id: "j", topic: "t", status: "queued", attempts: 0, idempotencyKey: "k" };
+    expect(() => transitionLearningJob({ ...valid, attempts: 101 }, "claimed")).toThrow("learning_job_invalid");
+    expect(() => transitionLearningJob({ ...valid, id: "j".repeat(161) }, "claimed")).toThrow("learning_job_invalid");
+  });
+
+  it("bounds debate evidence and uncertainty payloads", () => {
+    const result = summarizeDebate([{
+      participant: "A", claim: "claim", evidenceSourceIds: Array.from({ length: 51 }, (_, i) => "s" + i), uncertainty: [],
+    } as any]);
+    expect(result.participantCount).toBe(0);
+    expect(summarizeDebate(Array.from({ length: 21 }, (_, i) => ({
+      participant: "p" + i, claim: "claim", evidenceSourceIds: ["s"], uncertainty: [],
+    }))).participantCount).toBe(20);
+  });
+
+  it("rejects role requests that exceed the supported teacher panel size", () => {
+    const teacher = { provider: "gemini", modelId: "m", enabled: true, role: "instructor" };
+    expect(selectTeacherPanel([teacher], ["instructor", "critic", "examiner", "reviewer", "instructor"] as any)).toEqual([]);
+  });
+
+  it("fails closed when a practical review batch exceeds its limit", () => {
+    const reviews = Array.from({ length: 21 }, (_, i) => ({
+      reviewerId: "r" + i, provider: i % 2 ? "gemini" : "openrouter", modelId: "m" + i,
+      score: 95, evidence: ["artifact"], majorConcerns: [], limitations: [],
+    }));
+    const summary = summarizePracticalReviews(reviews);
+    expect(summary.eligibleForHumanApproval).toBe(false);
+    expect(summary.reasons).toContain("too_many_practical_reviews");
+  });
+
+  it("rejects malformed retry policy objects without throwing a type error", () => {
+    expect(() => calculateLearningRetryDelay(1, null as any)).toThrow("invalid_learning_retry_policy");
+  });
+});
 
 function validAssessmentFixture(): string {
   return JSON.stringify({
