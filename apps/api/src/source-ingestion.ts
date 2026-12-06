@@ -25,10 +25,10 @@ function allowedHost(hostname: string, allowlist: string[]): boolean {
 }
 
 export function validateLearningSourceUrl(raw: string, allowlist: string[]): URL {
-  if (typeof raw !== "string" || raw.length > 2048) throw new Error("source_url_invalid");
+  if (typeof raw !== "string" || raw.length > 2048 || raw !== raw.trim() || /[\\\u0000-\u0020]/.test(raw)) throw new Error("source_url_invalid");
   let url: URL;
   try { url = new URL(raw); } catch { throw new Error("source_url_invalid"); }
-  if (url.protocol !== "https:" || url.username || url.password || url.port ||
+  if (url.protocol !== "https:" || url.username || url.password || url.port || url.href.length > 2048 ||
       url.hostname.startsWith("[") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(url.hostname) ||
       url.hostname.includes(":") || !allowedHost(url.hostname, allowlist)) {
     throw new Error("source_host_not_allowed");
@@ -44,6 +44,11 @@ function discardResponseBody(response: Response): void {
 
 async function readBounded(response: Response): Promise<string> {
   if (!response.body) throw new Error("source_empty_body");
+  const declaredLength = response.headers.get("content-length");
+  if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_BYTES)) {
+    discardResponseBody(response);
+    throw new Error("source_too_large");
+  }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -102,7 +107,7 @@ function extractText(raw: string, contentType: string): { title: string; content
     .replace(/\s+/g, " ").trim().slice(0, 300);
   const content = decodeHtmlEntities(raw
     .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|iframe|object|template)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+     .replace(/<(script|style|noscript|svg|iframe|object|template|head)[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/article|\/section)[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, " "))
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
@@ -172,10 +177,14 @@ export async function fetchLearningSources(
     return { sources: [], failures: [{ uri: "", error: "source_list_must_contain_1_to_5_urls" }] };
   }
   const allowlist = (allowlistValue ?? "").split(",").map(host => host.trim()).filter(Boolean);
+  if (allowlist.some(host => host.length > 253 || /[\/\s@?#]/.test(host))) {
+    return { sources: [], failures: rawUrls.map(uri => ({ uri: String(uri).slice(0, 2048), error: "source_allowlist_invalid" })) };
+  }
   if (!allowlist.length) {
     return { sources: [], failures: rawUrls.map(uri => ({ uri: String(uri).slice(0, 2048), error: "source_allowlist_not_configured" })) };
   }
-  const results = await Promise.all(rawUrls.map(url => fetchLearningSource(url as string, allowlist, fetcher)));
+  const uniqueUrls = [...new Set(rawUrls as string[])];
+  const results = await Promise.all(uniqueUrls.map(url => fetchLearningSource(url, allowlist, fetcher)));
   return {
     sources: results.flatMap(result => result.ok ? [result.source] : []),
     failures: results.flatMap(result => result.ok ? [] : [{ uri: result.uri, error: result.error }]),
