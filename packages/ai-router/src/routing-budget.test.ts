@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  admitRoutingUsage, classifyProviderFailure, cooldownWithJitter, createInMemoryAdmissionGate, createModelCircuitKey,
+  admitRoutingUsage, classifyProviderFailure, cooldownWithJitter, createBudgetAuditMetadata, createInMemoryAdmissionGate, createModelCircuitKey,
   createRoutingUsageIdempotencyKey, validateRoutingBudget,
 } from "./routing-budget";
 
@@ -69,6 +69,17 @@ describe("routing budgets and provider health policy", () => {
     const gate = createInMemoryAdmissionGate();
     expect(() => gate.tryAcquire("bad key", 1)).toThrow("provider_admission_input_invalid");
     expect(() => gate.tryAcquire("gemini:model-a", 0)).toThrow("provider_admission_input_invalid");
+  });
+
+  it("creates secret-free budget audit metadata and preserves unknown cost", () => {
+    const audit = createBudgetAuditMetadata("req-1", "policy-1", budget,
+      { inputTokens: 12, outputTokens: 7, reportedCostUsd: null },
+      { admitted: true, reason: "admitted" });
+    expect(audit).toMatchObject({
+      requestId: "req-1", policyVersion: "policy-1", inputTokens: 12, outputTokens: 7,
+      reportedCostUsd: null, costKnown: false, admission: "admitted",
+    });
+    expect(JSON.stringify(audit)).not.toMatch(/api[_-]?key|secret|token_value/i);
   });
 
 });
