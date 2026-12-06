@@ -1,11 +1,12 @@
 import { ENGINEERING_REQUIRED_RUNNER_COMMANDS, type VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
+import type { MantuAgentId } from "@mantu/orchestrator";
 import {
   computeEngineeringPatchSha256,
   evaluateEngineeringIndependentReview,
   type EngineeringReviewEvidence,
 } from "./engineering-review-gate.js";
 import {
-  validateEngineeringPatchSet,
+  validateEngineeringAgentPatchSet,
   validateEngineeringPatchTreeTargets,
   type EngineeringRepositoryTreeEntry,
 } from "./engineering-patch-policy.js";
@@ -54,6 +55,7 @@ export async function commitEngineeringPatchesToBranch(
   input: {
     branch: string;
     defaultBranch: string;
+    agentId: MantuAgentId;
     expectedHeadSha: string;
     patches: unknown;
     commitMessage: string;
@@ -77,7 +79,7 @@ export async function commitEngineeringPatchesToBranch(
     throw new Error("engineering_repository_commit_message_invalid");
   }
 
-  const patches = validateEngineeringPatchSet(input.patches);
+  const patches = validateEngineeringAgentPatchSet(input.agentId, input.patches);
   const patchSha256 = await computeEngineeringPatchSha256(patches, input.expectedHeadSha);
   if (!Array.isArray(input.runnerAttestations) || input.runnerAttestations.length < 1
     || input.runnerAttestations.length > 20
