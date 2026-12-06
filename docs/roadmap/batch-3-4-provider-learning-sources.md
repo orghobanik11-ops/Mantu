@@ -138,3 +138,7 @@ Status: execution scope for the next 75 tasks. The 600-task total remains provis
 - Added a typed provider admission interface and a bounded in-memory implementation in `routing-budget.ts`; its scope is explicitly one Worker isolate and it is not presented as a distributed limit. Tests cover saturation, release idempotency and malformed limits.
 - Request normalization now also rejects system messages placed after conversation messages.
 - Updated aggregate: **33 task scopes have implementation foundations**. Tasks 129 and 135–150 plus 156–175 remain open; implemented scopes still require CI and integration before acceptance.
+### Source freshness and review boundary foundations
+- Learning source contracts now calculate bounded freshness metadata and create owner/job-scoped review envelopes with canonical URI, required content hash, bounded excerpt, stable idempotency identity, audit action and explicit `contentTrust: "untrusted"`.
+- These are workflow contracts only; no discovery provider, database persistence, queue consumer or automatic knowledge promotion was added.
+- Aggregate implementation foundations: **40 task scopes** across Tasks 101–134 and 151–155/166/168–171/173–174. These are not accepted tasks until full validation and service integration.
