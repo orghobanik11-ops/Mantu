@@ -37,6 +37,13 @@ describe("Learning Cycle transaction-capable pool boundary", () => {
     await expect(connectLearningCycleClient(pool)).rejects.toThrow("learning_cycle_pool_client_invalid");
     expect(release).toHaveBeenCalledOnce();
   });
+
+  it("awaits asynchronous cleanup of a malformed acquired client", async () => {
+    let released = false;
+    const pool = { connect: async () => ({ release: async () => { await Promise.resolve(); released = true; } }) } as unknown as LearningCycleSqlPool;
+    await expect(connectLearningCycleClient(pool)).rejects.toThrow("learning_cycle_pool_client_invalid");
+    expect(released).toBe(true);
+  });
   it("validates a checked-out client and returns it", async () => {
     const pool = new Pool();
     const client = await connectLearningCycleClient(pool);
