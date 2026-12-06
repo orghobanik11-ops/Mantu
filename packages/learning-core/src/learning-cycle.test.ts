@@ -175,4 +175,11 @@ describe("Learning Cycle orchestration", () => {
    expect(validateCycleEvent(e,"owner-1")).toBe(true);
  });
 
+ it("clears the in-progress state when cancelling an active cycle", () => {
+   const a=beginCycleObjective(startLearningCycle(cycle(),"owner-1","e1",now).cycle,"owner-1","basics","e2",2,now).cycle;
+   const cancelled=cancelLearningCycle(a,"owner-1","e3",a.version,now).cycle;
+   expect(cancelled.status).toBe("cancelled"); expect(cancelled.objectives[0].status).toBe("ready");
+   expect(validateLearningCycle(cancelled).valid).toBe(true);
+ });
+
 });
