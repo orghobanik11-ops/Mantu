@@ -66,6 +66,32 @@ describe("provider environment isolation", () => {
   });
 });
 
+describe("native engineering run endpoints", () => {
+  it("requires authentication before creating durable runs", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/engineering/runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ goal: "Build Mantu" }),
+    }), {
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
+      ENGINEERING_DISPATCH_ENABLED: "true",
+      ENGINEERING_QUEUE: { send: vi.fn() },
+    } as any);
+    expect(response.status).toBe(401);
+    expect(createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("requires authentication before reading run progress", async () => {
+    const response = await worker.fetch(new Request(
+      "https://mantu.test/engineering/runs/22222222-2222-4222-8222-222222222222",
+    ), {
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
+    } as any);
+    expect(response.status).toBe(401);
+    expect(createDatabase).not.toHaveBeenCalled();
+  });
+});
+
 describe("native engineering plan endpoint", () => {
   it("requires an authenticated user", async () => {
     const response = await worker.fetch(new Request("https://mantu.test/engineering/plan", {
