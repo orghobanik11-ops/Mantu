@@ -131,7 +131,7 @@ describe("Learning Cycle transactional queue consumer", () => {
     expect(pool.statements).toHaveLength(0);
   });
   it("rejects oversized serialized messages before database access", async () => {
-    const pool = new FakePool(), message = delivery({ ...body, event: { ...body.event, note: "x".repeat(17_000) } });
+    const pool = new FakePool(), message = delivery(" ".repeat(17_000) + JSON.stringify(body));
     const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message,
       deadLetter: { send: vi.fn().mockResolvedValue(undefined) }, apply: vi.fn() });
     expect(result).toBe("dead_lettered");
