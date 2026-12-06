@@ -4,7 +4,7 @@
 
 The 11 provider secret slots exist in Cloudflare, but the deployed Worker is an older standalone diagnostic script and is not the current Mantu API router. The current GitHub branch contains the newer numbered-key router and an authenticated provider-verification endpoint, but that branch has not been deployed. Therefore, the 11 real credentials have **not** been live-verified.
 
-The multi-agent coding fleet is also not ready: Agent Relay exposes one offline ChatGPT identity, no launch targets are available, and neither Replicas nor Capy is connected in this workspace.
+The multi-agent coding fleet is also not ready: Agent Relay exposes one ChatGPT identity, no launch targets are available, and neither Replicas nor Capy is connected in this workspace.
 
 ## Cloudflare secret inventory
 
@@ -31,7 +31,7 @@ The GitHub branch `architecture/two-brain-foundation` contains the current API r
 - authenticated `POST /providers/verify`, which returns redacted per-key results;
 - xAI remains opt-in.
 
-The latest branch head after this audit report is `591e87174362c095f6f1c0fd202f76a109d3410c`; PR #5 remains Draft/Open, with 153 changed files, and has not been merged. The deployed Worker predates this branch's current implementation.
+The latest branch head after this audit report is `0e75ee642f4751e262fa2dbf8a1110e5e0f47014`; PR #5 remains Draft/Open, with 153 changed files, and has not been merged. The deployed Worker predates this branch's current implementation.
 
 ## Provider verification result
 
@@ -41,7 +41,7 @@ The deployment workflow is manual and requires repository secrets `CLOUDFLARE_AP
 
 ## Agent Relay and coding runtime
 
-- Relay roster: one identity, `chatgpt-mixed-up`, currently offline.
+- Relay roster: one identity, `chatgpt-mixed-up`, currently active/online at the latest roster check; no additional identities were listed.
 - Inbox check: no messages.
 - Shared-session transcript search for Mantu: no matches.
 - Live spawn targets for the Codex harness: none.
@@ -53,11 +53,11 @@ The 11 workstream roles in `docs/engineering/agent-team-operating-model.md` are 
 ## CI and source verification
 
 - PR #5: Draft/Open, 153 changed files.
-- Current head: `591e87174362c095f6f1c0fd202f76a109d3410c`.
-- Latest current-head GitHub Actions run: `47686466125`, conclusion `failure`.
-- The job returned no step summaries and no downloadable log (`logs_url: null`; GitHub returned `BlobNotFound` on the earlier job-log attempt). The earlier implementation-head run `47685829242` was rerun; its latest job response also had no steps/logs and remained failed.
+- Current head: `0e75ee642f4751e262fa2dbf8a1110e5e0f47014`.
+- Latest current-head GitHub Actions run: `47686495109`, conclusion `failure`.
+- The job returned no step summaries and no downloadable log (`logs_url: null`; GitHub returned `BlobNotFound` when the log was requested). The earlier implementation-head run `47685829242` was rerun; its latest job response also had no steps/logs and remained failed.
 - This is inconclusive runner evidence, not proof that TypeScript checks or unit tests ran and failed. It is also not evidence of a passing current-head test suite.
-- The repository has historical successful CI on earlier commits; those results do not validate the current head.
+- The repository has historical successful CI on earlier commits; those results do not validate the current head. The latest roster check found the sole Relay identity online, but the workspace still has zero launch targets for any harness.
 
 ## Activation blockers and safe next steps
 
