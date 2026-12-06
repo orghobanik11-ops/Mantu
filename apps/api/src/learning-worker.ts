@@ -34,6 +34,10 @@ export function startLearningLeaseHeartbeat(sql: LearningLeaseSql, jobId: string
   stop(): void;
   isLost(): boolean;
 } {
+  if (!UUID_RE.test(jobId) || !UUID_RE.test(ownerId) || typeof workerId !== "string" ||
+      !workerId.trim() || workerId.length > 128 || /[\\u0000-\\u001f\\u007f]/.test(workerId)) {
+    throw new Error("learning_heartbeat_identity_invalid");
+  }
   let stopped = false;
   let inFlight = false;
   let lost = false;
