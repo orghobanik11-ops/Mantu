@@ -180,7 +180,8 @@ export function validateCycleEvent(input: unknown, expectedOwnerId: string): boo
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const e = input as CycleEvent;
   const objectiveEvent = ["objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled"].includes(e.type);
-  return validId(expectedOwnerId) && e.ownerId === expectedOwnerId && validId(e.id) && validId(e.cycleId) && ["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"].includes(e.type) && validDate(e.occurredAt) && (objectiveEvent ? validId(e.objectiveId) : e.objectiveId === undefined);
+  const optionalObjectiveEvent = ["started", "completed"].includes(e.type);
+  return validId(expectedOwnerId) && e.ownerId === expectedOwnerId && validId(e.id) && validId(e.cycleId) && ["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"].includes(e.type) && validDate(e.occurredAt) && (objectiveEvent ? validId(e.objectiveId) : optionalObjectiveEvent ? (e.objectiveId === undefined || validId(e.objectiveId)) : e.objectiveId === undefined);
 }
 
 /** Reopens an explicitly blocked objective only after every prerequisite has completed. */
@@ -244,11 +245,12 @@ export function validateCycleCommandEnvelope(input: unknown, expectedOwnerId: st
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const command = input as CycleCommandEnvelope;
   const objectiveEvent = ["objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled"].includes(command.type);
+  const optionalObjectiveEvent = ["started", "completed"].includes(command.type);
   const knownType = ["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"].includes(command.type);
   return validId(expectedOwnerId) && command.ownerId === expectedOwnerId &&
     validId(command.cycleId) && validId(command.eventId) && Number.isSafeInteger(command.expectedVersion) &&
     command.expectedVersion >= 1 && knownType && validDate(command.occurredAt) &&
-    (objectiveEvent ? validId(command.objectiveId) : command.objectiveId === undefined);
+    (objectiveEvent ? validId(command.objectiveId) : optionalObjectiveEvent ? (command.objectiveId === undefined || validId(command.objectiveId)) : command.objectiveId === undefined);
 }
 
 /** A stable key for a unique owner/cycle/event tuple; persistence must enforce uniqueness. */
