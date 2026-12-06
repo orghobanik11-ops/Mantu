@@ -39,7 +39,7 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
       try {
         await client.query("begin");
         began = true;
-        await client.query("set local transaction isolation level read committed");
+        await client.query("set transaction isolation level read committed");
         const unit: LearningCycleUnitOfWork = {
           async getCycleForUpdate(ownerId, cycleId) {
             assertUuid(ownerId, "owner_id");
