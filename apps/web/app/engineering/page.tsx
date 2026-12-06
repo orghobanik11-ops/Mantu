@@ -104,14 +104,14 @@ export default function EngineeringAgentPage() {
         <div>
           <Link href="/learning" style={{ color: "inherit", opacity: .7, display: "inline-flex", gap: 6, alignItems: "center", fontSize: 13, textDecoration: "none" }}><ArrowLeft size={15} /> Learning Master</Link>
           <h1 style={{ fontSize: 28, margin: "12px 0 4px", display: "flex", gap: 9, alignItems: "center" }}><Bot /> Engineering Agent</h1>
-          <p style={{ opacity: .65, margin: 0, fontSize: 13 }}>Durable task planning, checkpoints and owner-controlled run lifecycle.</p>
+          <p style={{ opacity: .65, margin: 0, fontSize: 13 }}>Eleven scoped specialists, durable task records and owner-only progress.</p>
         </div>
         <button onClick={() => void load()} disabled={loading || busy} style={actionStyle}><RefreshCw size={14} style={{ verticalAlign: "middle", marginRight: 6 }} />Refresh</button>
       </header>
 
       <aside style={{ ...panel, borderColor: "rgba(220,170,90,.35)" }}>
         <strong style={{ fontSize: 13 }}>Execution boundary</strong>
-        <p style={{ fontSize: 12, lineHeight: 1.6, opacity: .75, marginBottom: 0 }}>This release saves validated plans and ready tasks to a durable database outbox. Eleven specialist tasks and their outbox records are saved durably. Queue dispatch is gated off until the isolated coding runner, signed test evidence and independent review path are fully connected. Creating a run does not execute code or change the repository. Merge, production deployment and database promotion remain manual-approval-only.</p>
+        <p style={{ fontSize: 12, lineHeight: 1.6, opacity: .75, marginBottom: 0 }}>This release saves eleven scoped specialist tasks and their outbox records durably. Queue dispatch is gated off until the isolated coding runner, signed test evidence and independent review path are fully connected. Creating a run does not execute code or change the repository. Merge, production deployment and database promotion remain manual-approval-only.</p>
       </aside>
 
       {error && <div role="alert" style={{ ...panel, color: "#ffaaa8" }}>{error}</div>}
@@ -126,7 +126,7 @@ export default function EngineeringAgentPage() {
           <label style={{ display: "grid", gap: 5, fontSize: 12 }}>Work branch<input required value={workBranch} onChange={event => setWorkBranch(event.target.value)} style={field} /></label>
         </div>
         
-        <button type="submit" disabled={busy} style={{ ...actionStyle, background: "#334155", justifySelf: "start", padding: "10px 15px" }}>{busy ? "Saving…" : "Save durable plan"}</button>
+        <button type="submit" disabled={busy} style={{ ...actionStyle, background: "#334155", justifySelf: "start", padding: "10px 15px" }}>{busy ? "Saving…" : "Create 11-agent run"}</button>
       </form>
 
       <section style={{ display: "grid", gap: 12 }}>
@@ -138,7 +138,8 @@ export default function EngineeringAgentPage() {
               <div style={{ fontSize: 11, opacity: .6, marginTop: 5 }}>{run.repository} · {run.base_ref} → {run.work_branch}</div>
               <div style={{ fontSize: 12, marginTop: 8 }}>Status: <strong>{run.status}</strong> · Tasks: {run.tasks_completed} completed / {run.tasks_failed} failed · Budget: {run.budget_used}/{run.max_provider_cost}</div>
             </div>
-            <span style={{ fontSize: 11, opacity: .65 }}>Dispatch gated</span>         </div>
+            <span style={{ fontSize: 11, opacity: .65 }}>Dispatch gated</span>
+          </div>
           <div style={{ display: "grid", gap: 7, marginTop: 12 }}>
             {(run.tasks ?? []).map(task => <div key={task.id} style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12 }}>
               <span>{task.sequence + 1}. {task.title}<small style={{ display: "block", opacity: .55 }}>{task.agent_id ?? "specialist"}</small></span><span style={{ opacity: .65, whiteSpace: "nowrap" }}>{task.status} · {task.attempts}/{task.max_attempts}</span>
