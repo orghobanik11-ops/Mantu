@@ -145,4 +145,40 @@ describe("Learning Master source ingestion safety", () => {
     expect(result.sources).toHaveLength(1);
   });
 
+
+  it("omits hidden HTML sections from extracted learning text", async () => {
+    const fetcher = vi.fn(async () => new Response(
+      "<html><head><title>Visible</title></head><body>" +
+      "<div hidden>SECRET HIDDEN " + "x".repeat(100) + "</div>" +
+      "<section aria-hidden='true'>SECRET ARIA " + "x".repeat(100) + "</section>" +
+      "<p style='display:none'>SECRET CSS " + "x".repeat(100) + "</p>" +
+      "<p>" + "Visible learning content. ".repeat(8) + "</p></body></html>",
+      { headers: { "content-type": "text/html" } },
+    ));
+    const result = await fetchLearningSource("https://docs.example.org/hidden", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.source.content).not.toContain("SECRET");
+      expect(result.source.content).toContain("Visible learning content");
+    }
+  });
+
+  it("rejects malformed DNS allowlist labels", async () => {
+    for (const allowlist of ["-bad.example", "bad_.example", "bad..example", "a".repeat(64) + ".example"]) {
+      const result = await fetchLearningSources(["https://docs.example.org/"], allowlist);
+      expect(result.failures[0]?.error).toBe("source_allowlist_invalid");
+    }
+  });
+
+  it("deduplicates source URLs after fragment normalization", async () => {
+    const fetcher = vi.fn(async () => new Response("<p>" + "Learning material. ".repeat(10) + "</p>", { headers: { "content-type": "text/html" } }));
+    const result = await fetchLearningSources(
+      ["https://docs.example.org/a#one", "https://docs.example.org/a#two"],
+      "docs.example.org",
+      fetcher as any,
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(result.sources).toHaveLength(1);
+  });
+
 });
