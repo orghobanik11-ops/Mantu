@@ -628,7 +628,7 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - Added `apps/api/src/learning-cycle-pool-probe.ts`: a read-only transaction capability probe that checks read-committed isolation, PostgreSQL version 10+, transaction advisory locks, rollback and client release. It does not touch application tables and emits only bounded failure reasons.
 - Added `apps/api/src/learning-cycle-pool-probe.test.ts` with 15 authored test cases for success, malformed Pool, connection/begin failures, isolation/version rejection, advisory-lock failure, rollback failure, release behavior and no application-table access.
 - Added `apps/api/src/learning-cycle-runtime-gate.ts`: a pure fail-closed activation checklist requiring the Pool probe, both migrations, queue binding, wired consumer, verified non-production deployment, configured database secret and end-to-end delivery evidence.
-- Added `apps/api/src/learning-cycle-runtime-gate.test.ts` with 17 authored test cases for every blocker, all-prerequisite success, deterministic blocker ordering, defensive behavior and secret-free output.
+- Added `apps/api/src/learning-cycle-runtime-gate.test.ts` with 16 authored test cases for every blocker, all-prerequisite success, deterministic blocker ordering, defensive behavior and secret-free output.
 - Added `docs/architecture/learning-cycle-worker-runtime-gate.md` documenting the difference between a compatible TypeScript interface and a real Worker-compatible database driver, the required session/concurrency checks, and activation prerequisites.
 
 ### Acceptance status and limits
