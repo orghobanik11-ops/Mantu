@@ -1,8 +1,7 @@
 import type { CycleOutboxRecord, LearningCycleRepository, LearningCycleUnitOfWork, StoredCycleEvent } from "@mantu/learning-core";
 import type { CycleEvent, LearningCycle } from "@mantu/learning-core";
-import { connectLearningCycleClient, releaseLearningCycleClient, withLearningCycleTransaction, type LearningCycleSqlClient, type LearningCycleSqlPool } from "./learning-cycle-pool";
+import { connectLearningCycleClient, releaseLearningCycleClient, withLearningCycleTransaction, type LearningCycleSqlPool } from "./learning-cycle-pool";
 
-type SqlClient = LearningCycleSqlClient;
 export type NeonTransactionalPool = LearningCycleSqlPool;
 type CycleRow = { aggregate: unknown };
 type EventRow = { event: unknown; command_fingerprint: string };
@@ -33,6 +32,7 @@ export function createNeonLearningCycleRepository(pool: NeonTransactionalPool): 
   if (!pool || typeof pool.connect !== "function") throw new Error("learning_cycle_pool_invalid");
   return {
     async transaction<T>(work: (unit: LearningCycleUnitOfWork) => Promise<T>): Promise<T> {
+      if (typeof work !== "function") throw new Error("learning_cycle_repository_callback_invalid");
       return withLearningCycleTransaction(pool, async client => {
         const unit: LearningCycleUnitOfWork = {
           async getCycleForUpdate(ownerId, cycleId) {
