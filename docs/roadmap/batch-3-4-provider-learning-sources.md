@@ -110,3 +110,22 @@ Status: execution scope for the next 75 tasks. The 600-task total remains provis
 - Existing provider router already supports Gemini, xAI and OpenRouter, per-key cooldowns, fallback, and reported usage metadata. The first implementation work should extend rather than replace it.
 - Existing Learning source ingestion already enforces exact host allowlisting, HTTPS-only URLs, redirect rejection, bounded streaming, timeouts, extraction, hashing and safe errors. Tasks 151–175 should build on that implementation rather than create a second fetcher.
 - No production secrets, migrations, paid-provider opt-ins, merges or deployments are authorized by this roadmap.
+
+## Current implementation snapshot — 2026-12-06
+
+### Provider/model policy foundations added
+- `packages/ai-router/src/provider-policy.ts` adds typed provider/model descriptors, a secret-free default catalog for Gemini, xAI and OpenRouter, explicit xAI opt-in metadata, closed capability vocabulary, catalog validation, bounded request normalization, provider allow/deny policy, policy version propagation, and strict catalog model resolution.
+- `packages/ai-router/src/index.ts` now applies request normalization before any provider call. Malformed roles, missing user messages, control characters, oversized messages, invalid numeric settings and disallowed manual provider choices fail before network activity.
+- `packages/ai-router/src/provider-policy.test.ts` adds catalog, endpoint, capability, request-boundary and strict model-resolution tests. `packages/ai-router/src/index.test.ts` adds runtime admission regressions.
+
+### Learning source-discovery foundations added
+- `packages/learning-core/src/source-discovery.ts` adds bounded discovery request validation, source-kind/trust vocabularies, canonical HTTPS URL identity, metadata normalization, retrieval timestamp validation and duplicate URL/content-hash suppression.
+- New sources default to `unreviewed`; canonicalization does not fetch content, assert factual correctness or promote trust.
+- `packages/learning-core/src/source-discovery.test.ts` covers malformed requests, URL safety, canonical identity, trust defaults and duplicate suppression.
+
+### Honest progress accounting
+- Implementation foundations now exist for **21 task scopes** across Tasks 101–120 and 151–155. This is not 21 accepted tasks: validation has not yet run on this branch head, and some scopes are only partially covered.
+- Tasks 121–150 (budgeting, admission control, circuit breakers, evaluation and operational telemetry) remain open.
+- Tasks 156–175 (discovery adapters, owner limits, fetch-to-job binding, evidence persistence and review queue) remain open; the existing allowlist fetcher is reused rather than duplicated.
+- No production migration, paid-provider opt-in, secret configuration, merge or deployment was performed.
+- Current branch head after these changes: `f2efb1ace005b75c761d61610bfc6f8e25fb788d`. Pull-request workflow lookup returned no run for this head. The new and existing tests are authored but **not run / not verified**.
