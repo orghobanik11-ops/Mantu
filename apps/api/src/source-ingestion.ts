@@ -101,25 +101,25 @@ function decodeHtmlEntities(value: string): string {
 
 function cleanExtractedText(value: string): string {
   // Keep ordinary whitespace while removing NUL and non-printing C0/C1 controls.
-  return value.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]/g, "");
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, "");
 }
 
 function extractText(raw: string, contentType: string): { title: string; content: string } {
   if (contentType.includes("text/plain")) {
-    const content = raw.replace(/\r/g, "").trim();
+    const content = cleanExtractedText(raw.replace(/\r/g, "")).trim();
     return { title: "", content };
   }
   const titleRaw = raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "";
-  const title = decodeHtmlEntities(titleRaw.replace(/<[^>]*>/g, " "))
-    .replace(/\s+/g, " ").trim().slice(0, 300);
-  const content = decodeHtmlEntities(raw
+  const title = cleanExtractedText(decodeHtmlEntities(titleRaw.replace(/<[^>]*>/g, " "))
+    .replace(/\s+/g, " ").trim().slice(0, 300));
+  const content = cleanExtractedText(decodeHtmlEntities(raw
     .replace(/<!--[\s\S]*?-->/g, " ")
-     .replace(/<(script|style|noscript|svg|iframe|object|template|head)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(script|style|noscript|svg|iframe|object|template|head)[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<[a-z][a-z0-9]*\b(?=[^>]*(?:\shidden(?:\s|=|>)|\saria-hidden\s*=\s*(?:"true"|'true'|true)|\sstyle\s*=\s*(?:"[^"]*display\s*:\s*none|'[^']*display\s*:\s*none)))[^>]*>[\s\S]*?<\/[a-z][a-z0-9]*\s*>/gi, " ")
     .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/article|\/section)[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, " "))
-    .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
-  return { title: cleanExtractedText(title), content: safeContent };
+    .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim());
+  return { title, content };
 }
 
 export async function fetchLearningSource(
