@@ -36,7 +36,7 @@ describe("Learning Master practical practice and feedback engine", () => {
   it("rejects invalid rubric totals", () => { expect(validatePracticeExercise({ ...exercise, criteria: exercise.criteria.map(c => ({ ...c, weight: 40 })) }).valid).toBe(false); });
   it("rejects self-referential objective prerequisites", () => { expect(validatePracticeExercise({ ...exercise, prerequisites: ["objective-1"] }).valid).toBe(false); });
   it("creates an owner-scoped attempt with a default attempt number", () => {
-    expect(createPracticeAttempt({ ...attempt, state: undefined as never })).toMatchObject({ state: "assigned", attemptNumber: 1 });
+    expect(createPracticeAttempt({ ...attempt })).toMatchObject({ state: "assigned", attemptNumber: 1 });
   });
   it("rejects an invalid attempt identity", () => { expect(() => createPracticeAttempt({ ...attempt, ownerId: "bad owner" })).toThrow("practice_attempt_invalid"); });
   it("allows only declared practice lifecycle transitions", () => { expect(transitionPracticeAttempt(attempt, "in_progress").state).toBe("in_progress"); });
