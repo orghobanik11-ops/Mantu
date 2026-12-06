@@ -45,7 +45,7 @@ The specialist queue workers currently execute model calls and save their findin
 
 ## Validation status
 
-- The latest `Mantu CI` workflow (run `47691978999`) failed before any step started (`steps: []`); no source test or build command ran, so there is no test result for the latest code.
+- The latest `Mantu CI` workflow (run `47692232520`) failed before any step started (`steps: []`); no source test or build command ran, so there is no test result for the latest code.
 - Earlier CI runs failed before any step started (`steps: []`). That is runner/CI infrastructure evidence, not a passing test run or a source-code diagnosis.
 - The latest commits add unit tests for durable run creation, canonical agent-scope validation, owner-scoped progress reads, lease metadata, and protected checkpoint fields; these tests remain unverified until CI gets a functioning runner.
 
