@@ -118,6 +118,11 @@ export default {
       const identity = await authenticatedUser(request);
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
+      if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+        return json({ error: "content_type_must_be_json" }, 415);
+      }
+      const declaredLength = Number(request.headers.get("content-length"));
+      if (Number.isFinite(declaredLength) && declaredLength > 16_384) return json({ error: "request_body_too_large" }, 413);
       let body: { goal?: unknown; repository?: unknown; base_ref?: unknown; work_branch?: unknown };
       try { body = await request.json() as typeof body; }
       catch { return json({ error: "invalid_json" }, 400); }
@@ -143,8 +148,8 @@ export default {
             }),
           },
         }, 202);
-      } catch (error) {
-        return json({ error: safeError(error) }, 400);
+      } catch {
+        return json({ error: "engineering_run_creation_unavailable" }, 503);
       }
     }
 
