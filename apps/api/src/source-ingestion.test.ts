@@ -320,4 +320,142 @@ describe("Learning Master source ingestion safety", () => {
     if (result.ok) expect(result.source.uri).toBe("https://docs.example.org/lesson");
   });
 
+
+  it("removes NUL and non-printing control characters from plain text", async () => {
+    const fetcher = vi.fn(async () => new Response("Useful\u0000 learning\u0001 material. ".repeat(8), { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/control", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.content).not.toMatch(/[\u0000-\u001F\u007F-\u009F]/);
+  });
+
+  it("removes control characters from HTML text and title", async () => {
+    const fetcher = vi.fn(async () => new Response("<title>Safe\u0000 title</title><p>" + "Learning\u0001 material. ".repeat(8) + "</p>", { headers: { "content-type": "text/html" } }));
+    const result = await fetchLearningSource("https://docs.example.org/control-html", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.source.title).toBe("Safe title");
+      expect(result.source.content).not.toMatch(/[\u0000-\u001F\u007F-\u009F]/);
+    }
+  });
+
+  it("preserves ordinary tabs and line breaks in plain text", async () => {
+    const text = ("Lesson one.\n\tLesson two. " + "Useful details. ".repeat(8));
+    const fetcher = vi.fn(async () => new Response(text, { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/whitespace", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.content).toContain("\n\t");
+  });
+
+  it("returns a specific error for a missing response body", async () => {
+    const fetcher = vi.fn(async () => new Response(null, { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/no-body", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_empty_body" });
+  });
+
+  it("returns a specific empty-body error for HTTP 204", async () => {
+    const fetcher = vi.fn(async () => new Response(null, { status: 204, headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/no-content", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_empty_body" });
+  });
+
+  it("classifies a timeout without exposing provider error details", async () => {
+    const fetcher = vi.fn(async () => { throw new DOMException("private socket detail", "TimeoutError"); });
+    const result = await fetchLearningSource("https://docs.example.org/timeout-class", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_fetch_timeout" });
+    expect(JSON.stringify(result)).not.toContain("private socket detail");
+  });
+
+  it("classifies an aborted upstream request as a timeout", async () => {
+    const fetcher = vi.fn(async () => { throw new DOMException("request aborted", "AbortError"); });
+    const result = await fetchLearningSource("https://docs.example.org/aborted", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_fetch_timeout" });
+  });
+
+  it.each([400, 401, 403, 404, 429, 500, 502, 503])("returns a safe HTTP error for status %s", async status => {
+    const fetcher = vi.fn(async () => new Response("private upstream body", { status, headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/http-" + status, ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_http_error" });
+    expect(JSON.stringify(result)).not.toContain("private upstream body");
+  });
+
+  it.each([301, 302, 303, 307, 308])("rejects redirect status %s", async status => {
+    const fetcher = vi.fn(async () => new Response(null, { status, headers: { location: "https://other.example.net/" } }));
+    const result = await fetchLearningSource("https://docs.example.org/redirect-" + status, ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_redirect_rejected" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts a plain-text content type with charset parameters", async () => {
+    const fetcher = vi.fn(async () => new Response("Learning content. ".repeat(8), { headers: { "content-type": "text/plain; charset=utf-8" } }));
+    const result = await fetchLearningSource("https://docs.example.org/charset", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.contentType).toBe("text/plain");
+  });
+
+  it("rejects XML content that is not declared as XHTML", async () => {
+    const fetcher = vi.fn(async () => new Response("<root>" + "Learning material. ".repeat(8) + "</root>", { headers: { "content-type": "application/xml" } }));
+    const result = await fetchLearningSource("https://docs.example.org/xml", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_content_type_unsupported" });
+  });
+
+  it("rejects a response with no content type", async () => {
+    const fetcher = vi.fn(async () => new Response("Learning material. ".repeat(8)));
+    const result = await fetchLearningSource("https://docs.example.org/no-type", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_content_type_unsupported" });
+  });
+
+  it("does not leak stream reader failures", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.error(new Error("internal stream stack")); },
+    });
+    const fetcher = vi.fn(async () => new Response(body, { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/stream-error", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_fetch_failed" });
+    expect(JSON.stringify(result)).not.toContain("internal stream stack");
+  });
+
+  it("produces a stable content hash for identical normalized text", async () => {
+    const fetcher = vi.fn(async () => new Response("Same lesson. ".repeat(10), { headers: { "content-type": "text/plain" } }));
+    const first = await fetchLearningSource("https://docs.example.org/hash-one", ["docs.example.org"], fetcher as any);
+    const second = await fetchLearningSource("https://docs.example.org/hash-two", ["docs.example.org"], fetcher as any);
+    expect(first.ok && second.ok).toBe(true);
+    if (first.ok && second.ok) expect(first.source.contentHash).toBe(second.source.contentHash);
+  });
+
+  it("hashes sanitized content rather than raw control bytes", async () => {
+    const clean = vi.fn(async () => new Response("Lesson content. ".repeat(10), { headers: { "content-type": "text/plain" } }));
+    const dirty = vi.fn(async () => new Response("Lesson\u0000 content. ".repeat(10), { headers: { "content-type": "text/plain" } }));
+    const first = await fetchLearningSource("https://docs.example.org/hash-clean", ["docs.example.org"], clean as any);
+    const second = await fetchLearningSource("https://docs.example.org/hash-dirty", ["docs.example.org"], dirty as any);
+    expect(first.ok && second.ok).toBe(true);
+    if (first.ok && second.ok) expect(first.source.contentHash).toBe(second.source.contentHash);
+  });
+
+  it("never calls the fetcher for a URL containing encoded line breaks in its host", async () => {
+    const fetcher = vi.fn();
+    const result = await fetchLearningSource("https://docs%0a.example.org/lesson", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("keeps the original canonical URI in a timeout failure", async () => {
+    const fetcher = vi.fn(async () => { throw new DOMException("timed out", "TimeoutError"); });
+    const result = await fetchLearningSource("https://DOCS.EXAMPLE.ORG./lesson#part", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, uri: "https://docs.example.org/lesson", error: "source_fetch_timeout" });
+  });
+
+  it("uses a generic safe failure for non-timeout exceptions", async () => {
+    const fetcher = vi.fn(async () => { throw new Error("authorization header leaked"); });
+    const result = await fetchLearningSource("https://docs.example.org/network", ["docs.example.org"], fetcher as any);
+    expect(result).toMatchObject({ ok: false, error: "source_fetch_failed" });
+    expect(JSON.stringify(result)).not.toContain("authorization header");
+  });
+
+  it("removes control characters before applying the minimum extracted-text check", async () => {
+    const fetcher = vi.fn(async () => new Response("\u0000\u0001\u0002" + "Learning material. ".repeat(8), { headers: { "content-type": "text/plain" } }));
+    const result = await fetchLearningSource("https://docs.example.org/minimum", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.source.content).toBe("Learning material. ".repeat(8).trim());
+  });
+
 });
