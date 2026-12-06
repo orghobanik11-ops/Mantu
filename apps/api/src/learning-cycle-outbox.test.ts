@@ -10,7 +10,8 @@ class OutboxPool implements LearningCycleOutboxPool {
     return {
       query: async <Row = Record<string, unknown>>(text: string, values?: unknown[]) => {
         this.statements.push({ text, values });
-        if (text.includes("returning outbox.id")) return { rows: this.claimedRows as Row[], rowCount: this.claimedRows.length };\n        if (text.includes("delivery_attempts_exhausted")) return { rows: [], rowCount: 0 };
+        if (text.includes("returning outbox.id")) return { rows: this.claimedRows as Row[], rowCount: this.claimedRows.length };
+        if (text.includes("delivery_attempts_exhausted")) return { rows: [], rowCount: 0 };
         return { rows: [], rowCount: this.affectedRows };
       },
       release: () => { this.releases++; },
