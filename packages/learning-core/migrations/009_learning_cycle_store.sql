@@ -24,7 +24,7 @@ create table if not exists learning.learning_cycle_events (
   owner_user_id uuid not null,
   cycle_id uuid not null,
   event_id uuid not null,
-  event_type text not null check (event_type in ('started','paused','resumed','objective_started','objective_completed','objective_blocked','objective_retried','completed','cancelled')),
+  event_type text not null check (event_type in ('started','paused','resumed','objective_started','objective_completed','objective_blocked','objective_unblocked','objective_retry_scheduled','completed','cancelled')),
   occurred_at timestamptz not null,
   event jsonb not null check (jsonb_typeof(event) = 'object'),
   command_fingerprint text not null check (length(command_fingerprint) between 1 and 1024),
