@@ -377,3 +377,44 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - The command and event helpers do not authenticate owners, persist state, enforce database uniqueness, provide transactions/distributed locks, or atomically write an outbox. These remain mandatory API/repository work.
 - No database migration, API route, scheduler, queue consumer, provider activation, secret change, deployment, PR merge or CI bypass was performed.
 - A successful CI run and independent review are still required before acceptance.
+## Batch 12 — Tasks 351–375: Learning Cycle transactional repository boundary
+
+351. Define a framework-neutral transactional Learning Cycle repository port.
+352. Require owner-scoped aggregate reads under a transaction/lock.
+353. Add persisted event lookup before executing a command.
+354. Build a stable command fingerprint including expected version and timestamp.
+355. Reject reuse of an event ID for a different command fingerprint.
+356. Bind command execution to the authenticated owner supplied by the server.
+357. Reject stale aggregate versions before invoking domain transition logic.
+358. Validate lifecycle and command preconditions before transition execution.
+359. Validate transition result aggregate identity and ownership.
+360. Require exactly one aggregate-version increment per accepted command.
+361. Validate persisted event owner, cycle and command identity.
+362. Validate event type and objective identity against the command.
+363. Canonicalize and validate event timestamps against the command.
+364. Define an expected-version compare-and-swap aggregate write contract.
+365. Append the domain event in the same transaction as the aggregate update.
+366. Insert an idempotent outbox record in the same transaction.
+367. Require rollback when event or outbox persistence fails.
+368. Return exact duplicate commands as replays without rerunning domain logic.
+369. Reject corrupted persisted event data during replay.
+370. Bind outbox delivery identity to owner, cycle and event.
+371. Return defensive aggregate copies from command execution.
+372. Define a bounded owner-scoped event-history page request.
+373. Validate keyset pagination cursors and limits.
+374. Document SQL uniqueness, row-lock/CAS, RLS and at-least-once outbox delivery requirements.
+375. Record the remaining real-adapter, database and concurrency integration acceptance work.
+
+### Implementation evidence
+
+- Added `packages/learning-core/src/learning-cycle-store.ts` with a transaction/unit-of-work repository port, command fingerprinting, owner-scoped command orchestration, optimistic-version/lifecycle checks, transition-result validation, event append and outbox insertion contracts, exact replay short-circuiting, corrupted-event rejection and bounded event-page request validation.
+- The orchestration validates that aggregate, event and outbox writes occur through one repository transaction. Event/outbox persistence failures throw so a conforming adapter must roll back all writes.
+- Added `packages/learning-core/src/learning-cycle-store.test.ts` with 25 authored tests using an in-memory transactional fake, including replay, owner mismatch, stale version, CAS failure, event/outbox rollback, malformed command and cursor cases.
+- Exported the store contracts from `packages/learning-core/src/index.ts` and added `docs/architecture/learning-cycle-store-adapter.md` with the required database transaction sequence and constraints.
+
+### Acceptance status and limits
+
+- **25/25 task scopes have implementation/test/documentation foundations recorded; they are not 25 accepted or database-verified tasks.** The 25 test cases are authored but have not been executed in this connected workflow.
+- No concrete Neon adapter, SQL migration, database unique constraint, RLS policy, API route, outbox dispatcher or queue consumer is included. The repository interface documents requirements; it does not itself make an arbitrary adapter transactional.
+- The in-memory fake verifies orchestration and rollback expectations only. It does not prove database isolation, concurrent duplicate behavior or production security.
+- No migration, provider activation, secret change, deployment, PR merge or CI bypass was performed. A successful CI run, real database integration tests and independent review remain required.
