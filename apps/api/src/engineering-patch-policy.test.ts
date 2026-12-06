@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateEngineeringPatchSet, validateEngineeringPatchTreeTargets } from "./engineering-patch-policy.js";
+import { validateEngineeringPatchSet, validateEngineeringPatchTreeTargets, validateEngineeringAgentPatchSet } from "./engineering-patch-policy.js";
 
 describe("engineering repository patch policy", () => {
   it("accepts bounded source and documentation changes", () => {
@@ -74,6 +74,21 @@ describe("engineering repository patch policy", () => {
     expect(() => validateEngineeringPatchSet([
       { path: "apps/api/src/main.ts", operation: "add", content: "", force: true },
     ])).toThrow("engineering_patch_fields_invalid");
+  });
+
+  it("enforces specialist-owned file scopes after general patch validation", () => {
+    expect(validateEngineeringAgentPatchSet("backend_api", [
+      { path: "apps/api/src/routes/chat.ts", operation: "add", content: "export {};" },
+    ])).toHaveLength(1);
+    expect(() => validateEngineeringAgentPatchSet("backend_api", [
+      { path: "apps/web/app/page.tsx", operation: "update", content: "export {};" },
+    ])).toThrow("engineering_patch_outside_agent_scope");
+    expect(validateEngineeringAgentPatchSet("agent_runtime", [
+      { path: "packages/orchestrator/src/runtime.ts", operation: "add", content: "export {};" },
+    ])).toHaveLength(1);
+    expect(() => validateEngineeringAgentPatchSet("devops_deployment", [
+      { path: "docs/operations/runbook.md", operation: "add", content: "# Runbook" },
+    ])).toThrow("engineering_patch_outside_agent_scope");
   });
 
   it("rejects trailing-dot paths that normalize ambiguously on Windows", () => {
