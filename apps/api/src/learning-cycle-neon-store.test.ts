@@ -166,4 +166,17 @@ describe("Neon Learning Cycle adapter", () => {
     await expect(listNeonLearningCycleEvents(pool, { ownerId: owner, cycleId: cycle, limit: 10 })).rejects.toThrow("learning_cycle_event_identity_corrupt");
     expect(pool.released).toBe(1);
   });
+
+  it("returns a stable error for null event records", async () => {
+    const pool = new FakePool(), repository = createNeonLearningCycleRepository(pool);
+    await expect(repository.transaction(unit => unit.appendEvent(null as never))).rejects.toThrow("learning_cycle_event_record_invalid");
+  });
+  it("returns a stable error for null outbox records", async () => {
+    const pool = new FakePool(), repository = createNeonLearningCycleRepository(pool);
+    await expect(repository.transaction(unit => unit.insertOutbox(null as never))).rejects.toThrow("learning_cycle_outbox_record_invalid");
+  });
+  it("returns a stable error for malformed next aggregates", async () => {
+    const pool = new FakePool(), repository = createNeonLearningCycleRepository(pool);
+    await expect(repository.transaction(unit => unit.saveCycle(owner, cycle, 1, null as never))).rejects.toThrow("learning_cycle_save_identity_invalid");
+  });
 });
