@@ -437,3 +437,5 @@ export * from "./skill-publication";
 export * from "./learning-practice";
 
 export * from "./learner-profile";
+
+export * from "./learning-cycle";
