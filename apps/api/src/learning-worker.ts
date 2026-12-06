@@ -1,6 +1,6 @@
 import { chat, type RouterEnv } from "@mantu/ai-router";
 import { createDatabase } from "@mantu/db";
-import { calculateLearningRetryDelay, parseAssessmentDraft, selectTeacherPanel } from "@mantu/learning-core";
+import { calculateLearningRetryDelay, parseAssessmentDraft, prepareSourceEvidenceBatch, selectTeacherPanel, serializeUntrustedSourceMaterial } from "@mantu/learning-core";
 import { fetchLearningSources } from "./source-ingestion.js";
 
 type LearningMessage = { job_id: string; owner_user_id: string };
@@ -281,9 +281,14 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
       const sourceFetch = jobType === "ingest"
         ? await fetchLearningSources(input.sources, env.LEARNING_SOURCE_HOSTS)
         : { sources: [], failures: [] };
-      const sourceMaterial = sourceFetch.sources.map((source, index) =>
-        `SOURCE ${index + 1}: ${source.title} (${source.uri}; publisher: ${source.publisher})\n${source.content.slice(0, 12000)}`
-      ).join("\n\n");
+      const sourceMaterial = serializeUntrustedSourceMaterial(prepareSourceEvidenceBatch(
+        sourceFetch.sources.map((source, index) => ({
+          id: `source-${index + 1}-${source.contentHash.slice(0, 16)}`,
+          title: source.title, uri: source.submittedUri, publisher: source.publisher,
+          kind: "documentation", retrievedAt: source.retrievedAt, contentHash: source.contentHash,
+          excerpt: source.content.slice(0, 8_000),
+        })),
+      ));
       const prompt = learningPrompt(jobType, String(topic.title), String(topic.description ?? ""), {
         ...input,
         fetched_source_material: sourceMaterial || undefined,
@@ -397,10 +402,12 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
           select ${ownerId}::uuid, 'documentation', source.uri, source.title, source.publisher,
             source.retrieved_at::timestamptz, source.content_hash,
             jsonb_build_object('excerpt', source.content, 'fetched_automatically', true,
+              'original_uri', source.original_uri, 'canonical_uri', source.canonical_uri,
+              'content_trust', 'untrusted', 'instruction_policy', 'quoted_data_only',
               'content_type', source.content_type, 'job_id', ${jobId})
           from knowledge_insert
-          cross join jsonb_to_recordset(${JSON.stringify(sourceFetch.sources)}::jsonb)
-            as source(uri text, title text, publisher text, retrieved_at text, content_hash text, content text, content_type text)
+          cross join jsonb_to_recordset(${JSON.stringify(sourceFetch.sources.map(source => ({ uri: source.uri, original_uri: source.submittedUri, canonical_uri: source.uri, title: source.title, publisher: source.publisher, retrieved_at: source.retrievedAt, content_hash: source.contentHash, content: source.content.slice(0, 8_000), content_type: source.contentType })))}::jsonb)
+            as source(uri text, original_uri text, canonical_uri text, title text, publisher text, retrieved_at text, content_hash text, content text, content_type text)
           returning id
         ),
         evidence_link as (
