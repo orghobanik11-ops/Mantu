@@ -56,7 +56,7 @@ export async function runMultiProviderCollaboration(
     throw new Error("collaboration_token_limit_invalid");
   }
 
-  const agents = await Promise.all(request.roles.map(async role: CollaborationRole): Promise<CollaborationAgentResult> => {
+  const agents = await Promise.all(request.roles.map(async (role: CollaborationRole): Promise<CollaborationAgentResult> => {
     const messages: ChatMessage[] = [
       { role: "system", content: `You are an independent Mantu development specialist. ${role.instruction} Work only from the task; state assumptions and risks. Do not claim to edit files or run tests. Return concise actionable findings.` },
       { role: "user", content: request.task },
@@ -85,8 +85,8 @@ export async function runMultiProviderCollaboration(
     const reviewed = await chat(env, {
       provider: reviewerProvider,
       messages: [
-        { role: "system", content: "You are Mantu's independent engineering reviewer. Compare the specialist findings, identify contradictions, security and reliability risks, missing evidence, and the safest next implementation steps. Do not claim tests or code changes occurred." },
-        { role: "user", content: `Original task:\n${request.task}\n\nSpecialist findings:\n${evidence}\n\nReturn a concise review with: agreement, disagreements, risks, recommended implementation, and validation checklist.` },
+        { role: "system", content: "You are Mantu's independent engineering reviewer. Compare the specialist findings, identify contradictions, security and reliability risks, missing evidence, and the safest next implementation steps. Do not claim tests or code changes occurred. Return the final consolidated implementation guidance." },
+        { role: "user", content: `Original task:\n${request.task}\n\nSpecialist findings:\n${evidence}\n\nReturn a concise final synthesis with: decision, agreement, disagreements, risks, recommended implementation, and validation checklist.` },
       ],
       max_tokens: request.maxTokens ?? 1_500,
     });
@@ -99,5 +99,6 @@ export async function runMultiProviderCollaboration(
     status: agents.every(agent => agent.status === "completed") && review.status === "completed" ? "completed" : "partial",
     agents,
     review,
+    ...(review.status === "completed" && review.content ? { synthesis: review.content } : {}),
   };
 }
