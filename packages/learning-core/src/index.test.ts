@@ -129,6 +129,11 @@ describe("evidence-gated practical assessments", () => {
     expect(parsed.tasks).toHaveLength(1);
     expect(parsed.rubric.reduce((sum, item) => sum + item.weight, 0)).toBe(100);
   });
+  it("rejects task IDs that differ only by case", () => {
+    const duplicate = structuredClone(challenge);
+    duplicate.tasks.push({ ...duplicate.tasks[0], id: duplicate.tasks[0].id.toUpperCase() });
+    expect(() => parsePracticalChallengeDraft(JSON.stringify(duplicate))).toThrow("practical_task_id_invalid");
+  });
   it("rejects duplicate tasks and invalid rubric totals", () => {
     const duplicate = structuredClone(challenge);
     duplicate.tasks.push({ ...duplicate.tasks[0] });
