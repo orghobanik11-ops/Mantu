@@ -1200,3 +1200,35 @@ describe("Learning source discovery admission", () => {
     expect(calls.some(query => query.includes("for update"))).toBe(true);
   });
 });
+
+describe("Learning evidence bounds", () => {
+  it("rejects evidence beyond the per-knowledge-item limit", async () => {
+    const knowledgeId = "00000000-0000-4000-8000-000000000078";
+    const evidenceInsert = vi.fn();
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select id, verification_status")) return [{ id: knowledgeId, verification_status: "unverified" }];
+      if (query.includes("insert into learning.evidence_sources")) { evidenceInsert(); return []; }
+      if (query.includes("select count(*)::int as evidence_count")) return [{ evidence_count: 10 }];
+      return [];
+    });
+    (sql as any).transaction = vi.fn(async (queries: Array<Promise<unknown>>) => {
+      const results: unknown[] = [];
+      for (const query of queries) results.push(await query);
+      return results;
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await handleLearningRequest(new Request("https://mantu.test/learning/evidence", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        knowledge_id: knowledgeId, source_kind: "research", uri: "https://research.example.org/paper#abstract",
+        title: "Research paper", publisher: "Research Publisher", excerpt: "A grounded evidence excerpt. ".repeat(3),
+      }),
+    }), { LEARNING_DATABASE_URL: "postgres://learning" },
+    { subject: "auth-subject", name: null, email: null });
+    expect(response!.status).toBe(409);
+    expect(await response!.json()).toMatchObject({ error: "knowledge_evidence_limit_reached", maximum: 10 });
+    expect(evidenceInsert).toHaveBeenCalledOnce();
+  });
+});
