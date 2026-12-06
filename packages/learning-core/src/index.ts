@@ -427,3 +427,5 @@ export function validateSandboxCodeArtifacts(artifacts: unknown): { accepted: bo
   }
   return { accepted: reasons.length === 0, reasons: [...new Set(reasons)], codeArtifacts };
 }
+
+export * from "./source-discovery";
