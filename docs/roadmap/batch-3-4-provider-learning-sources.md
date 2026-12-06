@@ -135,3 +135,6 @@ Status: execution scope for the next 75 tasks. The 600-task total remains provis
 - `packages/ai-router/src/routing-budget.test.ts` covers budget boundaries, missing-cost semantics, failure classification, model circuit identity and deterministic jitter.
 - These additions provide foundations for Tasks 121–124, 127–128 and 131–134. Durable admission/concurrency control, persistent audit telemetry, automatic circuit-state integration and shadow evaluation remain unimplemented.
 - Updated aggregate: **31 task scopes have implementation foundations** (not accepted/completed) across the 75-task scope. Tasks 125–126, 129, 135–150 and 156–175 remain open, in addition to validation/integration gaps on implemented foundations.
+- Added a typed provider admission interface and a bounded in-memory implementation in `routing-budget.ts`; its scope is explicitly one Worker isolate and it is not presented as a distributed limit. Tests cover saturation, release idempotency and malformed limits.
+- Request normalization now also rejects system messages placed after conversation messages.
+- Updated aggregate: **33 task scopes have implementation foundations**. Tasks 129 and 135–150 plus 156–175 remain open; implemented scopes still require CI and integration before acceptance.
