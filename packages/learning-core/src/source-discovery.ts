@@ -93,3 +93,53 @@ export function deduplicateDiscoveredSources(sources: DiscoveredSource[]): Disco
   }
   return unique;
 }
+
+export type SourceFreshness = { status: "fresh" | "stale" | "invalid"; ageDays: number | null };
+export type SourceReviewEnvelope = {
+  ownerId: string;
+  jobId: string;
+  sourceId: string;
+  idempotencyKey: string;
+  canonicalUri: string;
+  contentHash: string;
+  retrievedAt: string;
+  excerpt: string;
+  contentTrust: "untrusted";
+  auditAction: "source_review_queued";
+};
+
+const OWNER_JOB_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function assessSourceFreshness(retrievedAt: string, now: Date = new Date(), maxAgeDays = 365): SourceFreshness {
+  if (typeof retrievedAt !== "string" || !Number.isFinite(Date.parse(retrievedAt)) ||
+    !(now instanceof Date) || !Number.isFinite(now.getTime()) ||
+    !Number.isSafeInteger(maxAgeDays) || maxAgeDays < 1 || maxAgeDays > 3_650) {
+    return { status: "invalid", ageDays: null };
+  }
+  const ageMs = now.getTime() - Date.parse(retrievedAt);
+  if (ageMs < -5 * 60_000) return { status: "invalid", ageDays: null };
+  const ageDays = Math.max(0, ageMs) / 86_400_000;
+  return { status: ageDays > maxAgeDays ? "stale" : "fresh", ageDays: Math.floor(ageDays) };
+}
+
+/** A review envelope preserves owner/job identity and labels fetched excerpts as untrusted data. */
+export function createSourceReviewEnvelope(
+  ownerId: string,
+  jobId: string,
+  sourceInput: unknown,
+  excerpt: string,
+): SourceReviewEnvelope {
+  if (!OWNER_JOB_UUID.test(ownerId) || !OWNER_JOB_UUID.test(jobId) ||
+    typeof excerpt !== "string" || !excerpt.trim() || excerpt.length > 4_000 || CONTROL.test(excerpt)) {
+    throw new Error("source_review_envelope_invalid");
+  }
+  const source = normalizeDiscoveredSource(sourceInput);
+  if (!source.contentHash) throw new Error("source_review_hash_required");
+  const idempotencyKey = `${ownerId}:${jobId}:${source.id}`;
+  if (idempotencyKey.length > 400) throw new Error("source_review_identity_too_long");
+  return {
+    ownerId, jobId, sourceId: source.id, idempotencyKey, canonicalUri: source.canonicalUri,
+    contentHash: source.contentHash, retrievedAt: source.retrievedAt, excerpt: excerpt.trim(),
+    contentTrust: "untrusted", auditAction: "source_review_queued",
+  };
+}
