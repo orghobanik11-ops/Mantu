@@ -271,8 +271,8 @@ export function parsePracticalChallengeDraft(raw: string): PracticalChallenge {
   try { parsed = JSON.parse(raw); } catch { throw new Error("practical_challenge_must_be_json"); }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("practical_challenge_invalid");
   const draft = parsed as Record<string, unknown>;
-  if (typeof draft.title !== "string" || !draft.title.trim() || draft.title.length > 180) throw new Error("practical_title_invalid");
-  if (typeof draft.instructions !== "string" || !draft.instructions.trim() || draft.instructions.length > 1500) throw new Error("practical_instructions_invalid");
+  if (typeof draft.title !== "string" || !draft.title.trim() || draft.title.length > 180 || /[\u0000-\u001f\u007f]/.test(draft.title)) throw new Error("practical_title_invalid");
+  if (typeof draft.instructions !== "string" || !draft.instructions.trim() || draft.instructions.length > 1500 || /[\u0000-\u001f\u007f]/.test(draft.instructions)) throw new Error("practical_instructions_invalid");
   if (!Array.isArray(draft.tasks) || draft.tasks.length < 1 || draft.tasks.length > 5) throw new Error("practical_task_count_invalid");
   const taskIds = new Set<string>();
   const tasks = draft.tasks.map((value): PracticalTask => {
@@ -280,10 +280,10 @@ export function parsePracticalChallengeDraft(raw: string): PracticalChallenge {
     const task = value as Record<string, unknown>;
     if (typeof task.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(task.id) || taskIds.has(task.id.toLowerCase())) throw new Error("practical_task_id_invalid");
     taskIds.add(task.id.toLowerCase());
-    if (typeof task.prompt !== "string" || !task.prompt.trim() || task.prompt.length > 2000) throw new Error("practical_task_prompt_invalid");
-    if (typeof task.expectedArtifact !== "string" || !task.expectedArtifact.trim() || task.expectedArtifact.length > 300) throw new Error("practical_expected_artifact_invalid");
+    if (typeof task.prompt !== "string" || !task.prompt.trim() || task.prompt.length > 2000 || /[\u0000-\u001f\u007f]/.test(task.prompt)) throw new Error("practical_task_prompt_invalid");
+    if (typeof task.expectedArtifact !== "string" || !task.expectedArtifact.trim() || task.expectedArtifact.length > 300 || /[\u0000-\u001f\u007f]/.test(task.expectedArtifact)) throw new Error("practical_expected_artifact_invalid");
     if (!Array.isArray(task.acceptanceCriteria) || task.acceptanceCriteria.length < 2 || task.acceptanceCriteria.length > 8 ||
-        task.acceptanceCriteria.some(item => typeof item !== "string" || !item.trim() || item.length > 300)) throw new Error("practical_acceptance_criteria_invalid");
+        task.acceptanceCriteria.some(item => typeof item !== "string" || !item.trim() || item.length > 300 || /[\u0000-\u001f\u007f]/.test(item))) throw new Error("practical_acceptance_criteria_invalid");
     return { id: task.id, prompt: task.prompt.trim(), expectedArtifact: task.expectedArtifact.trim(), acceptanceCriteria: (task.acceptanceCriteria as string[]).map(item => item.trim()) };
   });
   if (!Array.isArray(draft.rubric) || draft.rubric.length < 2 || draft.rubric.length > 6) throw new Error("practical_rubric_invalid");
@@ -293,7 +293,7 @@ export function parsePracticalChallengeDraft(raw: string): PracticalChallenge {
     const dimension = value as Record<string, unknown>;
     if (typeof dimension.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(dimension.id) || rubricIds.has(dimension.id.toLowerCase())) throw new Error("practical_rubric_id_invalid");
     rubricIds.add(dimension.id.toLowerCase());
-    if (typeof dimension.description !== "string" || !dimension.description.trim() || dimension.description.length > 500) throw new Error("practical_rubric_description_invalid");
+    if (typeof dimension.description !== "string" || !dimension.description.trim() || dimension.description.length > 500 || /[\u0000-\u001f\u007f]/.test(dimension.description)) throw new Error("practical_rubric_description_invalid");
     if (!Number.isInteger(dimension.weight) || Number(dimension.weight) < 1 || Number(dimension.weight) > 100) throw new Error("practical_rubric_weight_invalid");
     return { id: dimension.id, description: dimension.description.trim(), weight: Number(dimension.weight) };
   });
@@ -304,14 +304,22 @@ export function parsePracticalChallengeDraft(raw: string): PracticalChallenge {
 /** Validates that a learner supplied an artifact for every task; it does not grade quality. */
 export function validatePracticalSubmission(challenge: PracticalChallenge, artifacts: PracticalArtifact[]): { accepted: boolean; reasons: string[] } {
   const reasons: string[] = [];
-  if (!challenge || typeof challenge !== "object" || !Array.isArray(challenge.tasks) ||
-      challenge.tasks.length < 1 || challenge.tasks.length > 5 ||
+  if (!challenge || typeof challenge !== "object" || Array.isArray(challenge) ||
+      typeof challenge.title !== "string" || !challenge.title.trim() || challenge.title.length > 180 || /[\u0000-\u001f\u007f]/.test(challenge.title) ||
+      typeof challenge.instructions !== "string" || !challenge.instructions.trim() || challenge.instructions.length > 1500 || /[\u0000-\u001f\u007f]/.test(challenge.instructions) ||
+      !Array.isArray(challenge.tasks) || challenge.tasks.length < 1 || challenge.tasks.length > 5 ||
       challenge.tasks.some(task => !task || typeof task.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(task.id) ||
         typeof task.prompt !== "string" || !task.prompt.trim() || task.prompt.length > 2000 || /[\u0000-\u001f\u007f]/.test(task.prompt) ||
         typeof task.expectedArtifact !== "string" || !task.expectedArtifact.trim() || task.expectedArtifact.length > 500 || /[\u0000-\u001f\u007f]/.test(task.expectedArtifact) ||
-        !Array.isArray(task.acceptanceCriteria) || task.acceptanceCriteria.length < 1 || task.acceptanceCriteria.length > 10 ||
+        !Array.isArray(task.acceptanceCriteria) || task.acceptanceCriteria.length < 2 || task.acceptanceCriteria.length > 8 ||
         task.acceptanceCriteria.some(item => typeof item !== "string" || !item.trim() || item.length > 500 || /[\u0000-\u001f\u007f]/.test(item))) ||
-      new Set(challenge.tasks.map(task => task.id.toLowerCase())).size !== challenge.tasks.length) {
+      new Set(challenge.tasks.map(task => task.id.toLowerCase())).size !== challenge.tasks.length ||
+      !Array.isArray(challenge.rubric) || challenge.rubric.length < 2 || challenge.rubric.length > 6 ||
+      challenge.rubric.some(item => !item || typeof item.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(item.id) ||
+        typeof item.description !== "string" || !item.description.trim() || item.description.length > 500 || /[\u0000-\u001f\u007f]/.test(item.description) ||
+        !Number.isInteger(item.weight) || item.weight < 1 || item.weight > 100) ||
+      new Set(challenge.rubric.map(item => item.id.toLowerCase())).size !== challenge.rubric.length ||
+      challenge.rubric.reduce((sum, item) => sum + item.weight, 0) !== 100) {
     return { accepted: false, reasons: ["practical_challenge_invalid"] };
   }
   if (!Array.isArray(artifacts) || artifacts.length !== challenge.tasks.length || artifacts.some(item => !item || typeof item !== "object" || Array.isArray(item))) return { accepted: false, reasons: ["practical_artifacts_incomplete"] };
