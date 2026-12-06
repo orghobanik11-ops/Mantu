@@ -62,6 +62,21 @@ Status: batch scope. A task is complete only when code, acceptance criteria and 
 099. Add reviewer handoff and unresolved-concern reporting.
 100. Add end-to-end tests for registry → authorization → handoff → review.
 
+## Current implementation snapshot
+
+Implemented foundations are present in `packages/orchestrator/src/agents.ts`, with regression coverage in `packages/orchestrator/src/agents.test.ts`:
+
+- Agent manifest validation, immutable in-memory registry, duplicate/replacement rules, capability/tool matching, availability filtering, deterministic priority ordering and concurrency-aware assignment.
+- Deny-by-default tool authorization with explicit-deny precedence, risk ceiling and approval gates.
+- Bounded, expiring handoff envelopes with identity, self-handoff, timestamp and payload validation.
+- Specialist execution context allowlisting, trace/run/task identity, deadline and tool-call budgets, cancellation checks.
+- Structured progress events, safe failure classification and stable result idempotency-key generation.
+- Invalid requirement/load input regression coverage.
+
+These are reusable core primitives, not a live multi-agent runtime. Durable owner-scoped registry/policy storage, queue delivery, service-level concurrency enforcement, audit persistence, result fencing, provider execution, reviewer integration and end-to-end runtime wiring remain open.
+
+Validation status: tests were authored/updated but have not been run in this environment. The current PR head has no associated pull-request workflow run or status check yet; do not report tests as passing.
+ 
 ## Implementation notes
 - Tasks 051–060 and 071–078 receive a framework-neutral TypeScript foundation in `packages/orchestrator/src/agents.ts`.
 - Tool authorization is implemented as a pure deny-by-default policy function; durable owner-scoped policy lookup and audit remain service-layer work.
