@@ -9,6 +9,7 @@ import { handleEngineeringRunnerUpload } from "./engineering-runner-upload-handl
 import { handleEngineeringRunnerCapabilityRequest } from "./engineering-runner-capability-handler.js";
 import type { EngineeringRunnerR2WritableBucket } from "./engineering-runner-r2-upload.js";
 import type { LearningSql } from "./engineering-worker.js";
+import { createNativeEngineeringRun, getNativeEngineeringRun } from "./engineering-run-service.js";
 import { engineeringDispatchGateStatus, isEngineeringDispatchAllowed } from "./engineering-dispatch-gate.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
@@ -112,6 +113,54 @@ function specialistSystemPrompt(role: string, profile: ReturnType<typeof assessT
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/engineering/runs" && request.method === "POST") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
+      let body: { goal?: unknown; repository?: unknown; base_ref?: unknown; work_branch?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (typeof body.goal !== "string") return json({ error: "engineering_goal_required" }, 400);
+      try {
+        const plan = buildNativeEngineeringPlan(body.goal, {
+          ...(typeof body.repository === "string" ? { repository: body.repository } : {}),
+          ...(typeof body.base_ref === "string" ? { baseRef: body.base_ref } : {}),
+          ...(typeof body.work_branch === "string" ? { workBranch: body.work_branch } : {}),
+        });
+        const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
+        const created = await createNativeEngineeringRun(sql as LearningSql, identity.subject, plan);
+        return json({
+          run: created,
+          execution: {
+            status: "queued_not_dispatched",
+            dispatched: false,
+            reason: "engineering_dispatch_gate_or_isolated_runner_not_enabled",
+            dispatch_gate: engineeringDispatchGateStatus({
+              enabled: env.ENGINEERING_DISPATCH_ENABLED === "true",
+              consumerWired: ENGINEERING_CONSUMER_WIRED,
+              queueConfigured: Boolean(env.ENGINEERING_QUEUE),
+            }),
+          },
+        }, 202);
+      } catch (error) {
+        return json({ error: safeError(error) }, 400);
+      }
+    }
+
+    const engineeringRunMatch = url.pathname.match(/^\\/engineering\\/runs\\/([0-9a-f-]{36})$/i);
+    if (engineeringRunMatch && request.method === "GET") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
+      try {
+        const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
+        const run = await getNativeEngineeringRun(sql as LearningSql, identity.subject, engineeringRunMatch[1]);
+        return run ? json({ run }) : json({ error: "engineering_run_not_found" }, 404);
+      } catch {
+        return json({ error: "engineering_run_unavailable" }, 503);
+      }
+    }
 
     if (url.pathname === "/engineering/plan" && request.method === "POST") {
       const identity = await authenticatedUser(request);
