@@ -20,20 +20,34 @@ export function transitionLearningJob(job: LearningJob, next: LearningJobStatus,
   return { ...job, status: next, attempts: next === "queued" && job.status !== "queued" ? job.attempts + 1 : job.attempts, ...(checkpoint ? { checkpoint } : {}) };
 }
 export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { accepted: boolean; reasons: string[] } {
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+    return { accepted: false, reasons: ["candidate_invalid"] };
+  }
   const reasons: string[] = [];
-  if (!candidate.topic.trim()) reasons.push("missing_topic");
-  if (!candidate.claim.trim()) reasons.push("missing_claim");
-  if (!candidate.explanation.trim()) reasons.push("missing_explanation");
-  if (!candidate.sources.length) reasons.push("missing_provenance");
+  if (typeof candidate.topic !== "string" || !candidate.topic.trim()) reasons.push("missing_topic");
+  if (typeof candidate.claim !== "string" || !candidate.claim.trim()) reasons.push("missing_claim");
+  if (typeof candidate.explanation !== "string" || !candidate.explanation.trim()) reasons.push("missing_explanation");
+  const sources = Array.isArray(candidate.sources) ? candidate.sources : [];
+  if (!Array.isArray(candidate.sources)) reasons.push("invalid_provenance");
+  if (!sources.length) reasons.push("missing_provenance");
+  if (!["unverified", "corroborated", "tested", "rejected"].includes(candidate.verification)) {
+    reasons.push("verification_status_invalid");
+  }
   if (!Number.isFinite(candidate.confidence) || candidate.confidence < 0 || candidate.confidence > 1) reasons.push("confidence_out_of_range");
   if (candidate.verification === "unverified" || candidate.verification === "rejected") reasons.push("not_verified");
+  const validSources = sources.filter(source => !!source && typeof source === "object" &&
+    typeof source.title === "string" && typeof source.retrievedAt === "string");
+  if (validSources.length !== sources.length || validSources.some(source => !source.title.trim() || !source.retrievedAt.trim())) {
+    reasons.push("incomplete_source_metadata");
+  }
   if (candidate.verification === "corroborated") {
-    const publishers = new Set(candidate.sources.map(source => source.publisher?.trim().toLowerCase()).filter(Boolean));
+    const publishers = new Set(validSources.map(source => typeof source.publisher === "string" ? source.publisher.trim().toLowerCase() : "").filter(Boolean));
     if (publishers.size < 2) reasons.push("needs_independent_corroboration");
   }
-  if (candidate.verification === "tested" && !candidate.sources.some(source => source.kind === "practical_test")) reasons.push("tested_claim_requires_test_evidence");
-  if (candidate.sources.some(source => !source.title.trim() || !source.retrievedAt.trim())) reasons.push("incomplete_source_metadata");
-  return { accepted: reasons.length === 0, reasons };
+  if (candidate.verification === "tested" && !validSources.some(source => source.kind === "practical_test")) {
+    reasons.push("tested_claim_requires_test_evidence");
+  }
+  return { accepted: reasons.length === 0, reasons: [...new Set(reasons)] };
 }
 export function summarizeDebate(positions: DebatePosition[]) {
   const evidenceIds = new Set(positions.flatMap(position => position.evidenceSourceIds));
