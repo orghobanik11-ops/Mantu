@@ -179,7 +179,8 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
       update learning.engineering_runs r set status = 'running', started_at = coalesce(r.started_at, now()), updated_at = now()
       from claimed c where r.id = c.run_id and r.owner_user_id = c.owner_user_id returning r.id
     )
-    select c.id as task_id, c.run_id, c.owner_user_id, c.lease_token, c.attempts, c.lease_expires_at
+    select c.id as task_id, c.run_id, c.owner_user_id, c.lease_token, c.attempts, c.lease_expires_at,
+      c.sequence, c.title, c.instructions, c.acceptance_criteria, c.checkpoint
     from claimed c inner join run_update r on r.id = c.run_id
   `;
   if (!rows.length) return null;
