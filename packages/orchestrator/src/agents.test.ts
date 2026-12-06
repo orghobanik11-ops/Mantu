@@ -58,6 +58,15 @@ describe("agent registry", () => {
     expect(registry.resolve({ capabilities: ["coding"], requiredTools: ["github.patch"] }).map(agent => agent.id))
       .toEqual(["code_builder"]);
   });
+
+  it("rejects malformed capability and load requirements instead of crashing during routing", () => {
+    const registry = new AgentRegistry();
+    registry.register(builder);
+    expect(() => registry.resolve({ capabilities: ["root_access" as never] })).toThrow(/requirement/);
+    expect(() => registry.resolve({ capabilities: ["coding"], requiredTools: "github.patch" as never })).toThrow(/requirement/);
+    expect(() => assignAgent(registry, { capabilities: ["coding"] }, null as never)).toThrow(/loads/);
+  });
+
   it("supports explicit agent exclusions", () => {
     const registry = new AgentRegistry();
     registry.register(builder);
