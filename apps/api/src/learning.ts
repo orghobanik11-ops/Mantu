@@ -1457,6 +1457,8 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
               where id = ${body.knowledge_id}::uuid and owner_user_id = ${ownerId}::uuid
                 and verification_status = 'unverified'
             )
+              and (select count(*) from learning.knowledge_evidence
+                where knowledge_id = ${body.knowledge_id}::uuid) < 10
             returning id
           ), linked as (
             insert into learning.knowledge_evidence (knowledge_id, evidence_id, relation)
@@ -1481,8 +1483,16 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
           ? json({ error: "knowledge_item_not_pending_review" }, 409)
           : json({ error: "knowledge_item_not_found" }, 404);
       }
-      if (locked[0].verification_status !== "unverified" || !created.length) {
+      if (locked[0].verification_status !== "unverified") {
         return json({ error: "knowledge_item_not_pending_review" }, 409);
+      }
+      if (!created.length) {
+        const count = await sql`select count(*)::int as evidence_count
+          from learning.knowledge_evidence where knowledge_id = ${body.knowledge_id}::uuid`;
+        if (Number(count[0]?.evidence_count ?? 0) >= 10) {
+          return json({ error: "knowledge_evidence_limit_reached", maximum: 10 }, 409);
+        }
+        return json({ error: "knowledge_evidence_not_added" }, 409);
       }
       return json({ evidence_id: String(created[0].id), content_hash: contentHash, verification_status: "unverified" }, 201);
     }
