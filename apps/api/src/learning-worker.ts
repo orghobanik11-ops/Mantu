@@ -417,7 +417,8 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
         message.retry({ delaySeconds: 60 });
         continue;
       }
-      const current = await sql`
+      try {
+        const current = await sql`
         select attempts, max_attempts from learning.jobs
         where id = ${jobId}::uuid and owner_user_id = ${ownerId}::uuid
           and worker_id = ${workerId} and lease_expires_at > now()
@@ -486,6 +487,11 @@ export async function processLearningQueue(batch: QueueBatch<LearningMessage>, e
           continue;
         }
         message.retry({ delaySeconds });
+      }
+      } catch {
+        // Recovery itself depends on the database. If it is unavailable,
+        // leave the delivery unacknowledged and let the queue retry it.
+        message.retry({ delaySeconds: 60 });
       }
     }
   }
