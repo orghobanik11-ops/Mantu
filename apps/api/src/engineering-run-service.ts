@@ -130,7 +130,7 @@ export async function getNativeEngineeringRun(
       coalesce(jsonb_agg(
         jsonb_build_object(
           'id', t.id, 'sequence', t.sequence, 'title', t.title,
-          'status', t.status, 'attempts', t.attempts, 'last_error', t.last_error,
+          'status', t.status, 'attempts', t.attempts, 'max_attempts', t.max_attempts, 'last_error', t.last_error,
           'commit_sha', t.commit_sha, 'updated_at', t.updated_at,
           'agent_id', t.checkpoint->>'agent_id'
         ) order by t.sequence
@@ -144,3 +144,37 @@ export async function getNativeEngineeringRun(
   `;
   return rows.length === 1 ? rows[0] as Record<string, unknown> : null;
 }
+
+/** Lists recent runs without crossing the authenticated owner's tenant boundary. */
+export async function listNativeEngineeringRuns(
+  sql: LearningSql,
+  ownerUserId: string,
+  limit = 20,
+): Promise<Record<string, unknown>[]> {
+  if (!UUID.test(ownerUserId)) return [];
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+    throw new Error("engineering_run_list_limit_invalid");
+  }
+  const rows = await sql`
+    select r.id, r.goal, r.repository, r.base_ref, r.work_branch, r.status,
+      r.max_tasks, r.tasks_completed, r.tasks_failed, r.budget_used,
+      r.max_provider_cost, r.created_at, r.updated_at, r.completed_at,
+      coalesce(jsonb_agg(
+        jsonb_build_object(
+          'id', t.id, 'sequence', t.sequence, 'title', t.title,
+          'status', t.status, 'attempts', t.attempts, 'max_attempts', t.max_attempts,
+          'last_error', t.last_error, 'commit_sha', t.commit_sha,
+          'updated_at', t.updated_at, 'agent_id', t.checkpoint->>'agent_id'
+        ) order by t.sequence
+      ) filter (where t.id is not null), '[]'::jsonb) as tasks
+    from learning.engineering_runs r
+    left join learning.engineering_tasks t
+      on t.run_id = r.id and t.owner_user_id = r.owner_user_id
+    where r.owner_user_id = ${ownerUserId}::uuid
+    group by r.id
+    order by r.created_at desc
+    limit ${limit}
+  `;
+  return rows as Record<string, unknown>[];
+}
+
