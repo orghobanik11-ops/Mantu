@@ -188,3 +188,26 @@ describe("runtime request admission", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("provider outage fallback integration", () => {
+  it("falls back after a provider outage and retains request usage metadata", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response("temporarily unavailable", { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        id: "fallback-req-1",
+        model: "openrouter/free",
+        choices: [{ message: { content: "fallback response" } }],
+        usage: { prompt_tokens: 21, completion_tokens: 13 },
+      }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({
+      GEMINI_API_KEY1: "gemini-test-key",
+      OPEN_ROUTER_KEY1: "openrouter-test-key",
+    }, { messages: [{ role: "user", content: "run fallback test" }] });
+    expect(result).toMatchObject({
+      provider: "openrouter", content: "fallback response", request_id: "fallback-req-1",
+      fallback_count: 1, usage: { input_tokens: 21, output_tokens: 13, cost_usd: null },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
