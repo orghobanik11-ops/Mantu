@@ -267,14 +267,21 @@ export function validatePracticalSubmission(challenge: PracticalChallenge, artif
 export function summarizePracticalReviews(reviews: PracticalReview[], threshold = 85): PracticalReviewSummary {
   const reasons: string[] = [];
   if (!Number.isFinite(threshold) || threshold < 1 || threshold > 100) throw new Error("practical_review_threshold_invalid");
-  const valid = reviews.filter(review =>
-    review.reviewerId.trim() && review.provider.trim() && review.modelId.trim() &&
+  const valid = Array.isArray(reviews) ? reviews.filter(review =>
+    !!review && typeof review.reviewerId === "string" && !!review.reviewerId.trim() &&
+    typeof review.provider === "string" && !!review.provider.trim() &&
+    typeof review.modelId === "string" && !!review.modelId.trim() &&
     Number.isFinite(review.score) && review.score >= 0 && review.score <= 100 &&
-    review.evidence.length > 0
-  );
-  const reviewers = new Set(valid.map(review => review.reviewerId));
-  const providers = new Set(valid.map(review => review.provider));
-  const models = new Set(valid.map(review => `${review.provider}:${review.modelId}`));
+    Array.isArray(review.evidence) && review.evidence.length > 0 &&
+    review.evidence.every(item => typeof item === "string" && !!item.trim()) &&
+    Array.isArray(review.majorConcerns) && Array.isArray(review.limitations)
+  ) : [];
+  const reviewerKey = (review: PracticalReview) => review.reviewerId.trim().toLowerCase();
+  const providerKey = (review: PracticalReview) => review.provider.trim().toLowerCase();
+  const modelKey = (review: PracticalReview) => `${providerKey(review)}:${review.modelId.trim().toLowerCase()}`;
+  const reviewers = new Set(valid.map(reviewerKey));
+  const providers = new Set(valid.map(providerKey));
+  const models = new Set(valid.map(modelKey));
   if (valid.length < 2 || reviewers.size < 2) reasons.push("needs_two_independent_reviews");
   if (providers.size < 2 || models.size < 2) reasons.push("needs_two_independent_providers");
   if (valid.some(review => review.majorConcerns.length > 0)) reasons.push("reviewers_report_major_concerns");
