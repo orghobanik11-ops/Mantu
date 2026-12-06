@@ -723,3 +723,46 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - **25/25 task scopes have implementation/test/documentation foundations recorded; none are accepted or runtime-verified.** The tests are authored only; they have not been executed in this connected workflow.
 - The adapter still uses an injected fakeable driver factory. No pg dependency, actual Hyperdrive resource, connection string, secret, Worker binding, database migration, runtime activation or deployment was added.
 - Unit tests cannot prove real node-postgres/Workers compatibility, Hyperdrive session pinning, Postgres concurrency, connection limits or end-to-end queue delivery. These require a non-production deployed integration and independent review.
+
+
+## Batch 22 — Tasks 626–650: pool readiness and Hyperdrive binding validation
+
+626. Audit the Postgres capability probe's failure classification and cleanup guarantees.
+627. Distinguish transaction-begin failures from later capability-query failures.
+628. Report transaction-isolation inspection failures with a stable reason.
+629. Report server-version inspection failures with a stable reason.
+630. Keep unsupported server versions distinct from query failures.
+631. Preserve advisory-lock failure as an independent readiness blocker.
+632. Preserve rollback failure as a readiness blocker.
+633. Treat checked-out client release failure as a readiness blocker.
+634. Ensure the probe attempts rollback after every successful BEGIN, including later query failures.
+635. Keep probe output bounded and free of driver/credential messages.
+636. Test client-release failure as a fail-closed result.
+637. Test isolation-query failure classification and rollback.
+638. Test server-version-query failure classification and rollback.
+639. Test that a failed BEGIN prevents subsequent capability SQL.
+640. Require a safe-integer Postgres server version in the runtime gate.
+641. Require the documented minimum server version in the runtime gate.
+642. Require read-committed isolation evidence in the runtime gate.
+643. Require rollback and advisory-lock evidence together before readiness.
+644. Preserve strict literal-boolean checks for independent prerequisites.
+645. Test malformed, fractional, unsafe and unsupported version values.
+646. Validate Hyperdrive connection URL protocol before creating a driver.
+647. Require a hostname and non-empty database path.
+648. Reject URL fragments, whitespace and control characters.
+649. Bound Hyperdrive connection strings to 4 KiB while permitting query options.
+650. Document probe, activation-gate and binding-validation limits.
+
+### Implementation evidence
+
+- Hardened `apps/api/src/learning-cycle-pool-probe.ts` to distinguish begin, isolation, version, advisory-lock, rollback and release failures. It now reports unavailable if client release fails, rather than claiming readiness after failed cleanup.
+- Tightened `apps/api/src/learning-cycle-runtime-gate.ts` so a ready probe must include a supported safe-integer server version, read-committed isolation, advisory-lock confirmation and rollback confirmation. Existing prerequisite flags remain literal-true checks.
+- Hardened `apps/api/src/learning-cycle-hyperdrive-pool.ts` to validate postgres/postgresql connection URLs, hostname, database path, fragment/control/whitespace rejection and a 4 KiB bound before invoking the injected driver factory.
+- Added focused regression tests for probe diagnostics/cleanup, malformed readiness evidence and valid/invalid Hyperdrive connection strings.
+- Added `docs/architecture/learning-cycle-pool-readiness-hardening.md`.
+
+### Acceptance status and limits
+
+- **25/25 task scopes have implementation/test/documentation foundations recorded; none are accepted or runtime-verified.** Tests are authored only and have not been executed here.
+- The driver remains injected. No pg dependency, real Hyperdrive binding, secret, migration, feature activation or deployment was added.
+- Real Worker/Hyperdrive compatibility, Neon concurrency and end-to-end queue delivery remain unverified and require non-production integration plus independent review.
