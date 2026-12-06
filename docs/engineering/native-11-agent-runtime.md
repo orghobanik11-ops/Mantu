@@ -48,10 +48,18 @@ The specialist queue workers currently execute model calls and save their findin
 - GitHub Actions created a CI job for this branch, but the latest observed job failed before any step started: runner ID/name were empty and the job had no steps. This is runner/CI infrastructure evidence, not a passing test run or a source-code diagnosis.
 - The new planner and ownership tests are committed but have not been verified by a functioning CI runner yet.
 
+## Durable engineering runs
+
+- Authenticated `POST /engineering/runs` now creates one `learning.engineering_runs` row, exactly eleven specialist task rows, and eleven idempotent outbox rows in one SQL statement.
+- Each task persists its specialist ID, immutable allowed-path patterns, repository, base ref, work branch, and acceptance criteria in its initial checkpoint/instructions.
+- Authenticated `GET /engineering/runs/:id` returns run/task progress only to the owning user.
+- The task claim query now returns the persisted specialist metadata to the worker executor. Lease checkpoint updates merge rather than replace the original metadata, and attempts to overwrite reserved scope fields are rejected.
+- Creating a run returns `queued_not_dispatched`. It does not send queue messages or execute repository code while the dispatch gate and isolated runner consumer remain disabled.
+
 ## Next implementation sequence
 
-1. Complete the runner bridge: authenticated task intake, isolated repository checkout, patch validation, test execution, signed attestations, and artifact upload.
-2. Connect the eleven scoped planner outputs to durable `learning.engineering_runs`, `engineering_tasks`, and outbox records.
+1. Complete and independently validate the isolated runner bridge: authenticated task intake, isolated repository checkout, patch generation, patch validation, test execution, signed attestations, and artifact upload.
+2. Add a trusted task executor that consumes the persisted specialist metadata, obtains model-generated patches, and routes each patch through path ownership validation. The durable run/task/outbox persistence and owner-scoped progress API are now implemented.
 3. Wire the queue consumer only after the runner bridge is independently tested and its trust key is configured.
 4. Run the branch CI and resolve any code or infrastructure failures.
 5. Create an isolated staging Worker with the branch code, isolated database credentials, and task queue bindings.
