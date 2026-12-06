@@ -31,7 +31,10 @@ export type LearningCycleRuntimeGate = {
 export function evaluateLearningCycleRuntimeGate(input: LearningCycleRuntimeGateInput): LearningCycleRuntimeGate {
   if (!input || typeof input !== "object") throw new Error("learning_cycle_runtime_gate_input_invalid");
   const blockers: LearningCycleRuntimeGate["blockers"] = [];
-  if (!input.pool || input.pool.status !== "ready" || input.pool.rolledBack !== true || input.pool.advisoryLocks !== true) {
+  if (!input.pool || input.pool.status !== "ready" ||
+      !Number.isSafeInteger(input.pool.serverVersion) || input.pool.serverVersion < 100000 ||
+      input.pool.isolation !== "read committed" ||
+      input.pool.rolledBack !== true || input.pool.advisoryLocks !== true) {
     blockers.push("pool_capability_unverified");
   }
   if (input.migration009Applied !== true) blockers.push("migration_009_not_applied");
