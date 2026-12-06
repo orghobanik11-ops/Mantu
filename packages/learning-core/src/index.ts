@@ -439,3 +439,5 @@ export * from "./learning-practice";
 export * from "./learner-profile";
 
 export * from "./learning-cycle";
+
+export * from "./learning-cycle-store";
