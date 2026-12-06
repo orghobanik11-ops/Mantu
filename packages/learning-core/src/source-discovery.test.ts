@@ -132,6 +132,13 @@ describe("discovery adapters, quotas and evidence boundaries", () => {
     expect(invalid.failure).toBe("adapter_result_invalid");
   });
 
+  it("rejects malformed adapter capability declarations", async () => {
+    const result = await executeSourceDiscovery(request, {
+      id: "bad_adapter", kinds: ["unknown" as any], discover: async () => [],
+    });
+    expect(result.failure).toBe("adapter_result_invalid");
+  });
+
   it("times out even when a discovery adapter ignores its abort signal", async () => {
     const result = await executeSourceDiscovery(request, {
       id: "slow_search", kinds: ["documentation"],
