@@ -76,7 +76,7 @@ describe("native engineering plan endpoint", () => {
     expect(response.status).toBe(401);
   });
 
-  it("returns an eleven-agent plan without dispatching repository work", async () => {
+  it("rejects an invalid bearer token without dispatching repository work", async () => {
     const response = await worker.fetch(new Request("https://mantu.test/engineering/plan", {
       method: "POST",
       headers: { authorization: "Bearer test-jwt", "content-type": "application/json" },
