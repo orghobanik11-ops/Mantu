@@ -1,0 +1,153 @@
+type QueryResult<Row> = { rows: Row[]; rowCount: number | null };
+type OutboxSqlClient = {
+  query<Row = Record<string, unknown>>(text: string, values?: unknown[]): Promise<QueryResult<Row>>;
+  release(): void;
+};
+export type LearningCycleOutboxPool = { connect(): Promise<OutboxSqlClient> };
+export type LearningCycleQueue = {
+  send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void>;
+};
+type ClaimedOutboxRow = {
+  id: string | number;
+  idempotency_key: string;
+  owner_user_id: string;
+  cycle_id: string;
+  event_id: string;
+  event_type: string;
+  aggregate_version: number;
+  occurred_at: string;
+  attempts: number;
+  lease_token: string;
+  lease_expires_at: string;
+  event: unknown;
+};
+const MAX_ATTEMPTS = 8;
+const MAX_BATCH = 10;
+const LEASE_SECONDS = 90;
+const MAX_BACKOFF_SECONDS = 1800;
+
+export function learningCycleOutboxRetryDelay(attempts: number): number {
+  if (!Number.isSafeInteger(attempts) || attempts < 1 || attempts > 1000) throw new Error("learning_cycle_outbox_attempt_invalid");
+  return Math.min(MAX_BACKOFF_SECONDS, 10 * (2 ** Math.min(7, attempts - 1)));
+}
+function parseOutboxEvent(value: unknown): Record<string, unknown> {
+  let parsed = value;
+  if (typeof parsed === "string") {
+    try { parsed = JSON.parse(parsed) as unknown; } catch { throw new Error("learning_cycle_outbox_event_corrupt"); }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("learning_cycle_outbox_event_corrupt");
+  const event = parsed as Record<string, unknown>;
+  if (typeof event.id !== "string" || typeof event.cycleId !== "string" ||
+      typeof event.ownerId !== "string" || typeof event.type !== "string" ||
+      typeof event.occurredAt !== "string") throw new Error("learning_cycle_outbox_event_corrupt");
+  return event;
+}
+
+/**
+ * At-least-once outbox delivery. Claim is atomic (SKIP LOCKED), queue I/O happens
+ * outside the SQL transaction, and every final state update is fenced by token.
+ * Consumers must deduplicate using the stable idempotency_key.
+ */
+export async function dispatchLearningCycleOutbox(input: {
+  pool: LearningCycleOutboxPool;
+  queue: LearningCycleQueue;
+  batchSize?: number;
+}): Promise<{ sent: number; deferred: number; dead: number }> {
+  const { pool, queue } = input;
+  const batchSize = input.batchSize ?? MAX_BATCH;
+  if (!pool || typeof pool.connect !== "function" || !queue || typeof queue.send !== "function" ||
+      !Number.isInteger(batchSize) || batchSize < 1 || batchSize > MAX_BATCH) {
+    throw new Error("learning_cycle_outbox_dispatch_input_invalid");
+  }
+  const client = await pool.connect();
+  let rows: ClaimedOutboxRow[] = [];
+  try {
+    await client.query("begin");
+    const claimed = await client.query<ClaimedOutboxRow>(
+      `with exhausted as (
+         update learning.learning_cycle_outbox
+         set status = 'dead', lease_token = null, lease_expires_at = null,
+             last_error = coalesce(last_error, 'delivery_attempts_exhausted')
+         where attempts >= $1
+           and (status = 'pending' or (status = 'leased' and lease_expires_at <= clock_timestamp()))
+         returning id
+       ), candidates as (
+         select outbox.id
+         from learning.learning_cycle_outbox outbox
+         where outbox.attempts < $1
+           and ((outbox.status = 'pending' and outbox.available_at <= clock_timestamp())
+             or (outbox.status = 'leased' and outbox.lease_expires_at <= clock_timestamp()))
+         order by outbox.id
+         limit $2
+         for update of outbox skip locked
+       )
+       update learning.learning_cycle_outbox outbox
+       set status = 'leased', attempts = outbox.attempts + 1,
+           lease_token = gen_random_uuid(),
+           lease_expires_at = clock_timestamp() + ($3::text || ' seconds')::interval,
+           last_error = null
+       from candidates, learning.learning_cycle_events event
+       where outbox.id = candidates.id
+         and event.owner_user_id = outbox.owner_user_id
+         and event.cycle_id = outbox.cycle_id
+         and event.event_id = outbox.event_id
+       returning outbox.id, outbox.idempotency_key, outbox.owner_user_id,
+         outbox.cycle_id, outbox.event_id, outbox.event_type,
+         outbox.aggregate_version, outbox.occurred_at, outbox.attempts,
+         outbox.lease_token, outbox.lease_expires_at, event.event`,
+      [MAX_ATTEMPTS, batchSize, LEASE_SECONDS]);
+    rows = claimed.rows;
+    await client.query("commit");
+  } catch (error) {
+    try { await client.query("rollback"); } catch { /* preserve original failure */ }
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  let sent = 0, deferred = 0, dead = 0;
+  for (const row of rows) {
+    const event = parseOutboxEvent(row.event);
+    const message = {
+      idempotency_key: row.idempotency_key,
+      owner_user_id: row.owner_user_id,
+      cycle_id: row.cycle_id,
+      event_id: row.event_id,
+      event_type: row.event_type,
+      aggregate_version: row.aggregate_version,
+      event,
+    };
+    try {
+      await queue.send(message, { contentType: "json" });
+      const ackClient = await pool.connect();
+      try {
+        const ack = await ackClient.query(
+          `update learning.learning_cycle_outbox
+           set status = 'delivered', delivered_at = clock_timestamp(),
+               lease_token = null, lease_expires_at = null, last_error = null
+           where id = $1 and status = 'leased' and lease_token = $2::uuid
+             and lease_expires_at > clock_timestamp()`,
+          [row.id, row.lease_token]);
+        if (ack.rowCount === 1) sent += 1; else deferred += 1;
+      } finally { ackClient.release(); }
+    } catch {
+      const delay = learningCycleOutboxRetryDelay(Number(row.attempts));
+      const failedClient = await pool.connect();
+      try {
+        const failed = await failedClient.query(
+          `update learning.learning_cycle_outbox
+           set status = case when attempts >= $3 then 'dead' else 'pending' end,
+               available_at = clock_timestamp() + ($4::text || ' seconds')::interval,
+               lease_token = null, lease_expires_at = null,
+               last_error = 'queue_delivery_failed'
+           where id = $1 and status = 'leased' and lease_token = $2::uuid
+             and lease_expires_at > clock_timestamp()`,
+          [row.id, row.lease_token, MAX_ATTEMPTS, delay]);
+        if (failed.rowCount === 1) {
+          if (Number(row.attempts) >= MAX_ATTEMPTS) dead += 1; else deferred += 1;
+        } else deferred += 1;
+      } finally { failedClient.release(); }
+    }
+  }
+  return { sent, deferred, dead };
+}
