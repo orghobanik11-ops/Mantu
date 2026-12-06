@@ -545,3 +545,41 @@ describe("practical review independence and metadata", () => {
   });
 });
 
+
+describe("knowledge and assessment text hygiene", () => {
+  it("rejects control characters in knowledge claims and source metadata", () => {
+    const source = { id: "src-1", kind: "documentation" as const, title: "Docs", publisher: "Publisher", retrievedAt: "2026-12-02T00:00:00Z" };
+    const candidate = (claim: string, sources = [source]) => ({
+      id: "knowledge-1", topic: "topic", claim, explanation: "Explanation",
+      sources, verification: "corroborated" as const, confidence: 0.9,
+    });
+    expect(validateKnowledgeCandidate(candidate("claim\u0000injected")).reasons).toContain("missing_claim");
+    expect(validateKnowledgeCandidate(candidate("valid", [{ ...source, publisher: "Publisher\nspoof" }, { ...source, id: "src-2", publisher: "Other" }])).reasons)
+      .toContain("incomplete_source_metadata");
+    expect(validateKnowledgeCandidate(candidate("valid", [{ ...source, title: "Docs\u007f" }, { ...source, id: "src-2", publisher: "Other" }])).reasons)
+      .toContain("incomplete_source_metadata");
+  });
+
+  it("rejects control characters in assessment titles, prompts, options and explanations", () => {
+    const valid = {
+      title: "Quiz", instructions: "Choose one",
+      questions: [
+        { id: "q1", prompt: "Prompt", options: ["A", "B"], correctOptionIndex: 0, explanation: "Reason" },
+        { id: "q2", prompt: "Prompt", options: ["A", "B"], correctOptionIndex: 0, explanation: "Reason" },
+        { id: "q3", prompt: "Prompt", options: ["A", "B"], correctOptionIndex: 0, explanation: "Reason" },
+      ],
+    };
+    for (const mutate of [
+      (draft: any) => { draft.title = "Quiz\u0000"; },
+      (draft: any) => { draft.instructions = "Choose\none"; },
+      (draft: any) => { draft.questions[0].prompt = "Prompt\u007f"; },
+      (draft: any) => { draft.questions[0].options[0] = "A\u0001"; },
+      (draft: any) => { draft.questions[0].explanation = "Reason\u001f"; },
+    ]) {
+      const draft = structuredClone(valid);
+      mutate(draft);
+      expect(() => parseAssessmentDraft(JSON.stringify(draft))).toThrow();
+    }
+  });
+});
+
