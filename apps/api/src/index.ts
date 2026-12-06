@@ -127,12 +127,17 @@ export default {
       try { body = await request.json() as typeof body; }
       catch { return json({ error: "invalid_json" }, 400); }
       if (typeof body.goal !== "string") return json({ error: "engineering_goal_required" }, 400);
+      let plan;
       try {
-        const plan = buildNativeEngineeringPlan(body.goal, {
+        plan = buildNativeEngineeringPlan(body.goal, {
           ...(typeof body.repository === "string" ? { repository: body.repository } : {}),
           ...(typeof body.base_ref === "string" ? { baseRef: body.base_ref } : {}),
           ...(typeof body.work_branch === "string" ? { workBranch: body.work_branch } : {}),
         });
+      } catch (error) {
+        return json({ error: safeError(error) }, 400);
+      }
+      try {
         const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
         const created = await createNativeEngineeringRun(sql as LearningSql, identity.subject, plan);
         return json({
