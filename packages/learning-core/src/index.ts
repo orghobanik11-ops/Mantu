@@ -388,8 +388,8 @@ export function validateSandboxCodeArtifacts(artifacts: unknown): { accepted: bo
   if (codeArtifacts.length > PRACTICAL_SANDBOX_POLICY.maxArtifacts) reasons.push("sandbox_too_many_code_artifacts");
   const taskIds = new Set<string>();
   for (const item of codeArtifacts) {
-    if (typeof item.taskId !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(item.taskId) || taskIds.has(item.taskId)) reasons.push("sandbox_artifact_task_invalid");
-    taskIds.add(item.taskId);
+    if (typeof item.taskId !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(item.taskId) || taskIds.has(typeof item.taskId === "string" ? item.taskId.toLowerCase() : "")) reasons.push("sandbox_artifact_task_invalid");
+    taskIds.add(typeof item.taskId === "string" ? item.taskId.toLowerCase() : "");
     if (typeof item.artifact !== "string" || !item.artifact.trim()) reasons.push("sandbox_code_empty");
     else if (new TextEncoder().encode(item.artifact).byteLength > PRACTICAL_SANDBOX_POLICY.maxCodeBytes) reasons.push("sandbox_code_too_large");
   }
