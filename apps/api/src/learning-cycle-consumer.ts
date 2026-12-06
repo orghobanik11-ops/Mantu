@@ -176,11 +176,14 @@ export async function consumeLearningCycleEvent(input: {
       try { await client.query("rollback"); } catch { /* preserve retry semantics */ }
       began = false;
     }
-    if (error instanceof Error && error.message === "learning_cycle_source_event_mismatch" && input.deadLetter) {
+    const permanentFailure = error instanceof Error &&
+      (error.message === "learning_cycle_source_event_mismatch" ||
+       error.message === "learning_cycle_idempotency_conflict");
+    if (permanentFailure && input.deadLetter) {
       try {
         await input.deadLetter.send({
           consumer_name: input.consumerName,
-          reason: "learning_cycle_source_event_mismatch",
+          reason: error instanceof Error ? error.message : "learning_cycle_message_rejected",
           received_at: new Date().toISOString(),
         }, { contentType: "json" });
         delivery.ack();
