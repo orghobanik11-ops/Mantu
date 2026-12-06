@@ -681,3 +681,45 @@ The later batch themes are intentionally provisional. The baseline audit in Task
 - The adapter is not wired into the Worker entrypoint. No pg dependency, Hyperdrive binding ID, Neon Hyperdrive role, connection string, secret or Cloudflare resource was added.
 - The current Wrangler config remains unchanged. The real driver factory, non-production Hyperdrive resource, Worker deployment, database migrations and isolated Neon concurrency/end-to-end tests remain gated.
 - No production flag, migration, secret, deployment or PR merge was changed.
+
+
+## Batch 21 — Tasks 601–625: Hyperdrive client lifecycle and query serialization
+
+601. Audit the injected Hyperdrive adapter for concurrent query/release races.
+602. Define a per-client operation queue to serialize driver protocol calls.
+603. Reject new queries immediately when logical-client release begins.
+604. Allow an already-running query to settle before closing the driver.
+605. Reject queued-but-not-started queries after release begins.
+606. Make concurrent release calls share one close operation.
+607. Keep a failed close idempotent and avoid unsafe implicit close retries.
+608. Ensure a failed query does not poison subsequent queued operations.
+609. Validate SQL input as non-empty text.
+610. Bound SQL statement length to 64 KiB.
+611. Bound parameter arrays to 1,000 values.
+612. Preserve parameterized query forwarding without interpolation.
+613. Validate result rows as an array.
+614. Validate rowCount as null or a non-negative safe integer.
+615. Normalize driver factory exceptions without leaking connection details.
+616. Preserve one checked-out driver client for all transaction statements.
+617. Keep release failure containment at the shared Pool boundary.
+618. Test concurrent query serialization on one logical client.
+619. Test release during an active query.
+620. Test rejection of queued queries after release starts.
+621. Test concurrent release deduplication.
+622. Test invalid SQL and excessive parameter bounds.
+623. Test malformed row counts and query-failure recovery.
+624. Document uncertain close/commit semantics and runtime acceptance requirements.
+625. Keep actual driver selection, binding setup, migrations and deployment separately gated.
+
+### Implementation evidence
+
+- Hardened `apps/api/src/learning-cycle-hyperdrive-pool.ts` with a per-client serialized operation queue. Release closes query admission immediately, waits for active work, rejects queued work, and shares one driver close promise across callers.
+- Added bounds for SQL text (64 KiB) and parameter count (1,000), plus strict query-result row-count validation.
+- Added regression coverage for serialization, release/query races, concurrent release, invalid SQL bounds, malformed row counts, factory error redaction and recovery after a query failure.
+- Added `docs/architecture/learning-cycle-hyperdrive-lifecycle.md` describing lifecycle rules, uncertain outcomes and real-runtime acceptance requirements.
+
+### Acceptance status and limits
+
+- **25/25 task scopes have implementation/test/documentation foundations recorded; none are accepted or runtime-verified.** The tests are authored only; they have not been executed in this connected workflow.
+- The adapter still uses an injected fakeable driver factory. No pg dependency, actual Hyperdrive resource, connection string, secret, Worker binding, database migration, runtime activation or deployment was added.
+- Unit tests cannot prove real node-postgres/Workers compatibility, Hyperdrive session pinning, Postgres concurrency, connection limits or end-to-end queue delivery. These require a non-production deployed integration and independent review.
