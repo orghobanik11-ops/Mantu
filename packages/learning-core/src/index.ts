@@ -335,10 +335,10 @@ export function summarizePracticalReviews(reviews: PracticalReview[], threshold 
     typeof review.provider === "string" && !!review.provider.trim() &&
     typeof review.modelId === "string" && !!review.modelId.trim() &&
     Number.isFinite(review.score) && review.score >= 0 && review.score <= 100 &&
-    Array.isArray(review.evidence) && review.evidence.length > 0 &&
-    review.evidence.every(item => typeof item === "string" && !!item.trim()) &&
-    Array.isArray(review.majorConcerns) && review.majorConcerns.every(item => typeof item === "string" && !!item.trim()) &&
-    Array.isArray(review.limitations) && review.limitations.every(item => typeof item === "string" && !!item.trim())
+    Array.isArray(review.evidence) && review.evidence.length > 0 && review.evidence.length <= 20 &&
+    review.evidence.every(item => typeof item === "string" && !!item.trim() && item.length <= 2_000) &&
+    Array.isArray(review.majorConcerns) && review.majorConcerns.length <= 20 && review.majorConcerns.every(item => typeof item === "string" && !!item.trim() && item.length <= 500) &&
+    Array.isArray(review.limitations) && review.limitations.length <= 20 && review.limitations.every(item => typeof item === "string" && !!item.trim() && item.length <= 500)
   ) : [];
   const reviewerKey = (review: PracticalReview) => review.reviewerId.trim().toLowerCase();
   const providerKey = (review: PracticalReview) => review.provider.trim().toLowerCase();
