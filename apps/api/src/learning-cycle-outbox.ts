@@ -120,7 +120,7 @@ export async function dispatchLearningCycleOutbox(input: {
     try { await client.query("rollback"); } catch { /* preserve original failure */ }
     throw error;
   } finally {
-    releaseLearningCycleClient(client);
+    await releaseLearningCycleClient(client);
   }
 
   let sent = 0, deferred = 0, dead = exhaustedCount;
@@ -138,7 +138,7 @@ export async function dispatchLearningCycleOutbox(input: {
              and lease_expires_at > clock_timestamp()`,
           [row.id, row.lease_token]);
         if (poisoned.rowCount === 1) dead += 1; else deferred += 1;
-      } finally { releaseLearningCycleClient(poisonClient); }
+      } finally { await releaseLearningCycleClient(poisonClient); }
       continue;
     }
     const message = {
@@ -169,7 +169,7 @@ export async function dispatchLearningCycleOutbox(input: {
         if (failed.rowCount === 1) {
           if (Number(row.attempts) >= MAX_ATTEMPTS) dead += 1; else deferred += 1;
         } else deferred += 1;
-      } finally { releaseLearningCycleClient(failedClient); }
+      } finally { await releaseLearningCycleClient(failedClient); }
       continue;
     }
     // A successful send followed by an acknowledgement/database failure is
@@ -185,7 +185,7 @@ export async function dispatchLearningCycleOutbox(input: {
            and lease_expires_at > clock_timestamp()`,
         [row.id, row.lease_token]);
       if (ack.rowCount === 1) sent += 1; else deferred += 1;
-    } finally { releaseLearningCycleClient(ackClient); }
+    } finally { await releaseLearningCycleClient(ackClient); }
   }
   return { sent, deferred, dead };
 }
