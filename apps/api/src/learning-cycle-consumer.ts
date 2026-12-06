@@ -218,6 +218,6 @@ export async function consumeLearningCycleEvent(input: {
     delivery.retry({ delaySeconds: 30 });
     return "retried";
   } finally {
-    releaseLearningCycleClient(client);
+    await releaseLearningCycleClient(client);
   }
 }
