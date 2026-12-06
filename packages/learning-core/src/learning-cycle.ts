@@ -8,7 +8,7 @@ export type LearningCycle = {
   objectiveIds: string[]; objectives: CycleObjective[]; createdAt: string; updatedAt: string;
   startedAt: string | null; completedAt: string | null; cancelledAt: string | null;
 };
-export type CycleEvent = { id: string; cycleId: string; ownerId: string; type: "started" | "paused" | "resumed" | "objective_started" | "objective_completed" | "objective_blocked" | "completed" | "cancelled"; objectiveId?: string; occurredAt: string };
+export type CycleEvent = { id: string; cycleId: string; ownerId: string; type: "started" | "paused" | "resumed" | "objective_started" | "objective_completed" | "objective_blocked" | "objective_unblocked" | "objective_retry_scheduled" | "completed" | "cancelled"; objectiveId?: string; occurredAt: string };
 export type CycleTransition = { cycle: LearningCycle; event: CycleEvent };
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const validId = (v: unknown): v is string => typeof v === "string" && ID.test(v);
@@ -42,8 +42,17 @@ export function validateLearningCycle(input: unknown): { valid: boolean; reasons
   if (!validDate(c.createdAt) || !validDate(c.updatedAt) || Date.parse(c.updatedAt) < Date.parse(c.createdAt)) reasons.push("learning_cycle_timestamps_invalid");
   for (const field of ["startedAt", "completedAt", "cancelledAt"] as const) if (!(c[field] === null || validDate(c[field]))) reasons.push("learning_cycle_terminal_timestamp_invalid");
   if (c.status === "completed" && (!c.completedAt || !Array.isArray(c.objectives) || c.objectives.some(o => o.status !== "completed"))) reasons.push("learning_cycle_completion_invariant");
-  if (c.status === "cancelled" && !c.cancelledAt) reasons.push("learning_cycle_cancellation_invariant");
-  if (c.status === "planned" && c.startedAt) reasons.push("learning_cycle_planned_started_invariant");
+  if (c.status === "cancelled" && (!c.cancelledAt || c.completedAt)) reasons.push("learning_cycle_cancellation_invariant");
+  if (c.status === "planned" && (c.startedAt || c.completedAt || c.cancelledAt)) reasons.push("learning_cycle_planned_started_invariant");
+  if (["active", "paused", "completed"].includes(c.status) && !c.startedAt) reasons.push("learning_cycle_started_timestamp_required");
+  if (c.status === "active" && (c.completedAt || c.cancelledAt)) reasons.push("learning_cycle_active_terminal_timestamp");
+  if (c.status === "paused" && (c.completedAt || c.cancelledAt)) reasons.push("learning_cycle_paused_terminal_timestamp");
+  if (c.status === "completed" && (c.cancelledAt || Date.parse(c.completedAt ?? "") < Date.parse(c.startedAt ?? ""))) reasons.push("learning_cycle_completed_timestamp_invalid");
+  if (c.status === "cancelled" && Date.parse(c.cancelledAt ?? "") < Date.parse(c.createdAt)) reasons.push("learning_cycle_cancelled_timestamp_invalid");
+  if (Array.isArray(c.objectives)) for (const item of c.objectives) {
+    if (item && ((item.status === "completed") !== (item.completedAt !== null))) reasons.push("learning_cycle_objective_completion_timestamp_invariant");
+    if (item && item.prerequisiteIds?.some(id => id.toLowerCase() === item.objectiveId.toLowerCase())) reasons.push("learning_cycle_objective_self_dependency");
+  }
   return { valid: reasons.length === 0, reasons: [...new Set(reasons)] };
 }
 
@@ -92,7 +101,6 @@ export function resumeLearningCycle(current: LearningCycle, ownerId: string, eve
 }
 export function beginCycleObjective(current: LearningCycle, ownerId: string, objectiveId: string, eventId: string, expectedVersion: number, now = new Date()): CycleTransition {
   if (!validateLearningCycle(current).valid || current.ownerId !== ownerId || current.status !== "active" || current.version !== expectedVersion || !validId(objectiveId) || !(now instanceof Date) || !Number.isFinite(now.getTime()) || now.getTime() < Date.parse(current.updatedAt)) throw new Error("learning_cycle_objective_start_denied");
-  if (!validId(objectiveId)) throw new Error("learning_cycle_objective_not_blockable");
   const next = copyCycle(current), item = next.objectives.find(o => o.objectiveId.toLowerCase() === objectiveId.toLowerCase());
   if (!item || item.status !== "ready" || next.objectives.some(o => o.status === "in_progress")) throw new Error("learning_cycle_objective_not_ready");
   item.status = "in_progress"; item.attempts++; next.updatedAt = now.toISOString(); next.version++;
@@ -117,6 +125,7 @@ export function completeCycleObjective(current: LearningCycle, input: { ownerId:
 }
 export function blockCycleObjective(current: LearningCycle, ownerId: string, objectiveId: string, eventId: string, expectedVersion: number, now = new Date()): CycleTransition {
   if (!validateLearningCycle(current).valid || current.ownerId !== ownerId || current.status !== "active" || current.version !== expectedVersion || !(now instanceof Date) || !Number.isFinite(now.getTime()) || now.getTime() < Date.parse(current.updatedAt)) throw new Error("learning_cycle_block_denied");
+  if (!validId(objectiveId)) throw new Error("learning_cycle_objective_not_blockable");
   const next = copyCycle(current), item = next.objectives.find(o => o.objectiveId.toLowerCase() === objectiveId.toLowerCase());
   if (!item || !["ready", "in_progress"].includes(item.status)) throw new Error("learning_cycle_objective_not_blockable");
   item.status = "blocked"; next.updatedAt = now.toISOString(); next.version++;
@@ -140,8 +149,54 @@ export function summarizeLearningCycle(cycle: LearningCycle, ownerId: string): {
 export function validateCycleEvent(input: unknown, expectedOwnerId: string): boolean {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const e = input as CycleEvent;
-  return validId(expectedOwnerId) && e.ownerId === expectedOwnerId && validId(e.id) && validId(e.cycleId) && ["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "completed", "cancelled"].includes(e.type) && validDate(e.occurredAt) && (e.objectiveId === undefined || validId(e.objectiveId));
+  return validId(expectedOwnerId) && e.ownerId === expectedOwnerId && validId(e.id) && validId(e.cycleId) && ["started", "paused", "resumed", "objective_started", "objective_completed", "objective_blocked", "objective_unblocked", "objective_retry_scheduled", "completed", "cancelled"].includes(e.type) && validDate(e.occurredAt) && (e.objectiveId === undefined || validId(e.objectiveId));
 }
+
+/** Reopens an explicitly blocked objective only after every prerequisite has completed. */
+export function unblockCycleObjective(current: LearningCycle, ownerId: string, objectiveId: string, eventId: string, expectedVersion: number, now = new Date()): CycleTransition {
+  if (!validateLearningCycle(current).valid || current.ownerId !== ownerId || current.status !== "active" || current.version !== expectedVersion || !validId(objectiveId) || !(now instanceof Date) || !Number.isFinite(now.getTime()) || now.getTime() < Date.parse(current.updatedAt)) throw new Error("learning_cycle_unblock_denied");
+  const next = copyCycle(current), item = next.objectives.find(o => o.objectiveId.toLowerCase() === objectiveId.toLowerCase());
+  const completed = new Set(next.objectives.filter(o => o.status === "completed").map(o => o.objectiveId.toLowerCase()));
+  if (!item || item.status !== "blocked" || !item.prerequisiteIds.every(id => completed.has(id.toLowerCase()))) throw new Error("learning_cycle_prerequisites_unmet");
+  item.status = "ready"; next.updatedAt = now.toISOString(); next.version++;
+  return { cycle: next, event: event(next, eventId, "objective_unblocked", now, item.objectiveId) };
+}
+
+/** Releases a failed in-progress attempt back to ready without erasing its attempt count. */
+export function retryCycleObjective(current: LearningCycle, input: { ownerId: string; objectiveId: string; eventId: string; expectedVersion: number; now?: Date }): CycleTransition {
+  const now = input.now ?? new Date();
+  if (!validateLearningCycle(current).valid || current.ownerId !== input.ownerId || current.status !== "active" || current.version !== input.expectedVersion || !validId(input.objectiveId) || !validId(input.eventId) || !(now instanceof Date) || !Number.isFinite(now.getTime()) || now.getTime() < Date.parse(current.updatedAt)) throw new Error("learning_cycle_retry_denied");
+  const next = copyCycle(current), item = next.objectives.find(o => o.objectiveId.toLowerCase() === input.objectiveId.toLowerCase());
+  if (!item || item.status !== "in_progress" || item.attempts >= 1000) throw new Error("learning_cycle_retry_not_allowed");
+  item.status = "ready"; next.updatedAt = now.toISOString(); next.version++;
+  return { cycle: next, event: event(next, input.eventId, "objective_retry_scheduled", now, item.objectiveId) };
+}
+
+/** Creates a stable, owner-scoped view without exposing mutable references. */
+export function getCycleObjective(cycle: LearningCycle, ownerId: string, objectiveId: string): CycleObjective | null {
+  if (!validateLearningCycle(cycle).valid || cycle.ownerId !== ownerId || !validId(objectiveId)) throw new Error("learning_cycle_owner_mismatch");
+  const item = cycle.objectives.find(o => o.objectiveId.toLowerCase() === objectiveId.toLowerCase());
+  return item ? { ...item, prerequisiteIds: [...item.prerequisiteIds], evidenceIds: [...item.evidenceIds] } : null;
+}
+
+/** Returns a bounded page of objective state for large curricula. */
+export function listCycleObjectives(cycle: LearningCycle, ownerId: string, offset = 0, limit = 50): { items: CycleObjective[]; nextOffset: number | null } {
+  if (!validateLearningCycle(cycle).valid || cycle.ownerId !== ownerId || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error("learning_cycle_page_invalid");
+  const items = cycle.objectives.slice(offset, offset + limit).map(o => ({ ...o, prerequisiteIds: [...o.prerequisiteIds], evidenceIds: [...o.evidenceIds] }));
+  const next = offset + items.length;
+  return { items, nextOffset: next < cycle.objectives.length ? next : null };
+}
+
+/** Verifies event-to-cycle binding and rejects future or pre-creation events. */
+export function validateCycleEventForCycle(input: unknown, cycle: LearningCycle): boolean {
+  if (!validateLearningCycle(cycle).valid || !validateCycleEvent(input, cycle.ownerId)) return false;
+  const e = input as CycleEvent;
+  const occurred = Date.parse(e.occurredAt);
+  if (e.cycleId !== cycle.id || occurred < Date.parse(cycle.createdAt) || occurred > Date.parse(cycle.updatedAt)) return false;
+  if (e.objectiveId && !cycle.objectiveIds.some(id => id.toLowerCase() === e.objectiveId!.toLowerCase())) return false;
+  return true;
+}
+
 export function isLearningCycleTerminal(cycle: LearningCycle): boolean {
   if (!validateLearningCycle(cycle).valid) throw new Error("learning_cycle_invalid");
   return cycle.status === "completed" || cycle.status === "cancelled";
