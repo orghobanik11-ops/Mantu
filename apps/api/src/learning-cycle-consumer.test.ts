@@ -50,10 +50,11 @@ describe("Learning Cycle transactional queue consumer", () => {
   });
   it("rejects idempotency-key reuse with a different event", async () => {
     const pool = new FakePool(); pool.insertCount = 0; pool.existingCount = 0;
-    const message = delivery();
-    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message, apply: vi.fn() });
-    expect(result).toBe("retried");
-    expect(message.retry).toHaveBeenCalledOnce();
+    const message = delivery(), deadLetter = { send: vi.fn().mockResolvedValue(undefined) };
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message, deadLetter, apply: vi.fn() });
+    expect(result).toBe("dead_lettered");
+    expect(deadLetter.send).toHaveBeenCalledOnce();
+    expect(message.ack).toHaveBeenCalledOnce();
     expect(pool.statements.map(x => x.text)).toContain("rollback");
   });
   it("rolls back the receipt when the side effect fails", async () => {
@@ -160,6 +161,15 @@ describe("Learning Cycle transactional queue consumer", () => {
   it("does not acknowledge source-event mismatches when dead-letter delivery fails", async () => {
     const pool = new FakePool(); pool.sourceCount = 0;
     const message = delivery(), deadLetter = { send: vi.fn().mockRejectedValue(new Error("dlq offline")) };
+    const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message, deadLetter, apply: vi.fn() });
+    expect(result).toBe("retried");
+    expect(message.ack).not.toHaveBeenCalled();
+    expect(message.retry).toHaveBeenCalledOnce();
+  });
+
+  it("retries an idempotency conflict when its dead-letter queue is unavailable", async () => {
+    const pool = new FakePool(); pool.insertCount = 0; pool.existingCount = 0;
+    const message = delivery(), deadLetter = { send: vi.fn().mockRejectedValue(new Error("dlq unavailable")) };
     const result = await consumeLearningCycleEvent({ pool, consumerName: "learning-cycle-projection", delivery: message, deadLetter, apply: vi.fn() });
     expect(result).toBe("retried");
     expect(message.ack).not.toHaveBeenCalled();
