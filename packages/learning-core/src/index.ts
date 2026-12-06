@@ -51,7 +51,7 @@ export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { acc
   if (!Number.isFinite(candidate.confidence) || candidate.confidence < 0 || candidate.confidence > 1) reasons.push("confidence_out_of_range");
   if (candidate.verification === "unverified" || candidate.verification === "rejected") reasons.push("not_verified");
   const validSources = sources.filter(source => !!source && typeof source === "object" && !Array.isArray(source) &&
-    typeof source.id === "string" && !!source.id.trim() && source.id.length <= 160 && !/[\\u0000-\\u001f\\u007f]/.test(source.id) &&
+    typeof source.id === "string" && !!source.id.trim() && source.id.length <= 160 && !/[\u0000-\u001f\u007f]/.test(source.id) &&
     typeof source.kind === "string" && ["documentation", "research", "repository", "educational_media", "teacher_model", "practical_test"].includes(source.kind) &&
     typeof source.title === "string" && source.title.length <= 300 && !/[\u0000-\u001f\u007f]/.test(source.title) && typeof source.retrievedAt === "string" &&
     (source.publisher === undefined || (typeof source.publisher === "string" && source.publisher.length <= 200 && !/[\u0000-\u001f\u007f]/.test(source.publisher))) &&
@@ -195,18 +195,18 @@ export function gradeAssessment(questions: AssessmentQuestion[], answers: Assess
       !Array.isArray(questions) || questions.length < 1 || questions.length > 20 ||
       questions.some(question => !question || typeof question.id !== "string" ||
         !/^[a-z0-9_-]{1,40}$/i.test(question.id) || !question.id.trim() ||
-        typeof question.prompt !== "string" || !question.prompt.trim() || question.prompt.length > 1200 || /[\\u0000-\\u001f\\u007f]/.test(question.prompt) ||
+        typeof question.prompt !== "string" || !question.prompt.trim() || question.prompt.length > 1200 || /[\u0000-\u001f\u007f]/.test(question.prompt) ||
         !Array.isArray(question.options) || question.options.length < 2 || question.options.length > 6 ||
-        question.options.some(option => typeof option !== "string" || !option.trim() || option.length > 300 || /[\\u0000-\\u001f\\u007f]/.test(option)) ||
+        question.options.some(option => typeof option !== "string" || !option.trim() || option.length > 300 || /[\u0000-\u001f\u007f]/.test(option)) ||
         new Set(question.options.map(option => option.trim().toLowerCase())).size !== question.options.length ||
         !Number.isInteger(question.correctOptionIndex) ||
         question.correctOptionIndex < 0 || question.correctOptionIndex >= question.options.length ||
-        typeof question.explanation !== "string" || !question.explanation.trim() || question.explanation.length > 1000 || /[\\u0000-\\u001f\\u007f]/.test(question.explanation))) throw new Error("assessment_grading_config_invalid");
+        typeof question.explanation !== "string" || !question.explanation.trim() || question.explanation.length > 1000 || /[\u0000-\u001f\u007f]/.test(question.explanation))) throw new Error("assessment_grading_config_invalid");
   if (new Set(questions.map(question => question.id.toLowerCase())).size !== questions.length) {
     throw new Error("assessment_grading_config_invalid");
   }
   if (!Array.isArray(answers) || answers.length !== questions.length) throw new Error("assessment_answers_incomplete");
-  if (answers.some(answer => !answer || typeof answer.questionId !== "string" || answer.questionId.length > 40 || /[\\u0000-\\u001f\\u007f]/.test(answer.questionId) ||
+  if (answers.some(answer => !answer || typeof answer.questionId !== "string" || answer.questionId.length > 40 || /[\u0000-\u001f\u007f]/.test(answer.questionId) ||
       !Number.isInteger(answer.selectedOptionIndex))) throw new Error("assessment_answer_invalid");
   const expected = new Map(questions.map(question => [question.id, question]));
   const seen = new Set<string>();
@@ -307,10 +307,10 @@ export function validatePracticalSubmission(challenge: PracticalChallenge, artif
   if (!challenge || typeof challenge !== "object" || !Array.isArray(challenge.tasks) ||
       challenge.tasks.length < 1 || challenge.tasks.length > 5 ||
       challenge.tasks.some(task => !task || typeof task.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(task.id) ||
-        typeof task.prompt !== "string" || !task.prompt.trim() || task.prompt.length > 2000 || /[\\u0000-\\u001f\\u007f]/.test(task.prompt) ||
-        typeof task.expectedArtifact !== "string" || !task.expectedArtifact.trim() || task.expectedArtifact.length > 500 || /[\\u0000-\\u001f\\u007f]/.test(task.expectedArtifact) ||
+        typeof task.prompt !== "string" || !task.prompt.trim() || task.prompt.length > 2000 || /[\u0000-\u001f\u007f]/.test(task.prompt) ||
+        typeof task.expectedArtifact !== "string" || !task.expectedArtifact.trim() || task.expectedArtifact.length > 500 || /[\u0000-\u001f\u007f]/.test(task.expectedArtifact) ||
         !Array.isArray(task.acceptanceCriteria) || task.acceptanceCriteria.length < 1 || task.acceptanceCriteria.length > 10 ||
-        task.acceptanceCriteria.some(item => typeof item !== "string" || !item.trim() || item.length > 500 || /[\\u0000-\\u001f\\u007f]/.test(item))) ||
+        task.acceptanceCriteria.some(item => typeof item !== "string" || !item.trim() || item.length > 500 || /[\u0000-\u001f\u007f]/.test(item))) ||
       new Set(challenge.tasks.map(task => task.id.toLowerCase())).size !== challenge.tasks.length) {
     return { accepted: false, reasons: ["practical_challenge_invalid"] };
   }
@@ -319,10 +319,10 @@ export function validatePracticalSubmission(challenge: PracticalChallenge, artif
   const seen = new Set<string>();
   let totalArtifactCharacters = 0;
   for (const item of artifacts) {
-    if (!item || typeof item.taskId !== "string" || item.taskId.length > 40 || /[\\u0000-\\u001f\\u007f]/.test(item.taskId) || !expected.has(item.taskId.toLowerCase()) || seen.has(item.taskId.toLowerCase())) { reasons.push("practical_artifact_task_invalid"); continue; }
+    if (!item || typeof item.taskId !== "string" || item.taskId.length > 40 || /[\u0000-\u001f\u007f]/.test(item.taskId) || !expected.has(item.taskId.toLowerCase()) || seen.has(item.taskId.toLowerCase())) { reasons.push("practical_artifact_task_invalid"); continue; }
     seen.add(item.taskId.toLowerCase());
     if (!["text", "code", "url"].includes(item.artifactType)) reasons.push("practical_artifact_type_invalid");
-    if (typeof item.artifact !== "string" || item.artifact.trim().length < 40 || item.artifact.length > 20_000 || /[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/.test(item.artifact)) reasons.push("practical_artifact_size_invalid");
+    if (typeof item.artifact !== "string" || item.artifact.trim().length < 40 || item.artifact.length > 20_000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(item.artifact)) reasons.push("practical_artifact_size_invalid");
     else {
       totalArtifactCharacters += item.artifact.length;
       if (totalArtifactCharacters > 30_000) reasons.push("practical_artifacts_total_too_large");
@@ -330,7 +330,7 @@ export function validatePracticalSubmission(challenge: PracticalChallenge, artif
     if (item.artifactType === "url") {
       try {
         const url = new URL(item.artifact);
-        if (url.protocol !== "https:" || url.username || url.password || url.port || url.hostname === "localhost" || url.hostname.endsWith(".localhost") || url.hostname.endsWith(".local") || /^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(url.hostname) || url.hostname.startsWith("[")) reasons.push("practical_artifact_url_invalid");
+        if (url.protocol !== "https:" || url.username || url.password || url.port || url.hostname === "localhost" || url.hostname.endsWith(".localhost") || url.hostname.endsWith(".local") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(url.hostname) || url.hostname.startsWith("[")) reasons.push("practical_artifact_url_invalid");
       } catch { reasons.push("practical_artifact_url_invalid"); }
     }
   }
