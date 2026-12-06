@@ -98,7 +98,13 @@ export async function consumeLearningCycleEvent(input: {
     }
   }
 
-  const client = await pool.connect();
+  let client: ConsumerSqlClient;
+  try {
+    client = await pool.connect();
+  } catch {
+    delivery.retry({ delaySeconds: 30 });
+    return "retried";
+  }
   let began = false;
   try {
     await client.query("begin");
