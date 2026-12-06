@@ -135,7 +135,7 @@ function globPatternToRegExp(pattern: string): RegExp {
     } else if (char === "*") {
       source += "[^/]*";
     } else {
-      source += char.replace(/[|\\{}()[\\]^$+?.]/g, "\\$&");
+      source += char === "." ? "\\." : char;
     }
   }
   return new RegExp(`${source}$`);
