@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createNativeEngineeringRun, getNativeEngineeringRun } from "./engineering-run-service.js";
 import type { LearningSql } from "./engineering-worker.js";
-import type { NativeEngineeringPlan } from "@mantu/orchestrator";
+import { MANTU_AGENT_TEAM, type NativeEngineeringPlan } from "@mantu/orchestrator";
 
 const owner = "11111111-1111-4111-8111-111111111111";
 const plan = {
@@ -10,13 +10,13 @@ const plan = {
   baseRef: "architecture/two-brain-foundation",
   workBranch: "mantu/engineering/native-runtime",
   maxTasks: 11,
-  tasks: Array.from({ length: 11 }, (_, index) => ({
-    id: "agent-" + index,
+  tasks: MANTU_AGENT_TEAM.map((agent, index) => ({
+    id: "agent-" + agent.id,
     sequence: index,
-    agentId: "agent_" + index,
-    title: "Agent " + index,
+    agentId: agent.id,
+    title: agent.name,
     instructions: "Implement your scoped work.",
-    allowedPathPatterns: ["apps/api/src/**"],
+    allowedPathPatterns: [...agent.owns],
     acceptanceCriteria: ["Add regression tests"],
   })),
   reviewPolicy: {
