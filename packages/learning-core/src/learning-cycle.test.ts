@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beginCycleObjective, blockCycleObjective, cancelLearningCycle, completeCycleObjective, createLearningCycle, getCycleObjective, getNextCycleObjective, isLearningCycleTerminal, listCycleObjectives, pauseLearningCycle, resumeLearningCycle, retryCycleObjective, startLearningCycle, summarizeLearningCycle, unblockCycleObjective, validateCycleEvent, validateCycleEventForCycle, validateLearningCycle } from "./learning-cycle";
+import { beginCycleObjective, blockCycleObjective, buildCycleCheckpoint, canApplyCycleCommand, cancelLearningCycle, completeCycleObjective, createLearningCycle, cycleEventIdempotencyKey, getCycleObjective, getNextCycleObjective, isLearningCycleTerminal, listCycleObjectives, pauseLearningCycle, resumeLearningCycle, retryCycleObjective, startLearningCycle, summarizeLearningCycle, unblockCycleObjective, validateCycleCommandEnvelope, validateCycleEvent, validateCycleEventBatch, validateCycleEventForCycle, validateLearningCycle } from "./learning-cycle";
 import type { CurriculumNode, LearningEvidence, ObjectiveMastery } from "./learning-progression";
 const now = new Date("2026-12-06T12:00:00.000Z");
 const nodes: CurriculumNode[] = [
@@ -107,6 +107,53 @@ describe("Learning Cycle orchestration", () => {
  });
  it("does not throw when a completed objective has a malformed identifier", () => {
    const c=cycle(); (c.objectives[0] as unknown as {objectiveId: unknown}).objectiveId=null; c.objectives[0].status="completed"; c.objectives[0].masteryEvidenceCount=1; c.objectives[0].completedAt=now.toISOString();
+   expect(()=>validateLearningCycle(c)).not.toThrow(); expect(validateLearningCycle(c).valid).toBe(false);
+ });
+
+ it("validates owner-scoped command envelopes", () => {
+   const command={ownerId:"owner-1",cycleId:"cycle-1",eventId:"e2",expectedVersion:2,type:"objective_started" as const,occurredAt:now.toISOString(),objectiveId:"basics"};
+   expect(validateCycleCommandEnvelope(command,"owner-1")).toBe(true); expect(validateCycleCommandEnvelope(command,"other")).toBe(false);
+ });
+ it("rejects command envelopes with missing objective identifiers", () => {
+   const command={ownerId:"owner-1",cycleId:"cycle-1",eventId:"e2",expectedVersion:2,type:"objective_started" as const,occurredAt:now.toISOString()};
+   expect(validateCycleCommandEnvelope(command,"owner-1")).toBe(false);
+ });
+ it("allows a command only when owner, aggregate and version match", () => {
+   const a=startLearningCycle(cycle(),"owner-1","e1",now).cycle;
+   expect(canApplyCycleCommand(a,{ownerId:"owner-1",cycleId:"cycle-1",eventId:"e2",expectedVersion:a.version,type:"paused",occurredAt:now.toISOString()},"owner-1").accepted).toBe(true);
+ });
+ it("rejects stale command versions without mutating the cycle", () => {
+   const a=startLearningCycle(cycle(),"owner-1","e1",now).cycle;
+   expect(canApplyCycleCommand(a,{ownerId:"owner-1",cycleId:"cycle-1",eventId:"e2",expectedVersion:1,type:"paused",occurredAt:now.toISOString()},"owner-1").reason).toBe("version_conflict");
+   expect(a.version).toBe(2);
+ });
+ it("rejects commands for objectives outside the cycle", () => {
+   const a=startLearningCycle(cycle(),"owner-1","e1",now).cycle;
+   expect(canApplyCycleCommand(a,{ownerId:"owner-1",cycleId:"cycle-1",eventId:"e2",expectedVersion:a.version,type:"objective_started",objectiveId:"outside",occurredAt:now.toISOString()},"owner-1").reason).toBe("objective_not_in_cycle");
+ });
+ it("builds a stable owner-scoped event idempotency key", () => {
+   expect(cycleEventIdempotencyKey("Owner-1","Cycle-1","Event-1")).toBe("cycle-event:owner-1:cycle-1:event-1");
+ });
+ it("rejects invalid event idempotency identities", () => expect(()=>cycleEventIdempotencyKey("owner-1","bad id","e1")).toThrow("learning_cycle_idempotency_identity_invalid"));
+ it("validates chronological event batches", () => {
+   const a=startLearningCycle(cycle(),"owner-1","e1",now);
+   expect(validateCycleEventBatch([a.event],a.cycle).valid).toBe(true);
+ });
+ it("rejects duplicate IDs in an event batch", () => {
+   const a=startLearningCycle(cycle(),"owner-1","e1",now);
+   expect(validateCycleEventBatch([a.event,a.event],a.cycle).reasons).toContain("learning_cycle_event_batch_duplicate_id");
+ });
+ it("rejects event batches larger than the configured bound", () => {
+   const a=startLearningCycle(cycle(),"owner-1","e1",now);
+   expect(validateCycleEventBatch([a.event,a.event],a.cycle,1).valid).toBe(false);
+ });
+ it("builds an owner-scoped progress checkpoint", () => {
+   const a=startLearningCycle(cycle(),"owner-1","e1",now).cycle;
+   expect(buildCycleCheckpoint(a,"owner-1")).toMatchObject({cycleId:"cycle-1",version:2,status:"active",total:2,ready:1,nextObjectiveId:"basics"});
+ });
+ it("rejects checkpoint reads from another owner", () => expect(()=>buildCycleCheckpoint(cycle(),"other")).toThrow("learning_cycle_owner_mismatch"));
+ it("does not throw for numeric malformed objective identifiers", () => {
+   const c=cycle(); (c.objectives[0] as unknown as {objectiveId: unknown}).objectiveId=42;
    expect(()=>validateLearningCycle(c)).not.toThrow(); expect(validateLearningCycle(c).valid).toBe(false);
  });
 
