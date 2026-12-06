@@ -65,6 +65,11 @@ Then open http://localhost:3000.
 
 The repository contains the Worker implementation and a GitHub Actions deployment workflow. The currently deployed Cloudflare Worker still needs the latest monorepo bundle deployed before the new authenticated Platform and Learning Master chat routes are live. GitHub Actions deployment is skipped unless the repository has the required Cloudflare deployment credentials. Never treat a passing unit test as proof of a live Worker runtime connection.
 
+## Engineering roadmap and open-source reuse
+
+- The full project is tracked in evidence-based batches of 50 engineering tasks: [Mantu 50-task roadmap](docs/roadmap/50-task-batches.md). The 600-task target is provisional; completion is measured by deliverables and validation, not checklist counts.
+- Third-party repositories, code, packages and skills are evaluated under the [open-source adoption and license policy](docs/architecture/open-source-adoption.md). No repository is copied wholesale or treated as approved merely because it is public/free.
+
 ## Planned next stages
 
 - Autonomous Engineering Agent foundation: owner-scoped durable runs/tasks/outbox, dependency and budget validation, pause/resume/cancel APIs, lease recovery/reconciliation, and a dashboard at `/engineering`. The schema is applied only to `learning-master-dev`. Feature-flagged queue dispatch, lease-aware consumer core, guarded GitHub branch adapter/executor, deterministic patch-review gate, and Gemini/OpenRouter reviewer adapter now exist as primitives. A live Cloudflare Queue consumer, authenticated isolated runner evidence, durable review records, scoped GitHub App credentials, and end-to-end worker wiring remain pending; no task is yet executing autonomously. See [the architecture and safety contract](docs/architecture/autonomous-engineering-agent.md).
