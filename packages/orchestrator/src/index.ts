@@ -85,6 +85,8 @@ export function requiresApproval(risk: "safe" | "moderate" | "high" | "critical"
 }
 
 
+import type { MantuAgentId } from "./team";
+
 export type TaskComplexity = "low" | "medium" | "high";
 export type TaskProfile = {
   complexity: TaskComplexity;
@@ -111,7 +113,7 @@ export function assessTask(message: string): TaskProfile {
   return {
     complexity,
     category,
-    maxParallelAgents: complexity === "high" ? 4 : complexity === "medium" ? 2 : 1,
+    maxParallelAgents: complexity === "high" ? 11 : complexity === "medium" ? 2 : 1,
     requiresReview: complexity !== "low" || engineering || research,
   };
 }
@@ -127,15 +129,19 @@ export function masterBrainSystemPrompt(profile: TaskProfile): string {
   ].join("\n");
 }
 
-export type SpecialistAgentType = "researcher" | "builder" | "connector" | "memory_curator";
+export type SpecialistAgentType = MantuAgentId;
 
 export function specialistAgentTypes(profile: TaskProfile): SpecialistAgentType[] {
   const candidates: Record<TaskProfile["category"], SpecialistAgentType[]> = {
     conversation: [],
-    research: ["researcher", "memory_curator", "builder"],
-    creation: ["builder", "researcher", "connector"],
-    engineering: ["researcher", "builder", "connector"],
-    planning: ["researcher", "connector", "memory_curator"],
+    research: ["open_source_research", "learning_master", "security_privacy"],
+    creation: ["frontend_ux", "backend_api", "open_source_research"],
+    engineering: [
+      "backend_api", "database_integrity", "ai_router", "frontend_ux",
+      "agent_runtime", "learning_master", "automation_tools", "security_privacy",
+      "qa_reliability", "open_source_research", "devops_deployment",
+    ],
+    planning: ["agent_runtime", "automation_tools", "open_source_research", "security_privacy"],
   };
   if (profile.complexity === "low") return [];
   return candidates[profile.category].slice(0, Math.max(1, profile.maxParallelAgents));
