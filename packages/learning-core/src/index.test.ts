@@ -599,9 +599,9 @@ describe("additional adversarial learning input cases", () => {
     { questionId: "q3", selectedOptionIndex: 0 },
   ];
   it.each([
-    ["question prompt control", { prompt: "Question\\u0000one?" }],
-    ["question option control", { options: ["A\\u0007", "B"] }],
-    ["question explanation control", { explanation: "Bad\\u001b explanation" }],
+    ["question prompt control", { prompt: "Question\u0000one?" }],
+    ["question option control", { options: ["A\u0007", "B"] }],
+    ["question explanation control", { explanation: "Bad\u001b explanation" }],
     ["question option overflow", { options: ["A".repeat(301), "B"] }],
   ])("rejects corrupted grading configuration: %s", (_name, patch) => {
     const questions = structuredClone(assessment.questions);
@@ -609,7 +609,7 @@ describe("additional adversarial learning input cases", () => {
     expect(() => gradeAssessment(questions, answers)).toThrow("assessment_grading_config_invalid");
   });
   it.each([
-    ["answer ID control", "q1\\u0000"],
+    ["answer ID control", "q1\u0000"],
     ["answer ID too long", "q".repeat(41)],
     ["unknown answer ID", "q4"],
   ])("rejects malformed answer identity: %s", (_name, questionId) => {
@@ -625,7 +625,7 @@ describe("additional adversarial learning input cases", () => {
     rubric: [{ id: "quality", description: "Quality", weight: 100 }],
   }));
   it.each([
-    ["task prompt control", (value: any) => { value.tasks[0].prompt = "Bad\\u0000prompt"; }],
+    ["task prompt control", (value: any) => { value.tasks[0].prompt = "Bad\u0000prompt"; }],
     ["expected artifact empty", (value: any) => { value.tasks[0].expectedArtifact = " "; }],
     ["acceptance criteria missing", (value: any) => { delete value.tasks[0].acceptanceCriteria; }],
     ["acceptance criteria too many", (value: any) => { value.tasks[0].acceptanceCriteria = Array(11).fill("criterion"); }],
@@ -642,16 +642,16 @@ describe("additional adversarial learning input cases", () => {
     ["localhost artifact URL", "url", "https://localhost/" + "a".repeat(50), "practical_artifact_url_invalid"],
     ["private IPv4 artifact URL", "url", "https://192.168.1.2/" + "a".repeat(50), "practical_artifact_url_invalid"],
     ["non-default port artifact URL", "url", "https://example.org:8443/" + "a".repeat(50), "practical_artifact_url_invalid"],
-    ["artifact control character", "text", "A".repeat(45) + "\\u0000", "practical_artifact_size_invalid"],
+    ["artifact control character", "text", "A".repeat(45) + "\u0000", "practical_artifact_size_invalid"],
     ["artifact task ID control", "text", "A".repeat(60), "practical_artifact_task_invalid"],
   ])("rejects unsafe practical artifact: %s", (_name, artifactType, artifact, reason) => {
-    const taskId = _name === "artifact task ID control" ? "task\\u0000" : "task";
+    const taskId = _name === "artifact task ID control" ? "task\u0000" : "task";
     expect(validatePracticalSubmission(challenge, [{ taskId, artifactType, artifact } as any]).reasons).toContain(reason);
   });
 
   it.each([
-    ["source ID control", { id: "source\\u0000id", publisher: "publisher" }],
-    ["source publisher control", { id: "source-id", publisher: "publisher\\u001b" }],
+    ["source ID control", { id: "source\u0000id", publisher: "publisher" }],
+    ["source publisher control", { id: "source-id", publisher: "publisher\u001b" }],
   ])("rejects corrupted provenance metadata: %s", (_name, source) => {
     const candidate = {
       id: "knowledge", topic: "topic", claim: "claim", explanation: "explanation",
