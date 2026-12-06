@@ -241,3 +241,156 @@ export function createAgentHandoff(
   }
   return parseAgentHandoff({ ...input, createdAt: now, expiresAt: now + ttlMs }, now);
 }
+
+
+export type AgentLoad = { activeTasks: number };
+
+export type AgentAssignmentResult =
+  | { assigned: true; agent: AgentManifest }
+  | { assigned: false; reason: "no_capability_match" | "all_agents_at_capacity" };
+
+/** Selects the highest-priority eligible agent without exceeding its declared concurrency. */
+export function assignAgent(
+  registry: AgentRegistry,
+  requirement: AgentRequirement,
+  loads: Record<string, AgentLoad> = {},
+): AgentAssignmentResult {
+  const eligible = registry.resolve(requirement);
+  if (eligible.length === 0) return { assigned: false, reason: "no_capability_match" };
+  const available = eligible.find(agent => {
+    const active = loads[agent.id]?.activeTasks ?? 0;
+    return Number.isInteger(active) && active >= 0 && active < agent.maxConcurrentTasks;
+  });
+  return available
+    ? { assigned: true, agent: available }
+    : { assigned: false, reason: "all_agents_at_capacity" };
+}
+
+export type AgentExecutionContext = {
+  runId: string;
+  taskId: string;
+  traceId: string;
+  agentId: string;
+  deadlineAt: number;
+  remainingToolCalls: number;
+  context: Record<string, unknown>;
+};
+
+const EXECUTION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const MAX_AGENT_CONTEXT_BYTES = 16 * 1024;
+
+/** Builds a minimal specialist context using an explicit caller-provided key allowlist. */
+export function buildAgentExecutionContext(input: {
+  runId: string;
+  taskId: string;
+  traceId: string;
+  agentId: string;
+  deadlineAt: number;
+  remainingToolCalls: number;
+  sourceContext: Record<string, unknown>;
+  allowedContextKeys: string[];
+}, now = Date.now()): AgentExecutionContext {
+  for (const key of ["runId", "taskId", "traceId", "agentId"] as const) {
+    if (typeof input[key] !== "string" || !EXECUTION_ID.test(input[key])) {
+      throw new Error(`agent_execution_${key}_invalid`);
+    }
+  }
+  if (!Number.isSafeInteger(input.deadlineAt) || input.deadlineAt <= now
+    || !Number.isSafeInteger(now)) throw new Error("agent_execution_deadline_invalid");
+  if (!Number.isInteger(input.remainingToolCalls) || input.remainingToolCalls < 0 || input.remainingToolCalls > 1000) {
+    throw new Error("agent_execution_tool_budget_invalid");
+  }
+  if (!isPlainRecord(input.sourceContext) || !Array.isArray(input.allowedContextKeys)
+    || input.allowedContextKeys.some(key => typeof key !== "string" || !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key))) {
+    throw new Error("agent_execution_context_invalid");
+  }
+  const allowed = new Set(input.allowedContextKeys);
+  const context: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input.sourceContext)) {
+    if (allowed.has(key)) context[key] = value;
+  }
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(context);
+  } catch {
+    throw new Error("agent_execution_context_invalid");
+  }
+  if (typeof serialized !== "string" || new TextEncoder().encode(serialized).byteLength > MAX_AGENT_CONTEXT_BYTES) {
+    throw new Error("agent_execution_context_too_large");
+  }
+  return {
+    runId: input.runId,
+    taskId: input.taskId,
+    traceId: input.traceId,
+    agentId: input.agentId,
+    deadlineAt: input.deadlineAt,
+    remainingToolCalls: input.remainingToolCalls,
+    context,
+  };
+}
+
+export function isAgentExecutionExpired(deadlineAt: number, now = Date.now()): boolean {
+  return !Number.isSafeInteger(deadlineAt) || !Number.isSafeInteger(now) || deadlineAt <= now;
+}
+
+export function shouldStopAgentExecution(
+  signal: { aborted: boolean } | null | undefined,
+  deadlineAt: number,
+  now = Date.now(),
+): boolean {
+  return Boolean(signal?.aborted) || isAgentExecutionExpired(deadlineAt, now);
+}
+
+export type AgentFailureKind = "transient" | "deterministic" | "policy" | "approval_required" | "unknown";
+
+export function classifyAgentFailure(code: string): AgentFailureKind {
+  if (typeof code !== "string") return "unknown";
+  if (/^(provider_timeout|provider_rate_limited|provider_unavailable|network_reset|worker_overloaded)$/.test(code)) {
+    return "transient";
+  }
+  if (/^(tool_denied|policy_violation|permission_scope_invalid)$/.test(code)) return "policy";
+  if (/^(approval_required|owner_confirmation_required)$/.test(code)) return "approval_required";
+  if (/^(invalid_agent_input|invalid_tool_arguments|unsupported_capability|schema_validation_failed)$/.test(code)) {
+    return "deterministic";
+  }
+  return "unknown";
+}
+
+export type AgentProgressEvent = {
+  eventId: string;
+  runId: string;
+  taskId: string;
+  agentId: string;
+  sequence: number;
+  status: "started" | "progress" | "waiting_approval" | "completed" | "failed";
+  message: string;
+  createdAt: number;
+};
+
+/** Creates a bounded progress event; callers persist/publish it at the service boundary. */
+export function createAgentProgressEvent(
+  input: AgentProgressEvent,
+): AgentProgressEvent {
+  for (const key of ["eventId", "runId", "taskId", "agentId"] as const) {
+    if (typeof input[key] !== "string" || !EXECUTION_ID.test(input[key])) {
+      throw new Error(`agent_progress_${key}_invalid`);
+    }
+  }
+  if (!Number.isSafeInteger(input.sequence) || input.sequence < 1
+    || !Number.isSafeInteger(input.createdAt) || input.createdAt < 0) {
+    throw new Error("agent_progress_order_invalid");
+  }
+  if (!["started", "progress", "waiting_approval", "completed", "failed"].includes(input.status)) {
+    throw new Error("agent_progress_status_invalid");
+  }
+  assertSafeText(input.message, "progress_message", 500);
+  return { ...input };
+}
+
+export function agentResultIdempotencyKey(runId: string, taskId: string, agentId: string, attempt: number): string {
+  for (const value of [runId, taskId, agentId]) {
+    if (typeof value !== "string" || !EXECUTION_ID.test(value)) throw new Error("agent_result_identity_invalid");
+  }
+  if (!Number.isInteger(attempt) || attempt < 1 || attempt > 100) throw new Error("agent_result_attempt_invalid");
+  return `agent-result:${runId}:${taskId}:${agentId}:attempt:${attempt}`;
+}
