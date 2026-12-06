@@ -25,6 +25,31 @@ const OBJECTIVE_EVENT_TYPES = new Set(["objective_started", "objective_completed
 const MESSAGE_FIELDS = new Set(["idempotency_key", "owner_user_id", "cycle_id", "event_id", "event_type", "aggregate_version", "event"]);
 const EVENT_FIELDS = new Set(["id", "ownerId", "cycleId", "type", "objectiveId", "occurredAt"]);
 
+
+function buildLearningCycleDeadLetterRecord(consumerName: string, reason: string, source: unknown): Record<string, unknown> {
+  const record: Record<string, unknown> = {
+    consumer_name: consumerName,
+    reason: reason.slice(0, 100),
+    received_at: new Date().toISOString(),
+  };
+  try {
+    const serialized = typeof source === "string" ? source : JSON.stringify(source);
+    if (typeof serialized === "string" && new TextEncoder().encode(serialized).byteLength <= 16 * 1024) {
+      if (typeof source === "string") {
+        try { record.source_message = JSON.parse(source) as unknown; }
+        catch { record.source_message_raw = source; }
+      } else {
+        record.source_message = JSON.parse(serialized) as unknown;
+      }
+    } else {
+      record.source_message_omitted = true;
+    }
+  } catch {
+    record.source_message_omitted = true;
+  }
+  return record;
+}
+
 function parseLearningCycleDelivery(value: unknown): LearningCycleConsumerMessage {
   let body = value;
   if (typeof body === "string") {
@@ -96,11 +121,11 @@ export async function consumeLearningCycleEvent(input: {
       return "retried";
     }
     try {
-      await input.deadLetter.send({
-        consumer_name: input.consumerName,
-        reason: error instanceof Error ? error.message : "learning_cycle_message_invalid",
-        received_at: new Date().toISOString(),
-      }, { contentType: "json" });
+      await input.deadLetter.send(buildLearningCycleDeadLetterRecord(
+        input.consumerName,
+        error instanceof Error ? error.message : "learning_cycle_message_invalid",
+        delivery.body,
+      ), { contentType: "json" });
       delivery.ack();
       return "dead_lettered";
     } catch {
@@ -178,11 +203,11 @@ export async function consumeLearningCycleEvent(input: {
        error.message === "learning_cycle_idempotency_conflict");
     if (permanentFailure && input.deadLetter) {
       try {
-        await input.deadLetter.send({
-          consumer_name: input.consumerName,
-          reason: error instanceof Error ? error.message : "learning_cycle_message_rejected",
-          received_at: new Date().toISOString(),
-        }, { contentType: "json" });
+        await input.deadLetter.send(buildLearningCycleDeadLetterRecord(
+          input.consumerName,
+          error instanceof Error ? error.message : "learning_cycle_message_rejected",
+          message,
+        ), { contentType: "json" });
         delivery.ack();
         return "dead_lettered";
       } catch {
