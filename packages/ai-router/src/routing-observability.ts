@@ -102,7 +102,7 @@ export function redactRoutingTelemetry(input: unknown): RoutingTelemetry {
   const optionalString = (key: string, max: number) => {
     const value = source[key];
     if (value === undefined) return undefined;
-    if (typeof value !== "string" || value.length > max || SECRET_VALUE.test(value)) throw new Error("routing_telemetry_value_invalid");
+    if (typeof value !== "string" || value.length > max || new RegExp(SECRET_VALUE.source, "i").test(value)) throw new Error("routing_telemetry_value_invalid");
     return value;
   };
   const optionalNumber = (key: string, max: number) => {
