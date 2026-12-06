@@ -38,8 +38,8 @@ describe("Learning Cycle outbox dispatcher", () => {
     const queue = { send: vi.fn().mockResolvedValue(undefined) };
     await dispatchLearningCycleOutbox({ pool, queue });
     expect(pool.statements[0].text).toBe("begin");
-    expect(pool.statements[1].text).toContain("for update of outbox skip locked");
-    expect(pool.statements[2].text).toBe("commit");
+    expect(pool.statements[2].text).toContain("for update of outbox skip locked");
+    expect(pool.statements[3].text).toBe("commit");
     expect(queue.send).toHaveBeenCalledOnce();
   });
   it("sends stable idempotency and event data to the consumer", async () => {
