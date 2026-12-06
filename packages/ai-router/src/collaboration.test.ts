@@ -4,7 +4,7 @@ import { runMultiProviderCollaboration } from "./collaboration";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("multi-provider development collaboration", () => {
-  it("runs independent specialists and a separate reviewer", async () => {
+  it("runs independent specialists and returns a separate reviewer synthesis", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Gemini implementation plan" }] } }] }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "OpenRouter security review" } }] }), { status: 200 }))
@@ -23,6 +23,7 @@ describe("multi-provider development collaboration", () => {
     expect(result.status).toBe("completed");
     expect(result.agents).toHaveLength(2);
     expect(result.review.status).toBe("completed");
+    expect(result.synthesis).toBe("Independent review: add tests");
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(result)).not.toContain("gemini-test");
   });
