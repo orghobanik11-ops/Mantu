@@ -246,6 +246,4 @@ export async function verifyProviderKeys(env: RouterEnv) {
 
 export * from "./provider-policy";
 export * from "./routing-budget";
-export * from "./provider-policy";
-export * from "./routing-budget";
 export * from "./routing-observability";
