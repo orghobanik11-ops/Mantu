@@ -10,6 +10,21 @@ export type HyperdriveClientFactory = (connectionString: string) => HyperdriveDr
 
 const MAX_SQL_LENGTH = 64 * 1024;
 const MAX_QUERY_PARAMETERS = 1_000;
+const MAX_CONNECTION_STRING_LENGTH = 4_096;
+
+function isValidHyperdriveConnectionString(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 ||
+      value.length > MAX_CONNECTION_STRING_LENGTH ||
+      value.trim() !== value || /[\u0000-\u0020\u007f]/.test(value)) return false;
+  try {
+    const parsed = new URL(value);
+    return (parsed.protocol === "postgres:" || parsed.protocol === "postgresql:") &&
+      parsed.hostname.length > 0 && parsed.pathname.length > 1 &&
+      parsed.pathname !== "/" && !parsed.hash;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Adapts a Worker Hyperdrive binding to the Learning Cycle Pool contract.
@@ -26,7 +41,7 @@ export function createHyperdriveLearningCyclePool(
   binding: HyperdriveBinding,
   createClient: HyperdriveClientFactory,
 ): LearningCycleSqlPool {
-  if (!binding || typeof binding.connectionString !== "string" || !binding.connectionString.trim() ||
+  if (!binding || !isValidHyperdriveConnectionString(binding.connectionString) ||
       typeof createClient !== "function") {
     throw new Error("learning_cycle_hyperdrive_binding_invalid");
   }
