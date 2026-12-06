@@ -120,7 +120,10 @@ export function parseAssessmentDraft(raw: string): { title: string; instructions
     ids.add(question.id);
     if (typeof question.prompt !== "string" || !question.prompt.trim() || question.prompt.length > 1200) throw new Error("assessment_question_prompt_invalid");
     if (!Array.isArray(question.options) || question.options.length < 2 || question.options.length > 6 ||
-        question.options.some(option => typeof option !== "string" || !option.trim() || option.length > 300)) throw new Error("assessment_options_invalid");
+        question.options.some(option => typeof option !== "string" || !option.trim() || option.length > 300) ||
+        new Set(question.options.map(option => typeof option === "string" ? option.trim().toLowerCase() : "")).size !== question.options.length) {
+      throw new Error("assessment_options_invalid");
+    }
     if (!Number.isInteger(question.correctOptionIndex) || Number(question.correctOptionIndex) < 0 || Number(question.correctOptionIndex) >= question.options.length) throw new Error("assessment_answer_key_invalid");
     if (typeof question.explanation !== "string" || !question.explanation.trim() || question.explanation.length > 1000) throw new Error("assessment_explanation_invalid");
     return { id: question.id, prompt: question.prompt.trim(), options: (question.options as string[]).map(option => option.trim()), correctOptionIndex: Number(question.correctOptionIndex), explanation: question.explanation.trim() };
