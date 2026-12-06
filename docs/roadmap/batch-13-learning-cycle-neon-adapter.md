@@ -39,3 +39,8 @@
 - The latest push triggered deploy workflow run `47657444457`, which reported failure, but GitHub returned an empty jobs list. There is no job/step/log evidence from which to determine whether the failure occurred in runner provisioning, workflow setup or code execution.
 - No successful Mantu CI run or executed test output is available for this batch. The eight adapter tests are authored only; they are not marked passed.
 - PR #5 remains Draft/Open. Migration `009` remains unapplied; no Pool binding, API route, outbox publisher, queue consumer or deployment was activated.
+
+
+## Follow-up correction in Batch 14
+
+A contract audit found that Learning Core cycle/event IDs are bounded slugs, not UUIDs. The original draft migration and adapter had incorrectly treated those IDs as UUIDs. Batch 14 corrected migration 009 and the adapter to use text slug IDs while retaining UUID validation for owner IDs and lease tokens. Migration 009 remains unapplied; this correction has not been validated against a live database.
