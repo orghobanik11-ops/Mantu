@@ -46,6 +46,21 @@ describe("Learning Master source ingestion safety", () => {
     }
   });
 
+  it("decodes valid numeric entities and preserves invalid code points", async () => {
+    const fetcher = vi.fn(async () => new Response(
+      "<p>" + "Learning text. ".repeat(8) + " decimal &#128512; hex &#x1F642; invalid &#999999999999; surrogate &#55296;</p>",
+      { headers: { "content-type": "text/html" } },
+    ));
+    const result = await fetchLearningSource("https://docs.example.org/entities", ["docs.example.org"], fetcher as any);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.source.content).toContain("😀");
+      expect(result.source.content).toContain("🙂");
+      expect(result.source.content).toContain("&#999999999999;");
+      expect(result.source.content).toContain("&#55296;");
+    }
+  });
+
   it("rejects unsupported content types and enforces the exact host allowlist", async () => {
     const fetcher = vi.fn(async () => new Response("binary", { headers: { "content-type": "application/pdf" } }));
     const unsupported = await fetchLearningSource("https://docs.example.org/file.pdf", ["docs.example.org"], fetcher as any);
