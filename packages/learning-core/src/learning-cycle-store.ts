@@ -85,7 +85,7 @@ export async function executeLearningCycleCommand(input: {
     if (!result || !result.cycle || !result.event || !validateLearningCycle(result.cycle).valid ||
         result.cycle.ownerId !== expectedOwnerId || result.cycle.id !== current.id || result.cycle.version !== current.version + 1 ||
         result.event.ownerId !== expectedOwnerId || result.event.cycleId !== current.id || result.event.id !== envelope.eventId ||
-        result.event.type !== envelope.type || result.event.objectiveId !== envelope.objectiveId ||
+        result.event.type !== envelope.type || (envelope.objectiveId ? result.event.objectiveId !== envelope.objectiveId : !["started", "completed"].includes(envelope.type) && result.event.objectiveId !== undefined) ||
         result.event.occurredAt !== new Date(envelope.occurredAt).toISOString() || !validateCycleEventForCycle(result.event, result.cycle)) {
       throw new Error("learning_cycle_transition_result_invalid");
     }
