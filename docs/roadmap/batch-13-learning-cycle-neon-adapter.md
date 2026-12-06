@@ -33,3 +33,9 @@
 - The adapter intentionally accepts a Pool-like interface rather than the existing stateless `neon()` HTTP SQL function. The current `@mantu/db` factory only exposes HTTP SQL; this batch does not silently pretend that interface supports multi-statement transactions. A transaction-scoped advisory lock is acquired before replay lookup so concurrent commands for the same aggregate cannot both miss the first event.
 - Added `apps/api/src/learning-cycle-neon-store.test.ts` with eight adapter regression cases for begin/commit, rollback, release, advisory-lock ordering, owner-scoped SQL, invalid identities, malformed JSON and bounded keyset pagination. These tests are authored, not executed.
 - No API endpoint, Pool construction/lifecycle wiring, outbox publisher, queue consumer, deployment or database migration application was added. The adapter is not yet used by runtime routes. Acceptance remains pending actual Neon transaction integration tests, Worker compatibility review for Pool/WebSocket lifecycle, successful CI, independent review and explicit approval before any migration is applied.
+
+## Validation snapshot
+
+- The latest push triggered deploy workflow run `47657444457`, which reported failure, but GitHub returned an empty jobs list. There is no job/step/log evidence from which to determine whether the failure occurred in runner provisioning, workflow setup or code execution.
+- No successful Mantu CI run or executed test output is available for this batch. The eight adapter tests are authored only; they are not marked passed.
+- PR #5 remains Draft/Open. Migration `009` remains unapplied; no Pool binding, API route, outbox publisher, queue consumer or deployment was activated.
