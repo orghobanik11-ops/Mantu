@@ -505,7 +505,7 @@ describe("Learning source evidence persistence", () => {
       publisher: "docs.example.org",
       content: "A useful source excerpt. ".repeat(20),
       contentHash: "a".repeat(64),
-      retrievedAt: "2026-12-06T00:00:00.000Z",
+      retrievedAt: new Date().toISOString(),
       contentType: "text/html",
     };
     vi.mocked(fetchLearningSources).mockResolvedValue({ sources: [source], failures: [] });
