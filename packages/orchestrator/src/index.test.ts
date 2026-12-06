@@ -59,7 +59,7 @@ describe("Master Brain task assessment", () => {
     const profile = assessTask("Build a full website and database, integrate APIs, deploy it, then test and fix the entire system from scratch");
     expect(profile.category).toBe("engineering");
     expect(profile.complexity).toBe("high");
-    expect(profile.maxParallelAgents).toBe(4);
+    expect(profile.maxParallelAgents).toBe(11);
     expect(profile.requiresReview).toBe(true);
   });
   it("recognizes multi-step engineering work written in Bengali", () => {
@@ -80,10 +80,14 @@ describe("adaptive specialist selection", () => {
     expect(specialistAgentTypes(assessTask("Hi, how are you?"))).toEqual([]);
   });
   it("selects two specialists for medium engineering work", () => {
-    expect(specialistAgentTypes(assessTask("Build an API and integrate a database"))).toEqual(["researcher", "builder"]);
+    expect(specialistAgentTypes(assessTask("Build an API and integrate a database"))).toEqual(["backend_api", "database_integrity"]);
   });
-  it("scales high-complexity engineering to three specialist agents", () => {
-    expect(specialistAgentTypes(assessTask("Build a full website and database, integrate APIs, deploy it, then test and fix the entire system from scratch"))).toEqual(["researcher", "builder", "connector"]);
+  it("scales high-complexity engineering across all eleven native specialist agents", () => {
+    expect(specialistAgentTypes(assessTask("Build a full website and database, integrate APIs, deploy it, then test and fix the entire system from scratch"))).toEqual([
+      "backend_api", "database_integrity", "ai_router", "frontend_ux", "agent_runtime",
+      "learning_master", "automation_tools", "security_privacy", "qa_reliability",
+      "open_source_research", "devops_deployment",
+    ]);
   });
 });
 
