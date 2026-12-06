@@ -186,7 +186,26 @@ export function planNativeAgentWork(
   }
   for (const task of tasks) {
     const dependencies = task.dependsOn ?? [];
-    if (dependencies.some(id => !ids.has(id) || id === task.id)) throw new Error("agent_work_dependency_invalid");
+    if (new Set(dependencies).size !== dependencies.length
+      || dependencies.some(id => !ids.has(id) || id === task.id)) {
+      throw new Error("agent_work_dependency_invalid");
+    }
+  }
+  const byId = new Map(tasks.map(task => [task.id, task]));
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (id: string) => {
+    if (visiting.has(id)) throw new Error("agent_work_dependency_cycle");
+    if (visited.has(id)) return;
+    visiting.add(id);
+    for (const dependency of byId.get(id)?.dependsOn ?? []) visit(dependency);
+    visiting.delete(id);
+    visited.add(id);
+  };
+  for (const task of tasks) visit(task.id);
+
+  for (const task of tasks) {
+    const dependencies = task.dependsOn ?? [];
     const candidates = MANTU_AGENT_TEAM.filter(agent =>
       (!task.preferredAgentIds?.length || task.preferredAgentIds.includes(agent.id))
       && task.requiredCapabilities.every(capability => agent.capabilities.includes(capability))
