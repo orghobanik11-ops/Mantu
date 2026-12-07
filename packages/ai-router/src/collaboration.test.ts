@@ -54,4 +54,29 @@ describe("multi-provider development collaboration", () => {
     expect(result.agents.find(agent => agent.id === "xai-review")?.status).toBe("failed");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+  it("uses Grok when the owner has explicitly enabled xAI", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "Gemini architecture findings" } }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "Grok independent implementation findings" } }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "Reviewer synthesis including Grok findings" } }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await runMultiProviderCollaboration({
+      GEMINI_API_KEY1: "gemini-test",
+      GROK_API_KEY1: "grok-test",
+      XAI_API_ENABLED: "true",
+    }, {
+      task: "Review a bounded Mantu provider-routing change",
+      roles: [
+        { id: "architect", provider: "gemini", instruction: "Assess architecture." },
+        { id: "independent-review", provider: "xai", instruction: "Find implementation risks." },
+      ],
+      reviewerProvider: "openrouter",
+    });
+    expect(result.status).toBe("completed");
+    expect(result.agents.find(agent => agent.provider === "xai")?.status).toBe("completed");
+    expect(result.agents.find(agent => agent.provider === "xai")?.content).toContain("Grok independent");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(result)).not.toContain("grok-test");
+  });
+
 });
