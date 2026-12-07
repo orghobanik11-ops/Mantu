@@ -728,17 +728,18 @@ export default {
           ...(body.max_tokens !== undefined ? { maxTokens: body.max_tokens as number } : {}),
         };
         const result = await runMultiProviderCollaboration(providerEnv(env), collaborationRequest);
-        const metered = [
-          ...result.agents.filter(agent => agent.status === "completed" && agent.model && agent.usage),
-          ...(result.review.status === "completed" && result.review.model && result.review.usage
-            ? [{ provider: result.review.provider, model: result.review.model, usage: result.review.usage }]
-            : []),
-        ];
+        const metered: Array<{ provider: ProviderName; model: string; usage: { inputTokens: number; outputTokens: number; costUsd: number | null } }> =
+          result.agents.flatMap(agent => agent.status === "completed" && agent.model && agent.usage
+            ? [{ provider: agent.provider, model: agent.model, usage: agent.usage }]
+            : []);
+        if (result.review.status === "completed" && result.review.model && result.review.usage) {
+          metered.push({ provider: result.review.provider, model: result.review.model, usage: result.review.usage });
+        }
         for (const item of metered) {
           await sql`
             insert into public.model_usage (user_id, provider, model_id, input_tokens, output_tokens, latency_ms, success)
-            values (${userId}::uuid, ${item.provider}, ${item.model}, ${item.usage!.inputTokens},
-              ${item.usage!.outputTokens}, ${Date.now() - started}, true)
+            values (${userId}::uuid, ${item.provider}, ${item.model}, ${item.usage.inputTokens},
+              ${item.usage.outputTokens}, ${Date.now() - started}, true)
           `;
         }
         return json({
