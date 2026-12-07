@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatMessage, type RouterEnv } from "@mantu/ai-router";
+import { chat, providerStatus, verifyProviderKeys, runMultiProviderCollaboration, type CollaborationRequest, type ProviderName, type ChatMessage, type RouterEnv } from "@mantu/ai-router";
 import { checkDatabase, createDatabase } from "@mantu/db";
 import { assessTask, masterBrainSystemPrompt, specialistAgentTypes, MANTU_AGENT_TEAM, buildNativeEngineeringPlan, type NativeEngineeringPlan } from "@mantu/orchestrator";
 import { handleLearningRequest } from "./learning.js";
@@ -33,6 +33,7 @@ type Env = {
   LEARNING_AUTORUN_ENABLED?: string;
   LEARNING_SOURCE_HOSTS?: string;
   XAI_API_ENABLED?: string;
+  MANTU_DEV_COLLAB_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
 };
 type TaskQueueMessage = { workflow_run_id: string; task_id: string; reviewer_task_id?: string };
@@ -681,6 +682,72 @@ export default {
         return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
       } catch {
         return json({ error: "file_storage_unavailable" }, 502);
+      }
+    }
+
+    if (url.pathname === "/dev/collaborate" && request.method === "POST") {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (env.MANTU_DEV_COLLAB_ENABLED !== "true") return json({ error: "development_collaboration_disabled" }, 404);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+
+      let body: { task?: unknown; roles?: unknown; reviewer_provider?: unknown; max_tokens?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (typeof body.task !== "string" || !body.task.trim() || body.task.length > 12_000) {
+        return json({ error: "task_must_be_1_to_12000_characters" }, 400);
+      }
+      if (!Array.isArray(body.roles) || body.roles.length < 2 || body.roles.length > 3) {
+        return json({ error: "collaboration_requires_two_or_three_roles" }, 400);
+      }
+      if (body.reviewer_provider !== undefined &&
+        (typeof body.reviewer_provider !== "string" || !PROVIDERS.has(body.reviewer_provider as ProviderName))) {
+        return json({ error: "unsupported_reviewer_provider" }, 400);
+      }
+      if (body.max_tokens !== undefined &&
+        (typeof body.max_tokens !== "number" || !Number.isSafeInteger(body.max_tokens) || body.max_tokens < 64 || body.max_tokens > 2_000)) {
+        return json({ error: "max_tokens_must_be_64_to_2000" }, 400);
+      }
+
+      const started = Date.now();
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set updated_at = now()
+          returning id
+        `;
+        const userId = users[0]?.id as string | undefined;
+        if (!userId) throw new Error("user_record_unavailable");
+
+        const collaborationRequest: CollaborationRequest = {
+          task: body.task,
+          roles: body.roles as CollaborationRequest["roles"],
+          ...(body.reviewer_provider ? { reviewerProvider: body.reviewer_provider as ProviderName } : {}),
+          ...(body.max_tokens !== undefined ? { maxTokens: body.max_tokens as number } : {}),
+        };
+        const result = await runMultiProviderCollaboration(providerEnv(env), collaborationRequest);
+        const metered = [
+          ...result.agents.filter(agent => agent.status === "completed" && agent.model && agent.usage),
+          ...(result.review.status === "completed" && result.review.model && result.review.usage
+            ? [{ provider: result.review.provider, model: result.review.model, usage: result.review.usage }]
+            : []),
+        ];
+        for (const item of metered) {
+          await sql`
+            insert into public.model_usage (user_id, provider, model_id, input_tokens, output_tokens, latency_ms, success)
+            values (${userId}::uuid, ${item.provider}, ${item.model}, ${item.usage!.inputTokens},
+              ${item.usage!.outputTokens}, ${Date.now() - started}, true)
+          `;
+        }
+        return json({
+          ...result,
+          usage_records_written: metered.length,
+          elapsed_ms: Date.now() - started,
+        });
+      } catch (error) {
+        return json({ error: "development_collaboration_failed", detail: safeError(error) }, 502);
       }
     }
 
