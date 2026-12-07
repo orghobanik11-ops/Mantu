@@ -18,13 +18,16 @@ export type CollaborationAgentResult = {
   provider: ProviderName;
   status: "completed" | "failed";
   content?: string;
+  model?: string;
+  requestId?: string;
+  usage?: { inputTokens: number; outputTokens: number; costUsd: number | null };
   error?: string;
 };
 
 export type CollaborationResult = {
   status: "completed" | "partial" | "failed";
   agents: CollaborationAgentResult[];
-  review: { provider: ProviderName; status: "completed" | "failed"; content?: string; error?: string };
+  review: { provider: ProviderName; status: "completed" | "failed"; content?: string; model?: string; requestId?: string; usage?: { inputTokens: number; outputTokens: number; costUsd: number | null }; error?: string };
   synthesis?: string;
 };
 
@@ -63,7 +66,11 @@ export async function runMultiProviderCollaboration(
     ];
     try {
       const result = await chat(env, { provider: role.provider, messages, max_tokens: request.maxTokens ?? 1_200 });
-      return { id: role.id, provider: role.provider, status: "completed", content: result.content };
+      return {
+        id: role.id, provider: role.provider, status: "completed", content: result.content,
+        model: result.model, requestId: result.request_id,
+        usage: { inputTokens: result.usage.input_tokens, outputTokens: result.usage.output_tokens, costUsd: result.usage.cost_usd },
+      };
     } catch {
       return { id: role.id, provider: role.provider, status: "failed", error: "provider_request_failed" };
     }
@@ -90,7 +97,11 @@ export async function runMultiProviderCollaboration(
       ],
       max_tokens: request.maxTokens ?? 1_500,
     });
-    review = { provider: reviewerProvider, status: "completed", content: reviewed.content };
+    review = {
+      provider: reviewerProvider, status: "completed", content: reviewed.content,
+      model: reviewed.model, requestId: reviewed.request_id,
+      usage: { inputTokens: reviewed.usage.input_tokens, outputTokens: reviewed.usage.output_tokens, costUsd: reviewed.usage.cost_usd },
+    };
   } catch {
     review = { provider: reviewerProvider, status: "failed", error: "review_request_failed" };
   }
