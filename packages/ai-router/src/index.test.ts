@@ -12,6 +12,18 @@ describe("Mantu eleven-key provider routing", () => {
     expect(providerStatus(elevenKeys)).toMatchObject({ gemini: 4, xai: 5, openrouter: 2, total: 11, active_total: 6, xai_enabled: false });
     expect(JSON.stringify(providerStatus(elevenKeys))).not.toContain('"g1"');
   });
+  it("uses the current Gemini 3.8 Flash default on the generateContent endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "current Gemini model" }] } }],
+      usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 4 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ GEMINI_API_KEY1: "gemini-default-test" }, {
+      messages: [{ role: "user", content: "test current default" }],
+    });
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/models/gemini-3.8-flash:generateContent");
+    expect(result.model).toBe("gemini-3.8-flash");
+  });
   it("does not call the potentially billable xAI API without explicit opt-in", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

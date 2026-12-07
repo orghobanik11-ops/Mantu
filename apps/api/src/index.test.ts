@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { providerEnv } from "./index";
 import { checkDatabase, createDatabase } from "@mantu/db";
-import { chat, providerStatus } from "@mantu/ai-router";
+import { chat, providerStatus, runMultiProviderCollaboration } from "@mantu/ai-router";
 import { assessTask } from "@mantu/orchestrator";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
@@ -16,6 +16,7 @@ vi.mock("@mantu/ai-router", () => ({
   chat: vi.fn(),
   providerStatus: vi.fn(),
   verifyProviderKeys: vi.fn(),
+  runMultiProviderCollaboration: vi.fn(),
 }));
 vi.mock("@mantu/orchestrator", () => ({
   assessTask: vi.fn(),
@@ -63,6 +64,30 @@ describe("provider environment isolation", () => {
     expect(JSON.stringify(routed)).not.toContain("platform-secret");
     expect(JSON.stringify(routed)).not.toContain("learning-secret");
     expect(JSON.stringify(routed)).not.toContain("diagnostic-secret");
+  });
+});
+
+describe("development collaboration endpoint", () => {
+  it("requires authentication before invoking any provider", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/dev/collaborate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        task: "Review a provider routing change",
+        roles: [
+          { id: "architect", provider: "gemini", instruction: "Review architecture" },
+          { id: "security", provider: "openrouter", instruction: "Review security" },
+        ],
+      }),
+    }), {
+      DATABASE_URL: "postgres://platform-private-value",
+      MANTU_DEV_COLLAB_ENABLED: "true",
+      GEMINI_API_KEY1: "provider-secret",
+    } as any);
+    expect(response.status).toBe(401);
+    expect(createDatabase).not.toHaveBeenCalled();
+    expect(chat).not.toHaveBeenCalled();
+    expect(runMultiProviderCollaboration).not.toHaveBeenCalled();
   });
 });
 

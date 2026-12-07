@@ -19,7 +19,7 @@ type Failure = { provider: ProviderName; key_name: string; status?: number; reas
 const keyCooldowns = new Map<string, number>();
 export function resetProviderCooldownCache() { keyCooldowns.clear(); }
 const DEFAULT_MODELS: Record<ProviderName, string> = {
-  gemini: "gemini-2.5-flash",
+  gemini: "gemini-3.8-flash",
   xai: "grok-4.7",
   openrouter: "openrouter/free",
 };
@@ -247,3 +247,5 @@ export async function verifyProviderKeys(env: RouterEnv) {
 export * from "./provider-policy";
 export * from "./routing-budget";
 export * from "./routing-observability";
+
+export * from "./collaboration";
