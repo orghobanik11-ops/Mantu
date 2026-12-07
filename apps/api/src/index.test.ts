@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { providerEnv } from "./index";
 import { checkDatabase, createDatabase } from "@mantu/db";
-import { chat, providerStatus } from "@mantu/ai-router";
+import { chat, providerStatus, runMultiProviderCollaboration } from "@mantu/ai-router";
 import { assessTask } from "@mantu/orchestrator";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
@@ -87,6 +87,7 @@ describe("development collaboration endpoint", () => {
     expect(response.status).toBe(401);
     expect(createDatabase).not.toHaveBeenCalled();
     expect(chat).not.toHaveBeenCalled();
+    expect(runMultiProviderCollaboration).not.toHaveBeenCalled();
   });
 });
 
