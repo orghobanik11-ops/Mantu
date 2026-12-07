@@ -692,13 +692,27 @@ export default {
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
 
       let body: { task?: unknown; roles?: unknown; reviewer_provider?: unknown; max_tokens?: unknown };
-      try { body = await request.json() as typeof body; }
-      catch { return json({ error: "invalid_json" }, 400); }
+      try {
+        const parsed: unknown = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "invalid_json_object" }, 400);
+        body = parsed as typeof body;
+      } catch { return json({ error: "invalid_json" }, 400); }
       if (typeof body.task !== "string" || !body.task.trim() || body.task.length > 12_000) {
         return json({ error: "task_must_be_1_to_12000_characters" }, 400);
       }
       if (!Array.isArray(body.roles) || body.roles.length < 2 || body.roles.length > 3) {
         return json({ error: "collaboration_requires_two_or_three_roles" }, 400);
+      }
+      const roleIds = new Set<string>();
+      for (const role of body.roles) {
+        if (!role || typeof role !== "object" || Array.isArray(role)) return json({ error: "invalid_collaboration_role" }, 400);
+        const item = role as Record<string, unknown>;
+        if (typeof item.id !== "string" || !/^[a-z][a-z0-9_-]{1,39}$/.test(item.id) || roleIds.has(item.id) ||
+          typeof item.provider !== "string" || !PROVIDERS.has(item.provider as ProviderName) ||
+          typeof item.instruction !== "string" || !item.instruction.trim() || item.instruction.length > 2_000) {
+          return json({ error: "invalid_collaboration_role" }, 400);
+        }
+        roleIds.add(item.id);
       }
       if (body.reviewer_provider !== undefined &&
         (typeof body.reviewer_provider !== "string" || !PROVIDERS.has(body.reviewer_provider as ProviderName))) {
