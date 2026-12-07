@@ -52,6 +52,23 @@ Then open http://localhost:3000.
 - Worker GET /__mantu_diag: protected database connectivity check.
 - Worker POST /providers/verify: authenticated checks for all configured API keys (key values are never returned).
 - Worker POST /dev/collaborate: optional authenticated development-only multi-provider collaboration (2–3 parallel specialists plus an independent reviewer), with per-call token bounds and usage metering. It is disabled by default and requires MANTU_DEV_COLLAB_ENABLED=true; xAI still separately requires XAI_API_ENABLED=true.
+
+Example development request (after enabling the two flags in a non-production environment):
+
+```json
+{
+  "task": "Review the Mantu provider failover and propose a tested improvement.",
+  "roles": [
+    { "id": "architecture", "provider": "gemini", "instruction": "Assess architecture and compatibility." },
+    { "id": "implementation", "provider": "xai", "instruction": "Find a minimal implementation and edge cases." },
+    { "id": "security", "provider": "openrouter", "instruction": "Review isolation, secrets, and cost controls." }
+  ],
+  "reviewer_provider": "gemini",
+  "max_tokens": 1000
+}
+```
+
+Send it to `POST /dev/collaborate` with the user's Neon Auth bearer token. The response contains each specialist's findings, reviewer synthesis, sanitized model/request metadata, token usage, and the number of usage rows recorded. This endpoint provides analysis only: it does not write repository files, run shell commands, or deploy code.
 - Worker POST /chat: authenticated AI chat and persistence.
 - Worker GET /conversations: authenticated conversation list.
 - Worker GET /conversations/:id/messages: authenticated conversation history.
