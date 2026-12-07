@@ -51,6 +51,7 @@ Then open http://localhost:3000.
 - Worker GET /health: service and configured provider-key counts.
 - Worker GET /__mantu_diag: protected database connectivity check.
 - Worker POST /providers/verify: authenticated checks for all configured API keys (key values are never returned).
+- Worker POST /dev/collaborate: optional authenticated development-only multi-provider collaboration (2–3 parallel specialists plus an independent reviewer), with per-call token bounds and usage metering. It is disabled by default and requires MANTU_DEV_COLLAB_ENABLED=true; xAI still separately requires XAI_API_ENABLED=true.
 - Worker POST /chat: authenticated AI chat and persistence.
 - Worker GET /conversations: authenticated conversation list.
 - Worker GET /conversations/:id/messages: authenticated conversation history.
