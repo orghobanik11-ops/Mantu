@@ -66,6 +66,7 @@ describe("multi-provider development collaboration", () => {
     const result = await runMultiProviderCollaboration({
       GEMINI_API_KEY1: "gemini-test",
       GROK_API_KEY1: "grok-test",
+      OPEN_ROUTER_KEY1: "openrouter-test",
       XAI_API_ENABLED: "true",
     }, {
       task: "Review a bounded Mantu provider-routing change",
