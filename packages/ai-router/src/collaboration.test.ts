@@ -6,9 +6,9 @@ afterEach(() => vi.unstubAllGlobals());
 describe("multi-provider development collaboration", () => {
   it("runs independent specialists and returns a separate reviewer synthesis", async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Gemini implementation plan" }] } }] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "OpenRouter security review" } }] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "Independent review: add tests" } }] }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Gemini implementation plan" }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "OpenRouter security review" } }], usage: { prompt_tokens: 20, completion_tokens: 10, cost: 0.001 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "Independent review: add tests" } }], usage: { prompt_tokens: 30, completion_tokens: 15, cost: 0.002 } }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     const result = await runMultiProviderCollaboration({
       GEMINI_API_KEY1: "gemini-test",
@@ -24,6 +24,9 @@ describe("multi-provider development collaboration", () => {
     expect(result.agents).toHaveLength(2);
     expect(result.review.status).toBe("completed");
     expect(result.synthesis).toBe("Independent review: add tests");
+    expect(result.agents[0].usage).toEqual({ inputTokens: 10, outputTokens: 5, costUsd: null });
+    expect(result.agents[1].usage).toEqual({ inputTokens: 20, outputTokens: 10, costUsd: 0.001 });
+    expect(result.review.usage).toEqual({ inputTokens: 30, outputTokens: 15, costUsd: 0.002 });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(result)).not.toContain("gemini-test");
   });
