@@ -472,7 +472,41 @@ export default {
         if (result.status !== "approved" && result.status !== "rejected") {
           return json({ error: "approval_not_decidable", status: result.status }, 409);
         }
-        return json({ approval: { id: approvalDecisionMatch[1], status: result.status, decided_at: result.decidedAt } });
+        if (result.status === "approved") {
+          if (!env.TASK_QUEUE) {
+            return json({ approval: { id: approvalDecisionMatch[1], status: result.status, decided_at: result.decidedAt }, dispatch_pending: true }, 202);
+          }
+          try {
+            const reviewers = await sql`
+              select id from public.agent_tasks
+              where workflow_run_id = ${result.workflowRunId}::uuid
+                and input->>'role' = 'reviewer'
+                and status not in ('completed','failed','cancelled')
+              order by created_at desc limit 1
+            `;
+            await env.TASK_QUEUE.send({
+              workflow_run_id: result.workflowRunId,
+              task_id: result.taskId,
+              ...(reviewers[0]?.id ? { reviewer_task_id: String(reviewers[0].id) } : {}),
+            }, { contentType: "json" });
+            await sql`
+              update public.workflow_approvals
+              set dispatched_at = now(), dispatch_attempts = dispatch_attempts + 1, updated_at = now()
+              where id = ${approvalDecisionMatch[1]}::uuid
+                and owner_user_id = ${users[0].id}::uuid
+                and status = 'approved' and dispatched_at is null
+            `;
+          } catch {
+            await sql`
+              update public.workflow_approvals
+              set dispatch_attempts = dispatch_attempts + 1, updated_at = now()
+              where id = ${approvalDecisionMatch[1]}::uuid
+                and owner_user_id = ${users[0].id}::uuid and status = 'approved'
+            `;
+            return json({ approval: { id: approvalDecisionMatch[1], status: result.status, decided_at: result.decidedAt }, dispatch_pending: true }, 202);
+          }
+        }
+        return json({ approval: { id: approvalDecisionMatch[1], status: result.status, decided_at: result.decidedAt }, resumed: result.status === "approved" });
       } catch (error) {
         return json({ error: "approval_decision_failed", detail: safeError(error) }, 502);
       }
