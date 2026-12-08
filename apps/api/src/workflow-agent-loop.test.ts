@@ -69,7 +69,7 @@ describe("runWorkflowAgent", () => {
     expect(invokeModel).toHaveBeenCalledTimes(1);
   });
 
-  it("replays an approved tool call and then completes the agent response", async () => {
+  it("executes the exact approved action once and restores its durable tool history before continuing", async () => {
     const toolCall = { id: "call-00000007", name: "memory.save", arguments: { category: "project", content: "Remember the project milestone" } };
     const firstModel = vi.fn().mockResolvedValue(base({ content: "", tool_calls: [toolCall] }));
     const pendingExecutor = vi.fn(async () => ({ content: '{"status":"pending"}', pause: true, reason: "approval" as const }));
@@ -80,19 +80,29 @@ describe("runWorkflowAgent", () => {
     });
     expect(firstRun.paused).toBe(true);
 
-    const resumedModel = vi.fn()
-      .mockResolvedValueOnce(base({ content: "", tool_calls: [toolCall] }))
-      .mockResolvedValueOnce(base({ content: "The milestone has been saved." }));
+    const approvalId = "00000000-0000-4000-8000-000000000005";
+    const sql = vi.fn(async () => [{ id: context.taskId }]);
+    const resumedModel = vi.fn().mockResolvedValue(base({ content: "The milestone has been saved." }));
     const approvedExecutor = vi.fn(async (_context: unknown, _call: unknown) => ({ content: '{"saved":true}', pause: false }));
     const resumedRun = await runWorkflowAgent({
       messages: [{ role: "user", content: "Save the project milestone" }], agentType: "researcher",
-      agentConfig: {}, toolContext: context, invokeModel: resumedModel,
+      agentConfig: {}, toolContext: { ...context, sql: sql as never }, invokeModel: resumedModel,
       recordUsage: vi.fn(async () => true), executeToolCall: approvedExecutor,
+      resumeApprovedAction: {
+        approval_id: approvalId, tool_id: "memory.save", action_digest: "a".repeat(64),
+        action_payload: toolCall.arguments,
+      },
     });
     expect(resumedRun.paused).toBe(false);
     expect(resumedRun.content).toBe("The milestone has been saved.");
     expect(approvedExecutor).toHaveBeenCalledTimes(1);
-    expect(approvedExecutor.mock.calls[0][1]).toEqual(toolCall);
+    expect(approvedExecutor.mock.calls[0][1]).toMatchObject({ name: "memory.save", arguments: toolCall.arguments });
+    expect(resumedModel).toHaveBeenCalledTimes(1);
+    const resumedMessages = resumedModel.mock.calls[0][0] as ChatMessage[];
+    expect(resumedMessages.some(message => message.role === "assistant" && message.tool_calls?.[0]?.name === "memory.save")).toBe(true);
+    expect(resumedMessages.some(message => message.role === "tool" && message.content === '{"saved":true}')).toBe(true);
+    expect(sql).toHaveBeenCalledTimes(1);
+    expect(sql.mock.calls[0][0].join(" ")).toContain("_approved_tool_history");
   });
 
   it("does not execute tools after losing the task lease", async () => {
