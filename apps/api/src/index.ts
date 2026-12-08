@@ -1796,7 +1796,7 @@ export default {
           if (reviewerRows[0].status !== "completed") {
             const reviewerClaim = await sql`
               update public.agent_tasks as reviewer
-              set status = 'running', started_at = coalesce(started_at, now()), retry_count = retry_count + 1,
+              set status = 'running', started_at = coalesce(reviewer.started_at, now()), retry_count = reviewer.retry_count + 1,
                   error_report = null, lease_token = gen_random_uuid(),
                   lease_expires_at = least(now() + interval '15 minutes', reviewer.deadline_at)
               from public.workflow_runs as workflow
