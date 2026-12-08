@@ -1322,6 +1322,7 @@ export default {
             order by created_at desc limit 1
           ) reviewer on true
           where task.status = 'queued'
+            and task.retry_count = 0
             and coalesce(task.input->>'role', 'master_brain') <> 'reviewer'
             and workflow.status in ('queued', 'running')
             and task.created_at < now() - interval '2 minutes'
