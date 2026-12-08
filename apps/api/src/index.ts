@@ -1669,17 +1669,29 @@ export default {
         message.ack();
       } catch (error) {
         try {
-          const current = await sql`select task.status, workflow.user_id from public.agent_tasks task inner join public.workflow_runs workflow on workflow.id = task.workflow_run_id where task.id = ${task_id}::uuid limit 1`;
-          if (current[0]?.status !== "reviewing" && current[0]?.status !== "completed") {
+          const current = await sql`
+            select task.status, task.lease_token, workflow.user_id
+            from public.agent_tasks task
+            inner join public.workflow_runs workflow on workflow.id = task.workflow_run_id
+            where task.id = ${task_id}::uuid limit 1
+          `;
+          if (current[0]?.status !== "reviewing" && current[0]?.status !== "completed" && current[0]?.lease_token) {
             const retrying = await sql`
-              update public.agent_tasks set status = 'queued', error_report = ${safeError(error)}
+              update public.agent_tasks
+              set status = 'queued', error_report = ${safeError(error)},
+                  lease_token = null, lease_expires_at = null
               where id = ${task_id}::uuid and status in ('running', 'reviewing')
+                and lease_token = ${current[0].lease_token}::uuid
+                and exists (
+                  select 1 from public.workflow_runs
+                  where id = ${workflow_run_id}::uuid and status in ('queued','running') and deadline_at > now()
+                )
               returning retry_count
             `;
             if (retrying.length) {
               try {
                 await recordWorkflowEvent(sql, {
-                  ownerUserId: String(current[0]?.user_id ?? ""), workflowRunId: workflow_run_id, taskId: task_id,
+                  ownerUserId: String(current[0].user_id), workflowRunId: workflow_run_id, taskId: task_id,
                   eventType: "task.retrying", message: "Task attempt failed; retry scheduled",
                   payload: { attempt: Number(retrying[0].retry_count ?? 0), error: safeError(error) },
                   idempotencyKey: `task.retrying:${task_id}:${String(retrying[0].retry_count ?? 0)}`,
@@ -1688,15 +1700,21 @@ export default {
             }
           }
           if (reviewer_task_id && UUID_RE.test(reviewer_task_id)) {
-            await sql`
-              update public.agent_tasks set status = 'queued', error_report = ${safeError(error)}
-              where id = ${reviewer_task_id}::uuid and status in ('running', 'reviewing')
+            const reviewerLease = await sql`
+              select lease_token from public.agent_tasks
+              where id = ${reviewer_task_id}::uuid and status in ('running','reviewing')
+              limit 1
             `;
+            if (reviewerLease[0]?.lease_token) {
+              await sql`
+                update public.agent_tasks
+                set status = 'queued', error_report = ${safeError(error)},
+                    lease_token = null, lease_expires_at = null
+                where id = ${reviewer_task_id}::uuid and status in ('running','reviewing')
+                  and lease_token = ${reviewerLease[0].lease_token}::uuid
+              `;
+            }
           }
-          await sql`
-            update public.workflow_runs set status = 'queued'
-            where id = ${workflow_run_id}::uuid and status in ('queued', 'running')
-          `;
           if (current[0]?.status === "completed") await enqueueMasterIfReady(workflow_run_id);
         } catch {}
         const retryMatch = safeError(error).match(/retry_after_ms=(\d+)/);
