@@ -130,7 +130,12 @@ try {
     const { workflows } = await api("/workflows");
     completed = workflows?.find(workflow => workflow.id === created.workflow_run_id);
     if (completed?.status === "failed" || (completed?.failed_tasks ?? 0) > 0) {
-      throw new Error(`Staging workflow failed: ${JSON.stringify(completed).slice(0, 3000)}`);
+      const diagnosticEvents = await api(`/workflows/${created.workflow_run_id}/events`).catch(() => ({ events: [] }));
+      const failures = (diagnosticEvents.events ?? [])
+        .filter(event => ["task.retrying", "task.failed", "workflow.failed"].includes(event.event_type))
+        .map(event => ({ event: event.event_type, task_id: event.task_id, error: event.payload?.error ?? event.payload?.reason ?? event.message }))
+        .slice(-12);
+      throw new Error(`Staging workflow failed: ${JSON.stringify({ workflow: completed, failure_events: failures }).slice(0, 5000)}`);
     }
     if (completed?.status === "completed") break;
     await new Promise(resolve => setTimeout(resolve, 3_000));
