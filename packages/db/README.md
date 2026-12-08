@@ -23,3 +23,4 @@ Versioned SQL migrations live in `packages/db/migrations/`. Apply them explicitl
 - `0009_workflow_approval_action_payload.sql`: persists the exact immutable JSON action arguments for owner review; existing historical approvals receive an empty-object default. The action digest remains the integrity binding.
 - `0009_workflow_approval_action_payload.sql`: stores the exact immutable JSON action payload shown to the owner before approval.
 - `0010_workflow_dead_letter_index.sql`: adds a two-attempt owner-requested workflow retry counter and an index for failed-task/dead-letter inspection.
+- `0011_agent_capacity_reservations.sql`: maintains per-agent active-task counters with a task-status trigger and supports atomic specialist capacity reservations during handoff creation.
