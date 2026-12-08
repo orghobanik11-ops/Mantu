@@ -16,7 +16,7 @@ import { propagateEngineeringDependencyFailures } from "./engineering-dependency
 import type { DynamicWorkerLoader } from "./sandbox.js";
 import { decideWorkflowApproval, expireWorkflowApprovals, listWorkflowApprovals } from "./workflow-approvals.js";
 import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
-import { recordWorkflowTokenUsage } from "./workflow-execution.js";
+import { expireOverdueWorkflowRuns, recordWorkflowTokenUsage, recoverExpiredTaskLeases } from "./workflow-execution.js";
 
 type Env = {
   [key: string]: unknown;
@@ -1758,7 +1758,49 @@ export default {
     if (env.DATABASE_URL && env.TASK_QUEUE) {
       try {
         const { sql } = createDatabase(env.DATABASE_URL);
-        try { await expireWorkflowApprovals(sql); } catch { /* retry expiry on the next scheduler tick */ }
+        try {
+          await expireWorkflowApprovals(sql);
+          await expireOverdueWorkflowRuns(sql);
+          await recoverExpiredTaskLeases(sql);
+        } catch { /* retry expiry and lease recovery on the next scheduler tick */ }
+
+        const leaseRetries = await sql`
+          select task.id as task_id, task.workflow_run_id, workflow.user_id,
+            task.input->>'role' as role, reviewer.id as reviewer_task_id
+          from public.agent_tasks task
+          inner join public.workflow_runs workflow on workflow.id = task.workflow_run_id
+          left join lateral (
+            select id from public.agent_tasks
+            where workflow_run_id = task.workflow_run_id
+              and input->>'role' = 'reviewer'
+              and status not in ('completed','failed','cancelled')
+            order by created_at desc limit 1
+          ) reviewer on true
+          where task.status = 'queued'
+            and task.error_report = 'Worker lease expired; retry scheduled'
+            and coalesce(task.input->>'role','master_brain') <> 'reviewer'
+            and workflow.status in ('queued','running')
+            and workflow.deadline_at > now()
+          order by task.created_at asc
+          limit 50
+        `;
+        for (const task of leaseRetries) {
+          try {
+            await env.TASK_QUEUE.send({
+              workflow_run_id: String(task.workflow_run_id),
+              task_id: String(task.task_id),
+              ...(task.reviewer_task_id ? { reviewer_task_id: String(task.reviewer_task_id) } : {}),
+            }, { contentType: "json" });
+            await sql`
+              update public.agent_tasks set error_report = 'Lease retry dispatched'
+              where id = ${task.task_id}::uuid and status = 'queued'
+                and error_report = 'Worker lease expired; retry scheduled'
+            `;
+          } catch {
+            // Leave the marker so the next scheduled pass retries the Queue delivery.
+          }
+        }
+
         const recoverable = await sql`
           select task.id as task_id, task.workflow_run_id,
                  coalesce(task.input->>'role', 'master_brain') as agent_role,
