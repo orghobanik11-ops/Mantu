@@ -20,6 +20,15 @@ function boundedStringList(value: unknown, maximum: number): string[] | null {
   return value.map(item => (item as string).trim()).filter(Boolean);
 }
 
+function extractReviewJson(content: string): string {
+  const trimmed = content.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenced) return fenced[1].trim();
+  const start = trimmed.indexOf("{");
+  const end = trimmed.lastIndexOf("}");
+  return start >= 0 && end > start ? trimmed.slice(start, end + 1) : trimmed;
+}
+
 /** Parses a bounded reviewer contract without exposing or storing private reasoning. */
 export function parseWorkflowReview(content: string, fallbackDraft: string): WorkflowReview {
   if (typeof content !== "string" || content.length > 24_000) {
@@ -31,7 +40,9 @@ export function parseWorkflowReview(content: string, fallbackDraft: string): Wor
     };
   }
   try {
-    const parsed = JSON.parse(content) as Record<string, unknown>;
+    const parsed = JSON.parse(extractReviewJson(content)) as Record<string, unknown>;
+    const allowedKeys = new Set(["decision", "final_answer", "concerns", "unverified_claims"]);
+    if (Object.keys(parsed).some(key => !allowedKeys.has(key))) throw new Error("review_contract_extra_fields");
     const decisions = new Set(["approved", "revised", "needs_attention"]);
     const concerns = boundedStringList(parsed.concerns, 12);
     const unverifiedClaims = boundedStringList(parsed.unverified_claims, 12);
