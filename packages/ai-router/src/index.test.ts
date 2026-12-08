@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { chat, providerStatus, verifyProviderKeys, resetProviderCooldownCache } from "./index";
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); resetProviderCooldownCache(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); resetProviderCooldownCache(); });
 
 describe("Mantu eleven-key provider routing", () => {
   const elevenKeys = {
@@ -62,6 +62,19 @@ describe("Mantu eleven-key provider routing", () => {
     expect(result.failed_keys[0]).toMatchObject({ key_name: "GEMINI_API_KEY1", reason: "invalid_or_unauthorized_key" });
     expect(JSON.stringify(result)).not.toContain("secret-");
   });
+  it("allows a bounded 25-second attempt for slower free-tier endpoints", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: { content: "free-tier response" } }],
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ OPEN_ROUTER_KEY1: "free-tier-key" }, {
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(result.content).toBe("free-tier response");
+    expect(timeoutSpy).toHaveBeenCalledWith(25_000);
+  });
+
   it("handles timeouts by moving to the next provider", async () => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(Object.assign(new Error("timeout"), { name: "TimeoutError" }))
