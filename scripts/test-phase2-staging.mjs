@@ -1,13 +1,67 @@
 const apiUrl = new URL(process.env.MANTU_STAGING_API_URL ?? "https://mantu-staging.orghobanik11.workers.dev");
-const token = process.env.MANTU_STAGING_AUTH_TOKEN;
+const authBase = new URL(process.env.MANTU_STAGING_AUTH_URL ?? "https://ep-dry-tooth-bitrs33u.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/");
 if (process.env.MANTU_STAGING_E2E_CONFIRM !== "YES") {
-  throw new Error("Set MANTU_STAGING_E2E_CONFIRM=YES to create one staging workflow for end-to-end verification.");
+  throw new Error("Set MANTU_STAGING_E2E_CONFIRM=YES to create an isolated staging auth user and workflow.");
 }
-if (!token) throw new Error("MANTU_STAGING_AUTH_TOKEN is required.");
 if (!apiUrl.hostname.startsWith("mantu-staging.") || !apiUrl.hostname.endsWith(".workers.dev")) {
   throw new Error("Refusing to run: MANTU_STAGING_API_URL must point to the Mantu staging Worker.");
 }
+if (!authBase.hostname.endsWith(".neonauth.c-5.ap-southeast-1.aws.neon.tech") || !authBase.pathname.endsWith("/mantu/auth/")) {
+  throw new Error("Refusing to run: MANTU_STAGING_AUTH_URL must point to the Mantu staging Neon Auth endpoint.");
+}
 apiUrl.pathname = apiUrl.pathname.replace(/\/$/, "");
+const origin = "https://mantu-web-staging.orghobanik11.workers.dev";
+
+function cookiesFrom(response) {
+  const values = typeof response.headers.getSetCookie === "function"
+    ? response.headers.getSetCookie()
+    : [response.headers.get("set-cookie") ?? ""];
+  return values.map(value => value.split(";")[0]).filter(Boolean).join("; ");
+}
+
+async function authCall(path, options = {}) {
+  const response = await fetch(new URL(path, authBase), {
+    ...options,
+    headers: {
+      origin,
+      accept: "application/json",
+      ...(options.body ? { "content-type": "application/json" } : {}),
+      ...(options.headers ?? {}),
+    },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const text = await response.text();
+  let body = {};
+  try { body = text ? JSON.parse(text) : {}; }
+  catch { throw new Error(`Neon Auth returned non-JSON for ${path} (${response.status}).`); }
+  if (!response.ok) throw new Error(`Neon Auth ${path} failed (${response.status}): ${JSON.stringify(body).slice(0, 800)}`);
+  return { response, body };
+}
+
+const testEmail = `mantu-e2e-${crypto.randomUUID()}@example.com`;
+const testPassword = `Mantu-E2E-${crypto.randomUUID()}-Aa9!`;
+let sessionCookie = "";
+let token = "";
+
+async function createStagingSession() {
+  const signup = await authCall("sign-up/email", {
+    method: "POST",
+    body: JSON.stringify({ email: testEmail, password: testPassword, name: "Mantu Phase 2 E2E", callbackURL: origin }),
+  });
+  sessionCookie = cookiesFrom(signup.response);
+  if (!sessionCookie) {
+    const signin = await authCall("sign-in/email", {
+      method: "POST",
+      body: JSON.stringify({ email: testEmail, password: testPassword, rememberMe: true }),
+    });
+    sessionCookie = cookiesFrom(signin.response);
+  }
+  if (!sessionCookie) throw new Error("Neon Auth did not return a staging session cookie after sign-up/sign-in.");
+
+  const session = await authCall("get-session", { headers: { cookie: sessionCookie } });
+  token = session.response.headers.get("set-auth-jwt") ?? session.body?.data?.session?.access_token ?? session.body?.session?.access_token ?? "";
+  if (typeof token !== "string" || token.length < 40) throw new Error("Neon Auth did not issue a JWT in the get-session response.");
+}
 
 async function api(path, options = {}) {
   const response = await fetch(new URL(path, apiUrl), {
@@ -27,51 +81,99 @@ async function api(path, options = {}) {
   return body;
 }
 
-const prompt = [
-  "Research and compare three practical approaches to securing a small personal AI web application.",
-  "Use clear criteria, explain trade-offs, identify risks, and cite verifiable sources.",
-  "Then synthesize the findings into a concise recommendation and verify important claims.",
-].join(" ");
-
-const created = await api("/tasks", { method: "POST", body: JSON.stringify({ prompt, priority: "normal" }) });
-if (!created.workflow_run_id || !created.task_id || !created.conversation_id || !created.reviewer_task_id || !created.plan?.review_required) {
-  throw new Error(`Expected a persisted workflow with an independent Reviewer task: ${JSON.stringify(created).slice(0, 1200)}`);
-}
-console.log(`Created staging workflow ${created.workflow_run_id}; polling persisted task and Reviewer results...`);
-
-const deadline = Date.now() + 5 * 60_000;
-let completed;
-while (Date.now() < deadline) {
-  const { workflows } = await api("/workflows");
-  completed = workflows?.find(workflow => workflow.id === created.workflow_run_id);
-  if (completed?.status === "failed" || (completed?.failed_tasks ?? 0) > 0) {
-    throw new Error(`Staging workflow failed: ${JSON.stringify(completed).slice(0, 3000)}`);
+async function approvePendingForWorkflow(workflowRunId) {
+  const { approvals = [] } = await api("/approvals");
+  const pending = approvals.filter(item => item.workflow_run_id === workflowRunId && item.status === "pending");
+  for (const approval of pending) {
+    await api(`/approvals/${approval.id}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ decision: "approved", note: "Approved by isolated Phase 2 staging E2E test." }),
+    });
+    console.log(`Approved staging test action: ${approval.tool_id}.`);
   }
-  if (completed?.status === "completed") break;
-  await new Promise(resolve => setTimeout(resolve, 3_000));
+  return approvals.filter(item => item.workflow_run_id === workflowRunId);
 }
 
-if (!completed || completed.status !== "completed") {
-  throw new Error(`Timed out waiting for staging workflow ${created.workflow_run_id}; inspect GET /workflows and workflow events.`);
+async function signOutStagingSession() {
+  if (!sessionCookie) return;
+  try {
+    await authCall("sign-out", {
+      method: "POST",
+      headers: { cookie: sessionCookie },
+      body: JSON.stringify({}),
+    });
+  } catch { /* The short-lived staging session is isolated; cleanup is best-effort. */ }
 }
-if (!completed.result || !["approved", "needs_attention", "unstructured"].includes(completed.result.review_decision)
-  || !Array.isArray(completed.result.review_concerns) || !Array.isArray(completed.result.unverified_claims)) {
-  throw new Error(`Reviewer decision/concerns were not persisted distinctly: ${JSON.stringify(completed.result).slice(0, 1500)}`);
-}
-if (!Array.isArray(completed.tasks) || completed.tasks.some(task => task.status !== "completed")) {
-  throw new Error(`Not every workflow task reached completed: ${JSON.stringify(completed.tasks).slice(0, 2000)}`);
-}
-const { messages } = await api(`/conversations/${created.conversation_id}/messages`);
-const finalMessage = [...(messages ?? [])].reverse().find(message => message.role === "assistant" && typeof message.content === "string" && message.content.trim());
-if (!finalMessage) throw new Error("No persisted assistant response found in the workflow conversation.");
 
-console.log(JSON.stringify({
-  workflow_run_id: completed.id,
-  status: completed.status,
-  task_count: completed.task_count,
-  completed_tasks: completed.completed_tasks,
-  review_decision: completed.result.review_decision,
-  concern_count: completed.result.review_concerns.length,
-  unverified_claim_count: completed.result.unverified_claims.length,
-  final_answer_persisted: true,
-}, null, 2));
+await createStagingSession();
+console.log("Created an isolated Neon Auth staging user and obtained its short-lived JWT.");
+
+try {
+  const prompt = [
+    "This is an end-to-end verification of the Mantu workflow runtime.",
+    "First, use memory.save to save this exact project-scoped note in the authenticated owner's memory: 'Mantu Phase 2 staging E2E test completed its approval and handoff verification.'",
+    "Then use workflow.handoff to delegate a focused security review to the researcher specialist. Ask it to identify three concrete security controls for a personal AI web application and return concise evidence-backed findings.",
+    "After the delegated result returns, synthesize the findings, state any uncertainty, and provide a concise final recommendation.",
+  ].join(" ");
+
+  const created = await api("/tasks", { method: "POST", body: JSON.stringify({ prompt, priority: "normal" }) });
+  if (!created.workflow_run_id || !created.task_id || !created.conversation_id || !created.reviewer_task_id || !created.plan?.review_required) {
+    throw new Error(`Expected a persisted workflow with an independent Reviewer task: ${JSON.stringify(created).slice(0, 1200)}`);
+  }
+  console.log(`Created staging workflow ${created.workflow_run_id}; monitoring approvals, handoff, queue completion and Reviewer...`);
+
+  const deadline = Date.now() + 8 * 60_000;
+  let completed;
+  let approvals = [];
+  while (Date.now() < deadline) {
+    approvals = await approvePendingForWorkflow(created.workflow_run_id);
+    const { workflows } = await api("/workflows");
+    completed = workflows?.find(workflow => workflow.id === created.workflow_run_id);
+    if (completed?.status === "failed" || (completed?.failed_tasks ?? 0) > 0) {
+      throw new Error(`Staging workflow failed: ${JSON.stringify(completed).slice(0, 3000)}`);
+    }
+    if (completed?.status === "completed") break;
+    await new Promise(resolve => setTimeout(resolve, 3_000));
+  }
+
+  if (!completed || completed.status !== "completed") {
+    throw new Error(`Timed out waiting for staging workflow ${created.workflow_run_id}; inspect GET /workflows and workflow events.`);
+  }
+  if (!completed.result || !["approved", "needs_attention", "unstructured"].includes(completed.result.review_decision)
+    || !Array.isArray(completed.result.review_concerns) || !Array.isArray(completed.result.unverified_claims)) {
+    throw new Error(`Reviewer decision/concerns were not persisted distinctly: ${JSON.stringify(completed.result).slice(0, 1500)}`);
+  }
+  if (!Array.isArray(completed.tasks) || completed.tasks.some(task => task.status !== "completed")) {
+    throw new Error(`Not every workflow task reached completed: ${JSON.stringify(completed.tasks).slice(0, 2000)}`);
+  }
+
+  const { events = [] } = await api(`/workflows/${created.workflow_run_id}/events`);
+  const approvalEvents = events.filter(event => event.event_type === "approval.requested");
+  const handoffEvents = events.filter(event => event.event_type === "agent.handoff");
+  if (approvalEvents.length < 2) throw new Error(`Expected both memory-save and handoff owner approvals; observed ${approvalEvents.length}.`);
+  if (handoffEvents.length < 1) throw new Error("Expected a durable agent.handoff event but none was persisted.");
+  if (!approvals.some(item => item.tool_id === "memory.save" && item.status === "approved")
+    || !approvals.some(item => item.tool_id === "workflow.handoff" && item.status === "approved")) {
+    throw new Error("Expected approved memory.save and workflow.handoff approval records.");
+  }
+
+  const { messages } = await api(`/conversations/${created.conversation_id}/messages`);
+  const finalMessage = [...(messages ?? [])].reverse().find(message => message.role === "assistant" && typeof message.content === "string" && message.content.trim());
+  if (!finalMessage) throw new Error("No persisted assistant response found in the workflow conversation.");
+
+  console.log(JSON.stringify({
+    workflow_run_id: completed.id,
+    status: completed.status,
+    task_count: completed.task_count,
+    completed_tasks: completed.completed_tasks,
+    approved_memory_save: true,
+    approved_handoff: true,
+    handoff_event_count: handoffEvents.length,
+    review_decision: completed.result.review_decision,
+    concern_count: completed.result.review_concerns.length,
+    unverified_claim_count: completed.result.unverified_claims.length,
+    final_answer_persisted: true,
+  }, null, 2));
+} finally {
+  await signOutStagingSession();
+}
