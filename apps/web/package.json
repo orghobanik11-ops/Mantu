@@ -8,10 +8,10 @@
     "start": "next start",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "dev:vinext": "vite dev --port 3001",
-    "build:vinext": "vite build --mode staging",
+    "build:vinext": "NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED=true vite build --mode staging",
     "start:vinext": "vite preview",
     "deploy:vinext": "cf deploy --prebuilt --mode staging --worker mantu-web-staging --force",
-    "build:vinext:production": "vite build --mode production",
+    "build:vinext:production": "NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED=false vite build --mode production",
     "deploy:vinext:production": "cf deploy --prebuilt --mode production --worker mantu-web --force"
   },
   "dependencies": {
