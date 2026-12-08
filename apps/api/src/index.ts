@@ -14,6 +14,7 @@ import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
 import type { DynamicWorkerLoader } from "./sandbox.js";
+import { decideWorkflowApproval, listWorkflowApprovals } from "./workflow-approvals.js";
 
 type Env = {
   [key: string]: unknown;
@@ -419,6 +420,62 @@ export default {
         `;
         return rows.length ? json({ task: rows[0] }) : json({ error: "task_not_found" }, 404);
       } catch (error) { return json({ error: "task_status_failed", detail: safeError(error) }, 502); }
+    }
+
+    if (url.pathname === "/approvals" && request.method === "GET") {
+      const identity = await authenticatedUser(request, env);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set updated_at = now()
+          returning id
+        `;
+        const approvals = await listWorkflowApprovals(sql, String(users[0].id));
+        return json({ approvals });
+      } catch (error) {
+        return json({ error: "approval_list_failed", detail: safeError(error) }, 502);
+      }
+    }
+
+    const approvalDecisionMatch = url.pathname.match(/^\/approvals\/([0-9a-f-]{36})\/decision$/i);
+    if (approvalDecisionMatch && request.method === "POST") {
+      const identity = await authenticatedUser(request, env);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!UUID_RE.test(approvalDecisionMatch[1])) return json({ error: "invalid_approval_id" }, 400);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      let body: { decision?: unknown; note?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (body.decision !== "approved" && body.decision !== "rejected") {
+        return json({ error: "decision_must_be_approved_or_rejected" }, 400);
+      }
+      if (body.note !== undefined && typeof body.note !== "string") return json({ error: "invalid_decision_note" }, 400);
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set updated_at = now()
+          returning id
+        `;
+        const result = await decideWorkflowApproval(sql, {
+          approvalId: approvalDecisionMatch[1],
+          ownerUserId: String(users[0].id),
+          decision: body.decision,
+          ...(typeof body.note === "string" ? { note: body.note } : {}),
+        });
+        if (!result.found) return json({ error: "approval_not_found" }, 404);
+        if (result.status !== "approved" && result.status !== "rejected") {
+          return json({ error: "approval_not_decidable", status: result.status }, 409);
+        }
+        return json({ approval: { id: approvalDecisionMatch[1], status: result.status, decided_at: result.decidedAt } });
+      } catch (error) {
+        return json({ error: "approval_decision_failed", detail: safeError(error) }, 502);
+      }
     }
 
     const cancelWorkflowMatch = url.pathname.match(/^\/workflows\/([0-9a-f-]{36})\/cancel$/i);
