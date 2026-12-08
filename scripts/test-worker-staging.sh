@@ -10,7 +10,8 @@ node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
 
 # Readiness is the real deployment gate: a configured secret name alone is not
 # proof that the Worker can reach Neon or the private file-storage function.
-curl -fsS "$BASE_URL/ready" -o "$TMP_DIR/ready.json"
+READY_HTTP_STATUS="$(curl -sS -o "$TMP_DIR/ready.json" -w '%{http_code}' "$BASE_URL/ready")"
+echo "MANTU_STAGING_READY_HTTP_STATUS $READY_HTTP_STATUS"
 node -e '
 const x=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
 const checks = {
