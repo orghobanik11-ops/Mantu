@@ -42,6 +42,8 @@ const testEmail = `mantu-e2e-${crypto.randomUUID()}@example.com`;
 const testPassword = `Mantu-E2E-${crypto.randomUUID()}-Aa9!`;
 let sessionCookie = "";
 let token = "";
+let activeWorkflowRunId = "";
+let workflowCompleted = false;
 
 async function createStagingSession() {
   const signup = await authCall("sign-up/email", {
@@ -104,6 +106,21 @@ async function signOutStagingSession() {
     });
   } catch { /* The short-lived staging session is isolated; cleanup is best-effort. */ }
 }
+async function cleanupStagingE2E() {
+  if (activeWorkflowRunId && !workflowCompleted) {
+    try {
+      await api(`/workflows/${activeWorkflowRunId}/cancel`, { method: "POST" });
+      console.log("Cancelled incomplete staging E2E workflow and released its task reservations.");
+    } catch { /* A terminal workflow is already safe; cancellation is best-effort. */ }
+  }
+  await cleanupStagingE2E();
+}
+
+for (const [signal, exitCode] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+  process.once(signal, () => {
+    void cleanupStagingE2E().finally(() => process.exit(exitCode));
+  });
+}
 
 await createStagingSession();
 console.log("Created an isolated Neon Auth staging user and obtained its short-lived JWT.");
@@ -119,16 +136,17 @@ try {
   }));
   if (!usableKeys.length) throw new Error("No staging AI provider key passed its non-generative authentication check.");
   const prompt = [
-    "This is an end-to-end verification of the Mantu workflow runtime.",
-    "First, use memory.save to save this exact project-scoped note in the authenticated owner's memory: 'Mantu Phase 2 staging E2E test completed its approval and handoff verification.'",
-    "Then use workflow.handoff to delegate a focused security review to the researcher specialist. Ask it to identify three concrete security controls for a personal AI web application and return concise evidence-backed findings.",
-    "After the delegated result returns, synthesize the findings, state any uncertainty, and provide a concise final recommendation.",
+    "This is a focused end-to-end check of Mantu's agent runtime.",
+    "The Master Brain must use memory.save to save this exact project-scoped note in the authenticated owner's memory: 'Mantu Phase 2 staging E2E test completed its approval and handoff verification.'",
+    "Then the Master Brain must use the handoff tool to delegate a focused security review to the researcher specialist. The researcher must identify three concrete security controls for a personal AI service and return concise evidence-backed findings. The researcher must not delegate further.",
+    "The Master Brain must synthesize the findings, label uncertainty, and the independent Reviewer must validate the final answer. Keep outputs concise and do not invent sources.",
   ].join(" ");
 
   const created = await api("/tasks", { method: "POST", body: JSON.stringify({ prompt, priority: "normal" }) });
   if (!created.workflow_run_id || !created.task_id || !created.conversation_id || !created.reviewer_task_id || !created.plan?.review_required) {
     throw new Error(`Expected a persisted workflow with an independent Reviewer task: ${JSON.stringify(created).slice(0, 1200)}`);
   }
+  activeWorkflowRunId = created.workflow_run_id;
   console.log(`Created staging workflow ${created.workflow_run_id}; monitoring approvals, handoff, queue completion and Reviewer...`);
 
   const deadline = Date.now() + 8 * 60_000;
@@ -153,6 +171,7 @@ try {
   if (!completed || completed.status !== "completed") {
     throw new Error(`Timed out waiting for staging workflow ${created.workflow_run_id}; inspect GET /workflows and workflow events.`);
   }
+  workflowCompleted = true;
   if (!completed.result || !["approved", "needs_attention", "unstructured"].includes(completed.result.review_decision)
     || !Array.isArray(completed.result.review_concerns) || !Array.isArray(completed.result.unverified_claims)) {
     throw new Error(`Reviewer decision/concerns were not persisted distinctly: ${JSON.stringify(completed.result).slice(0, 1500)}`);
