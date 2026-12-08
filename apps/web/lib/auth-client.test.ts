@@ -91,3 +91,48 @@ describe("Mantu same-origin sign out", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Neon Auth API access token", () => {
+  it("reads the access token from the SDK-managed session instead of calling /token", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "https://mantu.test", search: "", pathname: "/" },
+    });
+    const getSession = vi.fn().mockResolvedValue({
+      data: { session: { access_token: "test-jwt", user: { id: "user-1" } } },
+      error: null,
+    });
+    mocks.createAuthClient.mockReturnValue({ getSession });
+
+    const { getApiToken } = await import("./auth-client");
+    await expect(getApiToken()).resolves.toBe("test-jwt");
+    expect(getSession).toHaveBeenCalledTimes(1);
+    expect(mocks.createAuthClient).toHaveBeenCalledWith("https://mantu.test/api/auth");
+  });
+
+  it("returns no token when the SDK reports no active session", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "https://mantu.test", search: "", pathname: "/" },
+    });
+    mocks.createAuthClient.mockReturnValue({
+      getSession: vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
+    });
+
+    const { getApiToken } = await import("./auth-client");
+    await expect(getApiToken()).resolves.toBeUndefined();
+  });
+
+  it("surfaces SDK session errors without parsing an unrelated token response", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "https://mantu.test", search: "", pathname: "/" },
+    });
+    mocks.createAuthClient.mockReturnValue({
+      getSession: vi.fn().mockResolvedValue({
+        data: { session: null },
+        error: { message: "Auth service unavailable" },
+      }),
+    });
+
+    const { getApiToken } = await import("./auth-client");
+    await expect(getApiToken()).rejects.toThrow("Auth service unavailable");
+  });
+});
