@@ -290,6 +290,7 @@ describe("Platform Queue completion fencing", () => {
           output: null,
           user_id: "33333333-3333-4333-8333-333333333333",
           conversation_id: "44444444-4444-4444-8444-444444444444",
+          agent_system_prompt: "Owner-specific master instructions.",
         }];
       }
       if (query.includes("count(*)::int as pending")) return [{ pending: 0 }];
@@ -325,6 +326,8 @@ describe("Platform Queue completion fencing", () => {
     expect(finalization).toContain("insert into public.audit_logs");
     expect(ack).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
+    const modelRequest = vi.mocked(chat).mock.calls[0]?.[1] as any;
+    expect(modelRequest.messages[0].content).toContain("Owner-specific master instructions.");
   });
 });
 
