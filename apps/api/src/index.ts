@@ -1837,7 +1837,7 @@ export default {
           await recordWorkflowEvent(sql, {
             ownerUserId: String(task.user_id), workflowRunId: workflow_run_id,
             eventType: "workflow.completed", message: "Master Brain workflow completed",
-            payload: { task_id, reviewer_task_id: reviewer_task_id ?? null, provider: finalProvider },
+            payload: { task_id, reviewer_task_id: reviewer_task_id ?? null, provider: finalProvider, review_decision: reviewerOutput?.decision ?? null, concern_count: Array.isArray(reviewerOutput?.concerns) ? reviewerOutput.concerns.length : 0, unverified_claim_count: Array.isArray(reviewerOutput?.unverified_claims) ? reviewerOutput.unverified_claims.length : 0, evidence_source_count: specialistRows.length },
             idempotencyKey: `workflow.completed:${workflow_run_id}`,
           });
         } catch { /* Final persisted workflow state remains authoritative. */ }
