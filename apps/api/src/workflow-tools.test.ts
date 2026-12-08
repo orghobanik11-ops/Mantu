@@ -77,6 +77,7 @@ describe("workflow tool policy", () => {
 
   it("rejects self-directed handoffs before creating an owner approval", async () => {
     vi.mocked(createWorkflowApproval).mockClear();
+    vi.mocked(createWorkflowHandoff).mockClear();
     const result = await executeWorkflowToolCall({
       sql: {} as never, ownerUserId: "00000000-0000-4000-8000-000000000001",
       workflowRunId: "00000000-0000-4000-8000-000000000002",
