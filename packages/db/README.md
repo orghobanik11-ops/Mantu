@@ -14,4 +14,5 @@ Versioned SQL migrations live in `packages/db/migrations/`. Apply them explicitl
 - `0003_agent_registry_owner_unique.sql` prevents duplicate agent-role overrides for the same owner.
 - `0004_workflow_events.sql` adds the append-only, owner-scoped workflow progress and evidence timeline.
 - `0005_workflow_execution_leases.sql` adds adaptive deadlines, token ceilings, retry limits, and worker lease fields.
+- `0006_workflow_handoffs.sql` adds expiring, idempotent, typed agent-to-agent handoff records.
 - Apply and verify on the staging branch first. Production migration requires a separate reviewed release and explicit owner approval.
