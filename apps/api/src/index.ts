@@ -380,6 +380,19 @@ export default {
           insert into public.messages (conversation_id, role, content, status)
           values (${conversationId}::uuid, 'user', ${body.prompt.trim()}, 'completed')
         `;
+        try {
+          await recordWorkflowEvent(sql, {
+            ownerUserId: userId, workflowRunId: workflowId,
+            eventType: "workflow.created", message: "Master Brain workflow queued",
+            payload: { category: profile.category, complexity: profile.complexity, task_count: plan.tasks.length },
+            idempotencyKey: `workflow.created:${workflowId}`,
+          });
+          await recordWorkflowEvent(sql, {
+            ownerUserId: userId, workflowRunId: workflowId, taskId,
+            eventType: "task.queued", message: "Master Brain synthesis queued",
+            payload: { role: "master_brain" }, idempotencyKey: `task.queued:${taskId}`,
+          });
+        } catch { /* Queue/task state is authoritative; event history must not block submission. */ }
         const queueMessages = specialistTasks.length
           ? specialistTasks.map(specialist => ({ workflow_run_id: workflowId, task_id: specialist.id }))
           : [{ workflow_run_id: workflowId, task_id: taskId, ...(reviewerTaskId ? { reviewer_task_id: reviewerTaskId } : {}) }];
@@ -1231,7 +1244,8 @@ export default {
           from candidate
           where t.id = candidate.id
           returning t.id, candidate.previous_status, candidate.input, candidate.output,
-                    candidate.user_id, candidate.conversation_id, candidate.agent_system_prompt, candidate.agent_config
+                    candidate.user_id, candidate.conversation_id, candidate.agent_system_prompt, candidate.agent_config,
+                    t.retry_count
         `;
         if (!tasks.length) {
           const existing = await sql`
@@ -1254,6 +1268,14 @@ export default {
         const prompt = String(input.prompt ?? "");
         const profile = assessTask(prompt);
         const role = typeof input.role === "string" ? input.role : "master_brain";
+        try {
+          await recordWorkflowEvent(sql, {
+            ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: task_id,
+            eventType: "task.started", message: `${role.replaceAll("_", " ")} started`,
+            payload: { role, attempt: Number(task.retry_count ?? 0) },
+            idempotencyKey: `task.started:${task_id}:${String(task.retry_count ?? 0)}`,
+          });
+        } catch { /* Progress telemetry must not prevent the agent from running. */ }
         await sql`
           update public.workflow_runs set status = 'running', started_at = coalesce(started_at, now())
           where id = ${workflow_run_id}::uuid and status in ('queued', 'running')
@@ -1316,6 +1338,14 @@ export default {
             message.ack();
             continue;
           }
+          try {
+            await recordWorkflowEvent(sql, {
+              ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: task_id,
+              eventType: "task.completed", message: `${role.replaceAll("_", " ")} completed`,
+              payload: { role, provider: specialistResult.provider, model: specialistResult.model },
+              idempotencyKey: `task.completed:${task_id}`,
+            });
+          } catch { /* Do not fail completed work because progress telemetry is unavailable. */ }
           if (!(await enqueueMasterIfReady(workflow_run_id))) {
             message.retry({ delaySeconds: 30 });
             continue;
@@ -1530,6 +1560,20 @@ export default {
           message.ack();
           continue;
         }
+        try {
+          await recordWorkflowEvent(sql, {
+            ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: task_id,
+            eventType: "task.completed", message: "Master Brain task completed",
+            payload: { reviewed: Boolean(reviewer_task_id), provider: finalProvider, model: finalModel },
+            idempotencyKey: `task.completed:${task_id}`,
+          });
+          await recordWorkflowEvent(sql, {
+            ownerUserId: String(task.user_id), workflowRunId: workflow_run_id,
+            eventType: "workflow.completed", message: "Master Brain workflow completed",
+            payload: { task_id, reviewer_task_id: reviewer_task_id ?? null, provider: finalProvider },
+            idempotencyKey: `workflow.completed:${workflow_run_id}`,
+          });
+        } catch { /* Final persisted workflow state remains authoritative. */ }
         message.ack();
       } catch (error) {
         try {
