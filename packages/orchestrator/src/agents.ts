@@ -293,7 +293,7 @@ export function createAgentHandoff(
 }
 
 
-export type AgentLoad = { activeTasks: number };
+export type AgentLoad = { activeTasks: number; lastAssignedAt?: number };
 
 export type AgentAssignmentResult =
   | { assigned: true; agent: AgentManifest }
@@ -308,12 +308,25 @@ export function assignAgent(
   if (!loads || typeof loads !== "object" || Array.isArray(loads)) throw new Error("agent_loads_invalid");
   const eligible = registry.resolve(requirement);
   if (eligible.length === 0) return { assigned: false, reason: "no_capability_match" };
-  const available = eligible.find(agent => {
-    const active = loads[agent.id]?.activeTasks ?? 0;
-    return Number.isInteger(active) && active >= 0 && active < agent.maxConcurrentTasks;
+  const available = eligible.filter(agent => {
+    const load = loads[agent.id] ?? { activeTasks: 0 };
+    if (!Number.isInteger(load.activeTasks) || load.activeTasks < 0
+      || (load.lastAssignedAt !== undefined && (!Number.isSafeInteger(load.lastAssignedAt) || load.lastAssignedAt < 0))) {
+      throw new Error("agent_load_invalid");
+    }
+    return load.activeTasks < agent.maxConcurrentTasks;
+  }).sort((left, right) => {
+    const leftLoad = loads[left.id] ?? { activeTasks: 0 };
+    const rightLoad = loads[right.id] ?? { activeTasks: 0 };
+    const priority = right.priority - left.priority;
+    if (priority !== 0) return priority;
+    const ratio = leftLoad.activeTasks / left.maxConcurrentTasks - rightLoad.activeTasks / right.maxConcurrentTasks;
+    if (ratio !== 0) return ratio;
+    const lastAssigned = (leftLoad.lastAssignedAt ?? 0) - (rightLoad.lastAssignedAt ?? 0);
+    return lastAssigned || left.id.localeCompare(right.id);
   });
-  return available
-    ? { assigned: true, agent: available }
+  return available.length
+    ? { assigned: true, agent: available[0] }
     : { assigned: false, reason: "all_agents_at_capacity" };
 }
 
