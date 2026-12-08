@@ -217,7 +217,7 @@ describe("Platform Queue terminal-state fencing", () => {
           conversation_id: "44444444-4444-4444-8444-444444444444",
         }];
       }
-      if (query.includes("select task.status, workflow.user_id from public.agent_tasks")) return [{ status: "failed", user_id: "33333333-3333-4333-8333-333333333333" }];
+      if (query.includes("select task.status, task.lease_token, workflow.user_id")) return [{ status: "failed", user_id: "33333333-3333-4333-8333-333333333333", lease_token: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }];
       return [];
     });
     vi.mocked(createDatabase).mockReturnValue({ sql } as any);
@@ -239,8 +239,7 @@ describe("Platform Queue terminal-state fencing", () => {
     expect(claim).toContain("w.status in ('queued', 'running')");
     const taskRecovery = queries.find((query) => query.includes("update public.agent_tasks set status = 'queued'")) ?? "";
     expect(taskRecovery).toContain("status in ('running', 'reviewing')");
-    const workflowRecovery = queries.find((query) => query.includes("update public.workflow_runs set status = 'queued'")) ?? "";
-    expect(workflowRecovery).toContain("status in ('queued', 'running')");
+    expect(queries.some((query) => query.includes("update public.workflow_runs set status = 'queued'"))).toBe(false);
   });
 });
 
