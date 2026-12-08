@@ -87,6 +87,45 @@ function geminiContents(messages: ChatMessage[]) {
   flushFunctionResponses();
   return system ? { contents, systemInstruction: { parts: [{ text: system }] } } : { contents };
 }
+function geminiFunctionSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  // Gemini's function-declaration Schema is a constrained subset of JSON Schema.
+  // Strip validation-only keywords that the Gemini API rejects (e.g. minLength,
+  // maxLength, pattern, minItems, maxItems, uniqueItems, additionalProperties).
+  const supported = new Set(["type", "description", "enum", "items", "properties", "required", "format", "nullable"]);
+  const output: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (!supported.has(key)) continue;
+    if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
+      output.properties = Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([name, child]) => [
+        name,
+        child && typeof child === "object" && !Array.isArray(child)
+          ? geminiFunctionSchema(child as Record<string, unknown>)
+          : child,
+      ]));
+    } else if (key === "items" && value && typeof value === "object" && !Array.isArray(value)) {
+      output.items = geminiFunctionSchema(value as Record<string, unknown>);
+    } else {
+      output[key] = value;
+    }
+  }
+  return output;
+}
+
+function safeProviderErrorDetail(body: string): string {
+  let message = body;
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: unknown }; message?: unknown };
+    if (typeof parsed.error?.message === "string") message = parsed.error.message;
+    else if (typeof parsed.message === "string") message = parsed.message;
+  } catch { /* retain bounded plain-text provider diagnostic */ }
+  return message
+    .replace(/\b(?:AIza|sk-|gh[pousr]_)[A-Za-z0-9._-]{12,}/g, "[redacted]")
+    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+    .replace(/\b(api[_-]?key|token|secret|password)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]")
+    .replace(/https?:\/\/[^\s]+/g, "[provider-url]")
+    .slice(0, 320);
+}
+
 async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: number): Promise<Response> {
   if (route.provider === "gemini") {
     return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(route.model)}:generateContent`, {
@@ -95,7 +134,7 @@ async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: n
       body: JSON.stringify({
         ...geminiContents(input.messages),
         ...(input.tools?.length ? { tools: [{ functionDeclarations: input.tools.map(tool => ({
-          name: tool.name, description: tool.description, parameters: tool.parameters,
+          name: tool.name, description: tool.description, parameters: geminiFunctionSchema(tool.parameters),
         })) }] } : {}),
         generationConfig: {
           ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
@@ -248,10 +287,12 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       const response = await callCandidate(route, normalizedInput, Math.min(8_000, remainingMs));
       if (!response.ok) {
         const policy = classifyHttp(response);
+        const responseBody = await response.text();
+        const detail = safeProviderErrorDetail(responseBody);
         const cooldown = response.status === 429 ? retryAfterMs(response, policy.cooldown) : policy.cooldown;
         await setCooldown(env, route, cooldown);
-        failures.push({ provider: route.provider, key_name: route.keyName, status: response.status, reason: policy.reason, ...(cooldown ? { retry_after_ms: cooldown } : {}) });
-        if (!policy.retryable) throw new Error(`MANTU_REQUEST_ERROR:${policy.reason}`);
+        failures.push({ provider: route.provider, key_name: route.keyName, status: response.status, reason: policy.reason, ...(detail ? { detail } : {}), ...(cooldown ? { retry_after_ms: cooldown } : {}) });
+        if (!policy.retryable) throw new Error(`MANTU_REQUEST_ERROR:${policy.reason}:${detail}`);
         continue;
       }
       const payload = await response.json() as Record<string, any>;
@@ -299,7 +340,7 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       failures.push({ provider: route.provider, key_name: route.keyName, reason: timeout ? "timeout" : "network_or_response_error", retry_after_ms: cooldown });
     }
   }
-  const summary = failures.map(f => `${f.provider}/${f.key_name}:${f.reason}${f.status ? `(${f.status})` : ""}`).join(", ");
+  const summary = failures.map(f => `${f.provider}/${f.key_name}:${f.reason}${f.status ? `(${f.status})` : ""}${(f as Failure & {detail?:string}).detail ? `:${(f as Failure & {detail?:string}).detail}` : ""}`).join(", ");
   const recoveryWindows = failures.map(failure => failure.retry_after_ms ?? 0).filter(value => value > 0);
   const retryAfter = recoveryWindows.length ? Math.min(...recoveryWindows) : 0;
   throw new Error(`All available model keys failed${retryAfter ? `; retry_after_ms=${retryAfter}` : ""}: ${summary}`);
