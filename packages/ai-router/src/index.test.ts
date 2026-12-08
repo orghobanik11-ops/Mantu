@@ -360,7 +360,7 @@ describe("Gemini function schema compatibility and provider diagnostics", () => 
 
   it("preserves a bounded safe provider error detail for diagnosing non-retryable requests", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
-      error: { message: "Invalid JSON payload received. Unknown name \\"minLength\\" at functionDeclarations[0].parameters.properties.prompt." },
+      error: { message: "Invalid JSON payload received. Unknown name \"minLength\" at functionDeclarations[0].parameters.properties.prompt." },
     }), { status: 400 }));
     vi.stubGlobal("fetch", fetchMock);
     await expect(chat({ GEMINI_API_KEY1: "diagnostic-key" }, {
