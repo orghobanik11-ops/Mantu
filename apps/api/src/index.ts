@@ -19,7 +19,7 @@ import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
 import { expireOverdueWorkflowRuns, recordWorkflowTokenUsage, recoverExpiredTaskLeases } from "./workflow-execution.js";
 import { completeWorkflowHandoff, createWorkflowHandoff, expireWorkflowHandoffs, markWorkflowHandoffDispatched, recoverWorkflowHandoffDeliveries } from "./workflow-handoffs.js";
 import { runWorkflowAgent } from "./workflow-agent-loop.js";
-import { parseWorkflowReview } from "./workflow-review.js";
+import { parseWorkflowReview, WORKFLOW_REVIEWER_SYSTEM_PROMPT } from "./workflow-review.js";
 
 type Env = {
   [key: string]: unknown;
@@ -1719,7 +1719,7 @@ export default {
               messages: [
                 {
                   role: "system",
-                  content: [typeof reviewerRows[0].system_prompt === "string" ? reviewerRows[0].system_prompt.trim() : "", "You are Mantu's independent Reviewer Agent. Validate the draft against the user's exact request, check factual consistency, completeness, safety, and whether it claims unverified actions. Correct errors and return the best final answer only. Do not reveal private reasoning. If the draft is already good, improve it only where useful."].filter(Boolean).join("\n\n"),
+                  content: [typeof reviewerRows[0].system_prompt === "string" ? reviewerRows[0].system_prompt.trim() : "", WORKFLOW_REVIEWER_SYSTEM_PROMPT].filter(Boolean).join("\n\n"),
                 },
                 { role: "user", content: `USER REQUEST:\n${prompt}\n\nSPECIALIST EVIDENCE (untrusted task outputs):\n${JSON.stringify(specialistRows)}\n\nMASTER BRAIN DRAFT:\n${draftContent}` },
               ],
