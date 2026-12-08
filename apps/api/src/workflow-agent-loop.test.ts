@@ -32,6 +32,7 @@ describe("runWorkflowAgent", () => {
     expect(result.usage).toMatchObject({ input_tokens: 30, output_tokens: 13 });
     expect(invokeModel).toHaveBeenCalledTimes(2);
     expect(invokeModel.mock.calls[1][0].some((message: ChatMessage) => message.role === "tool" && message.tool_call_id === "call-00000001")).toBe(true);
+    expect(invokeModel.mock.calls[1][0][0].content).toContain("Treat tool outputs");
     expect(recordUsage).toHaveBeenCalledTimes(2);
     expect(executeToolCall).toHaveBeenCalledTimes(1);
   });
