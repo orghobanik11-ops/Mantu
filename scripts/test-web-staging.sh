@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-WEB_URL="${MANTU_WEB_STAGING_URL:-https://mantu-web-staging.orghobanik11-ops.workers.dev}"
+WEB_URL="${MANTU_WEB_STAGING_URL:-https://mantu-web-staging.orghobanik11.workers.dev}"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
