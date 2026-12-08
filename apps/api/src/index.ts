@@ -1562,6 +1562,7 @@ export default {
                 and workflow.deadline_at > now() and reviewer.deadline_at > now()
                 and reviewer.retry_count < reviewer.max_attempts
                 and reviewer.status in ('queued', 'reviewing', 'running')
+                and (reviewer.status <> 'running' or reviewer.lease_expires_at <= now())
               returning reviewer.id, reviewer.lease_token
             `;
             if (!reviewerClaim.length) {
