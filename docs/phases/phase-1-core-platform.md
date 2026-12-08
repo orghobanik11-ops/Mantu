@@ -1,6 +1,6 @@
 # Phase 1 — Core Mantu Platform
 
-**Status: IN PROGRESS — core API staging build and deploy smoke checks pass; 129/129 Phase 1 tests pass. Sign-out and SDK-managed JWT retrieval fixes are committed. Authenticated user journeys and latest Next.js and vinext build validations now pass; authenticated user journeys remain open.**
+**Status: IN PROGRESS — API staging health checks pass; 129/129 Phase 1 tests and the latest Next.js/vinext build validations pass. Sign-out and SDK-managed JWT fixes are committed. Authenticated end-to-end journeys remain for owner acceptance testing.**
 
 Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master and other later systems may be present in the shared repository, but the Platform must remain usable without depending on Learning Master availability.
 
