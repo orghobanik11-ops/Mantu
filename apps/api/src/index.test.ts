@@ -20,22 +20,41 @@ vi.mock("@mantu/ai-router", () => ({
   providerStatus: vi.fn(),
   verifyProviderKeys: vi.fn(),
 }));
-vi.mock("@mantu/orchestrator", () => ({
-  assessTask: vi.fn(),
-  createMasterWorkflowBlueprint: vi.fn(() => ({
-    profile: { category: "conversation", complexity: "low", maxParallelAgents: 1, requiresReview: false },
-    specialistTypes: [],
-    plan: {
-      category: "conversation",
-      complexity: "low",
-      suggested_parallel_capacity: 1,
-      review_required: false,
-      tasks: [{ id: "master_brain", agent_type: "master_brain", name: "Master Brain synthesis", status: "queued", depends_on: [] }],
-    },
-  })),
-  masterBrainSystemPrompt: vi.fn(() => "Master Brain"),
-  specialistAgentTypes: vi.fn(() => []),
-}));
+vi.mock("@mantu/orchestrator", () => {
+  const assessTask = vi.fn();
+  const specialistAgentTypes = vi.fn(() => []);
+  return {
+    assessTask,
+    specialistAgentTypes,
+    createMasterWorkflowBlueprint: vi.fn((prompt: string) => {
+      const profile = assessTask(prompt);
+      const specialistTypes = specialistAgentTypes(profile);
+      const specialistTasks = specialistTypes.map((agentType: string, index: number) => ({
+        id: `specialist_${index + 1}`,
+        agent_type: agentType,
+        name: `${agentType.replaceAll("_", " ")} specialist`,
+        status: "queued",
+        depends_on: [],
+      }));
+      return {
+        profile,
+        specialistTypes,
+        plan: {
+          category: profile.category,
+          complexity: profile.complexity,
+          suggested_parallel_capacity: profile.maxParallelAgents,
+          review_required: profile.requiresReview,
+          tasks: [
+            ...specialistTasks,
+            { id: "master_brain", agent_type: "master_brain", name: "Master Brain synthesis", status: "queued", depends_on: specialistTasks.map(task => task.id) },
+            ...(profile.requiresReview ? [{ id: "reviewer", agent_type: "reviewer", name: "Reviewer validation", status: "queued", depends_on: ["master_brain"] }] : []),
+          ],
+        },
+      };
+    }),
+    masterBrainSystemPrompt: vi.fn(() => "Master Brain"),
+  };
+});
 vi.mock("./engineering-dispatcher.js", () => ({ processEngineeringOutbox: vi.fn() }));
 vi.mock("./engineering-recovery.js", () => ({ recoverExpiredEngineeringLeases: vi.fn() }));
 vi.mock("./engineering-run-reconciliation.js", () => ({ reconcileEngineeringRunBudgets: vi.fn() }));
