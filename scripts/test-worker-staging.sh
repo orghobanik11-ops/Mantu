@@ -6,7 +6,12 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 curl -fsS "$BASE_URL/health" -o "$TMP_DIR/health.json"
-node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(x.service!=="mantu-api" || x.status!=="ok") process.exit(1); console.log("MANTU_STAGING_HEALTH_OK database="+x.database+" task_queue="+x.bindings?.task_queue);' "$TMP_DIR/health.json"
+node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(x.service!=="mantu-api" || x.status!=="ok") process.exit(1);
+const providers=x.provider_key_counts||{};
+if((providers.gemini??0)<1 || (providers.openrouter??0)<1) {
+ console.error("MANTU_STAGING_PROVIDER_KEYS_MISSING "+JSON.stringify(providers)); process.exit(1);
+}
+console.log("MANTU_STAGING_HEALTH_OK database="+x.database+" task_queue="+x.bindings?.task_queue+" gemini_keys="+providers.gemini+" openrouter_keys="+providers.openrouter);' "$TMP_DIR/health.json"
 
 # Readiness is the real deployment gate: a configured secret name alone is not
 # proof that the Worker can reach Neon or the private file-storage function.
@@ -46,8 +51,12 @@ expect_status GET /files "" 401
 expect_status POST /chat '{"message":"unauthenticated smoke test"}' 401
 expect_status POST /tasks '{"prompt":"unauthenticated smoke test"}' 401
 expect_status GET /conversations "" 401
+expect_status GET /workflows "" 401
+expect_status GET /agents "" 401
+expect_status GET /tasks "" 401
+expect_status POST /providers/verify "" 401
 
-echo "MANTU_STAGING_AUTH_GUARDS_OK routes=5"
+echo "MANTU_STAGING_AUTH_GUARDS_OK routes=9"
 
 WEB_URL="https://mantu-web.orghobanik11.workers.dev"
 for route in / /engineering /learning /learning/chat; do
