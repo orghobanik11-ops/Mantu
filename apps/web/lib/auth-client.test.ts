@@ -82,6 +82,21 @@ describe("Mantu same-origin sign out", () => {
     await expect(signOutFromMantu()).rejects.toThrow("server still recognizes this session");
   });
 
+  it("does not replay an OAuth verifier while verifying sign-out", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "https://mantu.test", search: "?neon_auth_session_verifier=already-used", pathname: "/" },
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ success: true }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(null), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { signOutFromMantu } = await import("./auth-client");
+    await expect(signOutFromMantu()).resolves.toBeUndefined();
+    expect(mocks.createAuthClient).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("surfaces an unsuccessful sign-out response", async () => {
     vi.stubGlobal("window", {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
