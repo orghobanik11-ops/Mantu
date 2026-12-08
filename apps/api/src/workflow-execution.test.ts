@@ -41,9 +41,11 @@ describe("workflow execution budgets and leases", () => {
       inputTokens: 5000, outputTokens: 5000,
     });
     expect(result).toEqual({ leaseValid: true, accepted: false, failed: true });
-    expect(calls[0].query).toContain("set status = 'failed'");
+    expect(calls[0].query).toContain("status = case when e.will_fail then 'failed'");
     expect(calls[0].query).toContain("set status = 'cancelled'");
     expect(calls[0].query).toContain("workflow.budget_exceeded");
+    expect(calls[0].query).toContain("eligible_workflow as materialized");
+    expect(calls[0].query).toContain("for update of w, t");
     expect(calls[0].query).toContain("update public.workflow_approvals");
     expect(calls[0].query).toContain("exhausted_workflows as materialized");
     expect(calls[0].query).toContain("c.deadline_at is not null");
