@@ -22,7 +22,23 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
    if(response.ok){const data=await response.json();setWorkflows(data.workflows??[]);}
   }catch{}
  }
- async function refreshMemories(){\n  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;\n   const response=await fetch('/api/memories',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});\n   if(response.ok){const data=await response.json();setMemories(data.memories??[]);}\n  }catch{}\n }\n async function saveMemory(){\n  const content=memoryDraft.trim();if(!content||savingMemory)return;\n  setSavingMemory(true);setMemoryError(null);\n  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)throw new Error('Your session expired. Please sign in again.');\n   const response=await fetch('/api/memories',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({content,category:memoryCategory,source:'user',importance:0.7})});\n   const data=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not save memory');\n   setMemoryDraft('');await refreshMemories();\n  }catch(error){setMemoryError(error instanceof Error?error.message:'Could not save memory');}\n  finally{setSavingMemory(false);}\n }\n async function refreshFiles(){
+ async function refreshMemories(){
+  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+   const response=await fetch('/api/memories',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
+   if(response.ok){const data=await response.json();setMemories(data.memories??[]);}
+  }catch{}
+ }
+ async function saveMemory(){
+  const content=memoryDraft.trim();if(!content||savingMemory)return;
+  setSavingMemory(true);setMemoryError(null);
+  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)throw new Error('Your session expired. Please sign in again.');
+   const response=await fetch('/api/memories',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({content,category:memoryCategory,source:'user',importance:0.7})});
+   const data=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not save memory');
+   setMemoryDraft('');await refreshMemories();
+  }catch(error){setMemoryError(error instanceof Error?error.message:'Could not save memory');}
+  finally{setSavingMemory(false);}
+ }
+ async function refreshFiles(){
   try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
    const response=await fetch('/api/files',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    if(response.ok){const data=await response.json();setFiles(data.files??[]);}
