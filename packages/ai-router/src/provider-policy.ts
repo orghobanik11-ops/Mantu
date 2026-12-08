@@ -47,7 +47,7 @@ export const DEFAULT_PROVIDER_CATALOG: ProviderCatalog = {
   providers: [
     { id: "gemini", endpoint: PROVIDER_ENDPOINTS.gemini, credentialSlots: ["GEMINI_API_KEY"], optInRequired: false },
     { id: "xai", endpoint: PROVIDER_ENDPOINTS.xai, credentialSlots: ["GROK_API_KEY"], optInRequired: true },
-    { id: "openrouter", endpoint: PROVIDER_ENDPOINTS.openrouter, credentialSlots: ["OPEN_ROUTER_KEY"], optInRequired: false },
+    { id: "openrouter", endpoint: PROVIDER_ENDPOINTS.openrouter, credentialSlots: ["OPEN_ROUTER_KEY", "OPENROUTER_API_KEY"], optInRequired: false },
   ],
   models: [
     { id: "gemini-2.5-flash", provider: "gemini", capabilities: ["chat"], lifecycle: "default", contextWindow: null, maxOutputTokens: null },
