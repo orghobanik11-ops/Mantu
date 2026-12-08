@@ -44,6 +44,7 @@ describe("workflow execution budgets and leases", () => {
     expect(calls[0].query).toContain("status = case when e.will_fail then 'failed'");
     expect(calls[0].query).toContain("set status = 'cancelled'");
     expect(calls[0].query).toContain("workflow.budget_exceeded");
+    expect(calls[0].query).toContain("tokens_used = w.tokens_used +");
     expect(calls[0].query).toContain("eligible_workflow as materialized");
     expect(calls[0].query).toContain("for update of w, t");
     expect(calls[0].query).toContain("update public.workflow_approvals");
