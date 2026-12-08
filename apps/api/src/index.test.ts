@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { jwtVerify } from "jose";
 import worker, { providerEnv } from "./index";
 import { checkDatabase, createDatabase } from "@mantu/db";
 import { chat, providerStatus } from "@mantu/ai-router";
@@ -7,6 +8,8 @@ import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
+
+vi.mock("jose", () => ({ createRemoteJWKSet: vi.fn(() => ({})), jwtVerify: vi.fn() }));
 
 vi.mock("@mantu/db", () => ({
   createDatabase: vi.fn(),
@@ -434,6 +437,41 @@ describe("Mantu Worker readiness", () => {
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: "unauthorized" });
       expect(createDatabase).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("owner-scoped memory mutations", () => {
+    it.each(["PATCH", "DELETE"])("applies %s only to the authenticated owner's memory", async (method) => {
+      vi.clearAllMocks();
+      const ownerId = "33333333-3333-4333-8333-333333333333";
+      const memoryId = "11111111-1111-4111-8111-111111111111";
+      vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+      const queries: Array<{ query: string; values: unknown[] }> = [];
+      const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const query = strings.join(" ");
+        queries.push({ query, values });
+        if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+        if (query.includes("update public.memories") || query.includes("delete from public.memories")) {
+          return [{ id: memoryId, category: "general", content: "Saved context", source: "user", importance: 0.7 }];
+        }
+        return [];
+      });
+      vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+      const response = await worker.fetch(new Request(`https://mantu.test/memories/${memoryId}`, {
+        method,
+        headers: {
+          authorization: "Bearer test-session",
+          ...(method === "PATCH" ? { "content-type": "application/json" } : {}),
+        },
+        ...(method === "PATCH" ? { body: JSON.stringify({ content: "Updated context", category: "general" }) } : {}),
+      }), { DATABASE_URL: "postgres://test" } as any);
+
+      expect(response.status).toBe(200);
+      const mutation = queries.find(item => item.query.includes(method === "PATCH" ? "update public.memories" : "delete from public.memories"));
+      expect(mutation).toBeDefined();
+      expect(mutation?.query).toContain("user_id");
+      expect(mutation?.values).toContain(memoryId);
+      expect(mutation?.values).toContain(ownerId);
     });
   });
 
