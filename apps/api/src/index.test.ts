@@ -765,7 +765,6 @@ describe("Core Platform request orchestration", () => {
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
       if (query.includes("insert into public.conversations")) return [{ id: conversationId }];
       if (query.includes("insert into public.workflow_runs")) return [{ id: workflowId }];
-      if (query.includes("select id from public.agents")) return [{ id: agentId }];
       if (query.includes("insert into public.agent_tasks")) return [{ id: taskId }];
       return [];
     });
@@ -797,10 +796,12 @@ describe("Core Platform request orchestration", () => {
     );
     expect(queries.some(item => item.query.includes("insert into public.workflow_runs"))).toBe(true);
     expect(queries.some(item => item.query.includes("insert into public.messages"))).toBe(true);
-    const agentLookups = queries.filter(item => item.query.includes("select id from public.agents"));
+    const agentLookups = queries.filter(item => item.query.includes("from public.agents agent") && item.query.includes("active_task_count < case"));
     expect(agentLookups.length).toBeGreaterThan(0);
-    expect(agentLookups[0].query).toContain("user_id =");
-    expect(agentLookups[0].query).toContain("order by (user_id is not null) desc");
+    expect(agentLookups[0].query).toContain("agent.user_id =");
+    expect(agentLookups[0].query).toContain("order by (agent.user_id is not null) desc");
+    expect(agentLookups[0].query).toContain("for update of agent skip locked");
+    expect(agentLookups[0].query).toContain("capacity_reserved");
     expect(agentLookups[0].values).toContain(ownerId);
   });
 
