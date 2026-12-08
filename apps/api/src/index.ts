@@ -547,7 +547,7 @@ export default {
       }
     }
 
-    const deadLetterRetryMatch = url.pathname.match(/^\\/dead-letters\\/([0-9a-f-]{36})\\/retry$/i);
+    const deadLetterRetryMatch = url.pathname.match(/^\/dead-letters\/([0-9a-f-]{36})\/retry$/i);
     if (deadLetterRetryMatch && request.method === "POST") {
       const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
