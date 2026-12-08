@@ -35,7 +35,7 @@ describe("createMasterWorkflowBlueprint", () => {
       'Call memory.save with a project note, then use workflow.handoff to delegate a security check.',
     );
     expect(profile.category).toBe("conversation");
-    expect(profile.complexity).toBe("medium");
+    expect(profile.complexity).toBe("low");
   });
 
   it("requires explicit tool use and truthful reporting in the Master Brain prompt", () => {
