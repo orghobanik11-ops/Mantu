@@ -1,38 +1,46 @@
+import { authApiHandler } from "@neon/auth/next/server";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type RouteContext = { params: Promise<{ path: string[] }> };
+type AuthHandlers = ReturnType<typeof authApiHandler>;
 
-async function proxy(request: Request, context: RouteContext) {
-  const upstreamBase = process.env.NEON_AUTH_UPSTREAM_URL ?? process.env.NEXT_PUBLIC_NEON_AUTH_URL;
-  if (!upstreamBase) return Response.json({ error: "auth_proxy_not_configured" }, { status: 503 });
+let handlers: AuthHandlers | undefined;
 
-  const { path } = await context.params;
-  const requestUrl = new URL(request.url);
-  const safePath = (path ?? []).map((part) => encodeURIComponent(part)).join("/");
-  const target = new URL(safePath + requestUrl.search, upstreamBase.replace(/\/+$/, "") + "/");
-  const headers = new Headers(request.headers);
-  headers.delete("host");
-  headers.delete("content-length");
-  headers.delete("accept-encoding");
-  headers.set("x-forwarded-host", requestUrl.host);
-  headers.set("x-forwarded-proto", requestUrl.protocol.slice(0, -1));
+function getAuthHandlers(): AuthHandlers {
+  if (handlers) return handlers;
 
-  const method = request.method.toUpperCase();
-  const body = method === "GET" || method === "HEAD" ? undefined : await request.arrayBuffer();
-  try {
-    const upstream = await fetch(target, { method, headers, body, redirect: "manual", cache: "no-store" });
-    const responseHeaders = new Headers(upstream.headers);
-    responseHeaders.set("cache-control", "no-store");
-    return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders });
-  } catch {
-    return Response.json({ error: "auth_upstream_unavailable" }, { status: 502 });
+  const baseUrl = process.env.NEON_AUTH_UPSTREAM_URL ?? process.env.NEXT_PUBLIC_NEON_AUTH_URL;
+  const cookieSecret = process.env.NEON_AUTH_COOKIE_SECRET;
+  if (!baseUrl) throw new Error("NEON_AUTH_UPSTREAM_URL is not configured.");
+  if (!cookieSecret || cookieSecret.length < 32) {
+    throw new Error("NEON_AUTH_COOKIE_SECRET must be configured with at least 32 characters.");
   }
+
+  handlers = authApiHandler({
+    baseUrl,
+    cookies: { secret: cookieSecret },
+  });
+  return handlers;
 }
 
-export async function GET(request: Request, context: RouteContext) { return proxy(request, context); }
-export async function POST(request: Request, context: RouteContext) { return proxy(request, context); }
-export async function PUT(request: Request, context: RouteContext) { return proxy(request, context); }
-export async function PATCH(request: Request, context: RouteContext) { return proxy(request, context); }
-export async function DELETE(request: Request, context: RouteContext) { return proxy(request, context); }
-export async function OPTIONS(request: Request, context: RouteContext) { return proxy(request, context); }
+export function GET(request: Request, context: RouteContext) {
+  return getAuthHandlers().GET(request, context);
+}
+
+export function POST(request: Request, context: RouteContext) {
+  return getAuthHandlers().POST(request, context);
+}
+
+export function PUT(request: Request, context: RouteContext) {
+  return getAuthHandlers().PUT(request, context);
+}
+
+export function PATCH(request: Request, context: RouteContext) {
+  return getAuthHandlers().PATCH(request, context);
+}
+
+export function DELETE(request: Request, context: RouteContext) {
+  return getAuthHandlers().DELETE(request, context);
+}
