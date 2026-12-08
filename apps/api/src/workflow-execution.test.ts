@@ -79,6 +79,7 @@ describe("workflow execution budgets and leases", () => {
     expect(calls[0].query).toContain("t.retry_count < t.max_attempts");
     expect(calls[0].query).toContain("lease_token = null");
     expect(calls[0].query).toContain("task.lease-expired:");
+    expect(calls[0].query).toContain("h.workflow_run_id = f.id");
     expect(calls[0].query).toContain("update public.workflow_approvals");
   });
 
@@ -91,5 +92,6 @@ describe("workflow execution budgets and leases", () => {
     expect(calls[0].query).toContain("t.retry_count >= t.max_attempts");
     expect(calls[0].query).toContain("insert into public.workflow_events");
     expect(calls[0].query).toContain("update public.workflow_approvals");
+    expect(calls[0].query).toContain("h.workflow_run_id = f.id");
   });
 });
