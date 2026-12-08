@@ -22,11 +22,18 @@ vi.mock("./workflow-handoffs.js", () => ({
 }));
 
 import { availableWorkflowTools, executeWorkflowToolCall, workflowToolApprovalRequired, workflowToolIdempotencyKey, workflowToolPolicy } from "./workflow-tools.js";
+import { createWorkflowApproval } from "./workflow-approvals.js";
 import { createWorkflowHandoff, markWorkflowHandoffDispatched } from "./workflow-handoffs.js";
 
 describe("workflow tool policy", () => {
   it("defaults reviewers to safe read-only tools", () => {
     expect(availableWorkflowTools({}, "reviewer").map(tool => tool.name)).toEqual(["memory.search"]);
+  });
+
+  it("tells each agent to hand off only to a different agent type", () => {
+    const handoff = availableWorkflowTools({}, "researcher").find(tool => tool.name === "workflow.handoff");
+    expect(handoff?.description).toContain('current agent type is "researcher"');
+    expect((handoff?.parameters as any).properties.target_agent_type.description).toContain('"researcher"');
   });
 
   it("does not expose moderate-risk tools to reviewers even if a manifest asks for them", () => {
@@ -66,6 +73,24 @@ describe("workflow tool policy", () => {
     expect(sql.mock.calls[0][1]).toBe(ownerId);
     expect(sql.mock.calls[0][2]).toBe("%bio\\%\\_logy%");
     expect(JSON.parse(result.content).matches[0].id).toBe("memory-1");
+  });
+
+  it("rejects self-directed handoffs before creating an owner approval", async () => {
+    vi.mocked(createWorkflowApproval).mockClear();
+    const result = await executeWorkflowToolCall({
+      sql: {} as never, ownerUserId: "00000000-0000-4000-8000-000000000001",
+      workflowRunId: "00000000-0000-4000-8000-000000000002",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      leaseToken: "00000000-0000-4000-8000-000000000004",
+      agentType: "researcher", agentConfig: {},
+      queue: { send: async () => undefined },
+    }, { id: "call-self-handoff", name: "workflow.handoff", arguments: {
+      target_agent_type: "researcher", prompt: "Delegate a focused security review",
+    } });
+    expect(JSON.parse(result.content).error).toBe("workflow_handoff_self_target_invalid");
+    expect(result.pause).toBe(false);
+    expect(createWorkflowApproval).not.toHaveBeenCalled();
+    expect(createWorkflowHandoff).not.toHaveBeenCalled();
   });
 
   it("rejects undeclared tool arguments before touching owner data", async () => {
