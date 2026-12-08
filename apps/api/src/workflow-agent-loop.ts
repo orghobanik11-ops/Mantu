@@ -9,6 +9,7 @@ export type WorkflowAgentModelResult = {
   usage: { input_tokens: number; output_tokens: number; cost_usd?: number | null };
   fallback_count: number;
   tool_calls?: ModelToolCall[];
+  provider_message?: Record<string, unknown>;
 };
 
 type ModelInvoker = (messages: ChatMessage[], tools?: ModelToolDefinition[]) => Promise<WorkflowAgentModelResult>;
@@ -68,7 +69,7 @@ export async function runWorkflowAgent(input: RunWorkflowAgentInput): Promise<Wo
       return { ...result, usage: { ...result.usage, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens }, fallback_count: usage.fallback_count, paused: false };
     }
 
-    history.push({ role: "assistant", content: result.content, tool_calls: calls });
+    history.push({ role: "assistant", content: result.content, tool_calls: calls, ...(result.provider_message ? { provider_message: result.provider_message } : {}) });
     for (const call of calls) {
       const toolResult = await executeToolCall(input.toolContext, call);
       history.push({
