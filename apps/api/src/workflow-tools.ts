@@ -200,6 +200,7 @@ export async function executeWorkflowToolCall(
         : `Execute ${definition.name}`;
     const approval = await createWorkflowApproval(context.sql, {
       ownerUserId: context.ownerUserId, workflowRunId: context.workflowRunId, taskId: context.taskId,
+      leaseToken: context.leaseToken,
       toolId: definition.name, risk: definition.risk as "moderate" | "high" | "critical",
       actionSummary: summary, actionPayload: args,
       idempotencyKey,
