@@ -81,27 +81,32 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
         and s.lease_expires_at > now()
         and coalesce(s.input->>'role','master_brain') = ${input.sourceAgentType}
       for update of w, s
-    ), target_agent as materialized (
-      select a.id, a.agent_type, a.user_id
-      from public.agents a
-      inner join eligible e on true
-      where a.agent_type = ${input.targetAgentType}
-        and a.enabled = true
-        and (a.user_id is null or a.user_id = e.owner_user_id)
-        and (
-          select count(*) from public.agent_tasks active
-          where active.agent_id = a.id and active.status in ('queued','running','reviewing','waiting_handoff')
-        ) < coalesce(nullif(a.config #>> '{manifest,maxConcurrentTasks}', '')::int, 3)
-      order by (a.user_id is not null) desc
-      limit 1
     ), existing as materialized (
       select id, target_task_id, status, expires_at, payload_digest
       from public.workflow_handoffs
       where owner_user_id = ${input.ownerUserId}::uuid
         and idempotency_key = ${input.idempotencyKey}
+    ), reserved_agent as materialized (
+      update public.agents a
+      set active_task_count = a.active_task_count + 1
+      where a.id = (
+        select candidate.id
+        from public.agents candidate
+        inner join eligible e on true
+        where candidate.agent_type = ${input.targetAgentType}
+          and candidate.enabled = true
+          and (candidate.user_id is null or candidate.user_id = e.owner_user_id)
+          and candidate.active_task_count < coalesce(nullif(candidate.config #>> '{manifest,maxConcurrentTasks}', '')::int, 3)
+          and not exists (select 1 from existing)
+        order by (candidate.user_id is not null) desc
+        limit 1
+        for update of candidate skip locked
+      )
+      returning a.id, a.agent_type, a.user_id
     ), target_task as (
       insert into public.agent_tasks (
-        workflow_run_id, agent_id, task_name, task_description, input, status, priority, deadline_at, max_attempts
+        workflow_run_id, agent_id, task_name, task_description, input, status, priority,
+        deadline_at, max_attempts, capacity_reserved
       )
       select e.workflow_run_id, a.id, ${"Handoff: " + input.targetAgentType},
         ${String(input.payload.prompt).slice(0, 500)},
@@ -112,8 +117,8 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
           source_task_id: input.sourceTaskId,
           handoff_payload: input.payload,
         })}::jsonb,
-        'queued', e.priority, least(e.deadline_at, to_timestamp(${envelope.expiresAt / 1000})), 2
-      from eligible e cross join target_agent a
+        'queued', e.priority, least(e.deadline_at, to_timestamp(${envelope.expiresAt / 1000})), 2, true
+      from eligible e cross join reserved_agent a
       where not exists (select 1 from existing)
       returning id, workflow_run_id
     ), paused_source as (
