@@ -1057,6 +1057,38 @@ describe("Owner-scoped persistent agent registry API", () => {
     expect(await response.json()).toEqual({ error: "tool_policy_exceeds_agent_manifest" });
   });
 
+  it("returns owner-scoped queue-aware agent load metrics", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const agent = {
+      id: "99999999-9999-4999-8999-999999999999", name: "Researcher", agent_type: "researcher",
+      active_task_count: 2, max_concurrent_tasks: 3, load_ratio: 0.6667,
+      queued_task_count: 1, running_task_count: 1, reviewing_task_count: 0,
+      waiting_approval_task_count: 0, waiting_handoff_task_count: 0, oldest_queued_at: "2026-12-08T13:00:00.000Z",
+    };
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      queries.push(query);
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("from public.agents agent")) return [agent];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/agents", {
+      headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+    const body = await response.json() as any;
+    expect(response.status).toBe(200);
+    expect(body.agents[0]).toMatchObject({
+      active_task_count: 2, max_concurrent_tasks: 3, queued_task_count: 1, running_task_count: 1, load_ratio: 0.6667,
+    });
+    expect(queries[1]).toContain("left join lateral");
+    expect(queries[1]).toContain("task.status = 'queued'");
+    expect(queries[1]).toContain("task.status = 'running'");
+    expect(queries[1]).toContain("waiting_approval_task_count");
+    expect(queries[1]).toContain("oldest_queued_at");
+    expect(queries[1]).toContain("agent.user_id =");
+  });
   it("updates only an agent owned by the authenticated user", async () => {
     const ownerId = "33333333-3333-4333-8333-333333333333";
     const queries: string[] = [];
