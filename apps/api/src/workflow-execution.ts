@@ -52,6 +52,13 @@ export async function recordWorkflowTokenUsage(sql: ExecutionSql, input: TokenUs
         and (w.deadline_at <= now() or w.tokens_used + ${total} > w.max_total_tokens)
         and not exists (select 1 from budget_update)
       returning w.id, w.user_id
+    ), cancelled_approvals as (
+      update public.workflow_approvals a
+      set status = 'cancelled', decision_note = 'Workflow ended before approval',
+          decided_at = now(), updated_at = now()
+      from budget_failed f
+      where a.workflow_run_id = f.id and a.owner_user_id = f.user_id and a.status = 'pending'
+      returning a.id
     ), failed_handoffs as (
       update public.workflow_handoffs h
       set status = 'failed', completed_at = now()
@@ -78,7 +85,8 @@ export async function recordWorkflowTokenUsage(sql: ExecutionSql, input: TokenUs
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
       select f.user_id, 'system', 'workflow.budget_exceeded', 'workflow_run', f.id::text,
         jsonb_build_object('task_id', ${input.taskId}, 'attempt_tokens', ${total},
-          'input_tokens', ${input.inputTokens}, 'output_tokens', ${input.outputTokens})
+          'input_tokens', ${input.inputTokens}, 'output_tokens', ${input.outputTokens},
+          'cancelled_approval_count', (select count(*) from cancelled_approvals))
       from budget_failed f returning id
     ), event as (
       insert into public.workflow_events (
@@ -150,6 +158,13 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
       where t.workflow_run_id = w.id and t.status = 'failed'
         and w.status in ('queued','running')
       returning w.id, w.user_id
+    ), cancelled_approvals as (
+      update public.workflow_approvals a
+      set status = 'cancelled', decision_note = 'Workflow ended before approval',
+          decided_at = now(), updated_at = now()
+      from failed_runs f
+      where a.workflow_run_id = f.id and a.owner_user_id = f.user_id and a.status = 'pending'
+      returning a.id
     ), failed_handoffs as (
       update public.workflow_handoffs h
       set status = 'failed', completed_at = now()
@@ -167,7 +182,8 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
       select f.user_id, 'system', 'workflow.lease_expired', 'workflow_run', f.id::text,
-        jsonb_build_object('failed_task_ids', jsonb_agg(t.task_id))
+        jsonb_build_object('failed_task_ids', jsonb_agg(t.task_id),
+          'cancelled_approval_count', (select count(*) from cancelled_approvals))
       from failed_runs f inner join transitioned t on t.workflow_run_id = f.id
       group by f.user_id, f.id
       returning id
@@ -225,6 +241,13 @@ export async function expireOverdueWorkflowRuns(sql: ExecutionSql, batchSize = 5
       set status = 'failed', completed_at = now()
       from candidate c where w.id = c.id and w.status in ('queued','running')
       returning w.id, w.user_id
+    ), cancelled_approvals as (
+      update public.workflow_approvals a
+      set status = 'cancelled', decision_note = 'Workflow ended before approval',
+          decided_at = now(), updated_at = now()
+      from failed_runs f
+      where a.workflow_run_id = f.id and a.owner_user_id = f.user_id and a.status = 'pending'
+      returning a.id
     ), failed_tasks as (
       update public.agent_tasks t
       set status = 'failed', error_report = 'Workflow deadline, retry, or token budget exhausted',
@@ -241,7 +264,8 @@ export async function expireOverdueWorkflowRuns(sql: ExecutionSql, batchSize = 5
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
       select f.user_id, 'system', 'workflow.execution_limit_exceeded', 'workflow_run', f.id::text,
-        jsonb_build_object('failed_task_count', count(t.id))
+        jsonb_build_object('failed_task_count', count(t.id),
+          'cancelled_approval_count', (select count(*) from cancelled_approvals))
       from failed_runs f left join failed_tasks t on t.workflow_run_id = f.id
       group by f.user_id, f.id
       returning id
