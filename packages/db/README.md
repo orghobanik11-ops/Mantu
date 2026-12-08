@@ -12,4 +12,5 @@ Versioned SQL migrations live in `packages/db/migrations/`. Apply them explicitl
 
 - `0002_workflow_approvals.sql` creates owner-scoped approval requests bound to an immutable action digest and an idempotency key.
 - `0003_agent_registry_owner_unique.sql` prevents duplicate agent-role overrides for the same owner.
+- `0004_workflow_events.sql` adds the append-only, owner-scoped workflow progress and evidence timeline.
 - Apply and verify on the staging branch first. Production migration requires a separate reviewed release and explicit owner approval.
