@@ -29,7 +29,7 @@ describe("durable workflow approvals", () => {
       expires_at: "2026-12-08T12:00:00.000Z",
     }]);
     const result = await createWorkflowApproval(sql as any, {
-      ownerUserId: owner, workflowRunId: workflow, taskId: task,
+      ownerUserId: owner, workflowRunId: workflow, taskId: task, leaseToken: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       toolId: "github.repo.delete", risk: "critical",
       actionSummary: "Delete the selected repository",
       actionPayload: { repository: "orghobanik11-ops/demo", force: false },
@@ -57,7 +57,7 @@ describe("durable workflow approvals", () => {
       return [{ id: approval, status: "pending", action_digest: digests.at(-1), expires_at: "2026-12-08T12:00:00.000Z" }];
     });
     const base = {
-      ownerUserId: owner, workflowRunId: workflow, taskId: task,
+      ownerUserId: owner, workflowRunId: workflow, taskId: task, leaseToken: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       toolId: "github.repo.archive", risk: "high" as const,
       actionSummary: "Archive repository",
       idempotencyKey: "archive-repo-approval-01",
@@ -70,7 +70,7 @@ describe("durable workflow approvals", () => {
   it("rejects invalid identity, unsafe risk, and invalid idempotency keys", async () => {
     const { sql } = fakeSql();
     const valid = {
-      ownerUserId: owner, workflowRunId: workflow, taskId: task,
+      ownerUserId: owner, workflowRunId: workflow, taskId: task, leaseToken: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       toolId: "github.repo.delete", risk: "critical" as const,
       actionSummary: "Delete repository", actionPayload: { repo: "demo" },
       idempotencyKey: "delete-repo-approval-001",
