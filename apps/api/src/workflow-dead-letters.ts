@@ -83,7 +83,7 @@ export async function retryWorkflowDeadLetter(
     ), reset_tasks as (
       update public.agent_tasks task
       set status = 'queued', retry_count = 0, started_at = null, completed_at = null,
-          error_report = null, lease_token = null, lease_expires_at = null
+          error_report = null, output = null, lease_token = null, lease_expires_at = null
       from eligible
       where task.workflow_run_id = eligible.id
         and task.status in ('failed','cancelled')
