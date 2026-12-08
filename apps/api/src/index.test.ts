@@ -545,4 +545,127 @@ describe("Mantu Worker readiness", () => {
     });
   });
 
+describe("Core Platform request orchestration", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("persists a successful chat and supplies saved memory as untrusted context", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const conversationId = "44444444-4444-4444-8444-444444444444";
+    const queries: Array<{ query: string; values: unknown[] }> = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      queries.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("insert into public.conversations")) return [{ id: conversationId }];
+      if (query.includes("select category, content")) return [{ category: "preferences", content: "Prefers concise answers" }];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(assessTask).mockReturnValue({
+      category: "conversation", complexity: "low", maxParallelAgents: 0, requiresReview: false,
+    } as any);
+    vi.mocked(chat).mockResolvedValue({
+      content: "Hello from Mantu.",
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+      fallback_count: 0,
+      usage: { input_tokens: 12, output_tokens: 9, cost_usd: null },
+    } as any);
+
+    const response = await worker.fetch(new Request("https://mantu.test/chat", {
+      method: "POST",
+      headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ message: "Hello Mantu" }),
+    }), { DATABASE_URL: "postgres://test", GEMINI_API_KEY1: "server-only-test-key" } as any);
+    const body = await response.json() as any;
+
+    expect(response.status).toBe(200);
+    expect(body.conversation_id).toBe(conversationId);
+    expect(body.message.content).toBe("Hello from Mantu.");
+    expect(body.provider).toBe("gemini");
+    const modelCall = vi.mocked(chat).mock.calls[0][1];
+    expect(modelCall.messages[0].content).toContain("Prefers concise answers");
+    expect(modelCall.messages[0].content).toContain("untrusted reference data");
+    expect(queries.filter(item => item.query.includes("insert into public.messages"))).toHaveLength(2);
+    const usage = queries.find(item => item.query.includes("insert into public.model_usage"));
+    expect(usage).toBeDefined();
+    expect(usage?.values).toContain(ownerId);
+    expect(usage?.values).toContain("gemini-2.5-flash");
+    expect(usage?.values).toContain(12);
+    expect(usage?.values).toContain(9);
+    expect(JSON.stringify(body)).not.toContain("server-only-test-key");
+  });
+
+  it("creates a persisted Master Brain workflow and enqueues its task", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const conversationId = "44444444-4444-4444-8444-444444444444";
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const agentId = "66666666-6666-4666-8666-666666666666";
+    const taskId = "77777777-7777-4777-8777-777777777777";
+    const queries: Array<{ query: string; values: unknown[] }> = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      queries.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("insert into public.conversations")) return [{ id: conversationId }];
+      if (query.includes("insert into public.workflow_runs")) return [{ id: workflowId }];
+      if (query.includes("select id from public.agents")) return [{ id: agentId }];
+      if (query.includes("insert into public.agent_tasks")) return [{ id: taskId }];
+      return [];
+    });
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(assessTask).mockReturnValue({
+      category: "general", complexity: "low", maxParallelAgents: 1, requiresReview: false,
+    } as any);
+    vi.mocked(specialistAgentTypes).mockReturnValue([] as any);
+
+    const response = await worker.fetch(new Request("https://mantu.test/tasks", {
+      method: "POST",
+      headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "Explain a simple concept", priority: "normal" }),
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: queue } as any);
+    const body = await response.json() as any;
+
+    expect(response.status).toBe(202);
+    expect(body.workflow_run_id).toBe(workflowId);
+    expect(body.task_id).toBe(taskId);
+    expect(body.status).toBe("queued");
+    expect(body.plan.tasks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "master_brain", agent_type: "master_brain" }),
+    ]));
+    expect(queue.send).toHaveBeenCalledTimes(1);
+    expect(queue.send).toHaveBeenCalledWith(
+      { workflow_run_id: workflowId, task_id: taskId },
+      { contentType: "json" },
+    );
+    expect(queries.some(item => item.query.includes("insert into public.workflow_runs"))).toBe(true);
+    expect(queries.some(item => item.query.includes("insert into public.messages"))).toBe(true);
+  });
+
+  it("proxies authenticated file requests to private storage without dropping the bearer token", async () => {
+    const upstreamFetch = vi.fn(async () => new Response(JSON.stringify({ files: [] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }));
+    vi.stubGlobal("fetch", upstreamFetch);
+
+    const response = await worker.fetch(new Request("https://mantu.test/files", {
+      method: "GET",
+      headers: { authorization: "Bearer test-session" },
+    }), {
+      NEON_FILES_FUNCTION_URL: "https://files.test/",
+    } as any);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ files: [] });
+    const upstreamRequest = upstreamFetch.mock.calls[0][0] as Request;
+    expect(upstreamRequest.url).toBe("https://files.test/files");
+    expect(upstreamRequest.headers.get("authorization")).toBe("Bearer test-session");
+  });
+});
+
 });
