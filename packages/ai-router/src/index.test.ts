@@ -319,3 +319,53 @@ describe("provider outage fallback integration", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+
+describe("Gemini function schema compatibility and provider diagnostics", () => {
+  it("strips JSON-Schema-only constraints from Gemini function declarations", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "ready" }] } }],
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await chat({ GEMINI_API_KEY1: "gemini-schema-key" }, {
+      provider: "gemini",
+      messages: [{ role: "user", content: "Use the tool schema" }],
+      tools: [{
+        name: "workflow.handoff",
+        description: "Delegate a task",
+        parameters: {
+          type: "object",
+          properties: {
+            prompt: { type: "string", minLength: 5, maxLength: 4000, pattern: "safe" },
+            context: { type: "object", properties: { note: { type: "string", maxLength: 100 } }, additionalProperties: false },
+            evidence_refs: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 50, uniqueItems: true },
+          },
+          required: ["prompt"],
+          additionalProperties: false,
+        },
+      }],
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    const schema = body.tools[0].functionDeclarations[0].parameters;
+    expect(schema).toEqual({
+      type: "object",
+      properties: {
+        prompt: { type: "string" },
+        context: { type: "object", properties: { note: { type: "string" } } },
+        evidence_refs: { type: "array", items: { type: "string" } },
+      },
+      required: ["prompt"],
+    });
+  });
+
+  it("preserves a bounded safe provider error detail for diagnosing non-retryable requests", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      error: { message: "Invalid JSON payload received. Unknown name \\"minLength\\" at functionDeclarations[0].parameters.properties.prompt." },
+    }), { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(chat({ GEMINI_API_KEY1: "diagnostic-key" }, {
+      provider: "gemini",
+      messages: [{ role: "user", content: "diagnose" }],
+    })).rejects.toThrow(/request_or_model_not_supported:Invalid JSON payload received/);
+  });
+});
