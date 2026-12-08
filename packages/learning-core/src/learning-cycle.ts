@@ -158,7 +158,7 @@ export function blockCycleObjective(current: LearningCycle, ownerId: string, obj
   if (!validateLearningCycle(current).valid || current.ownerId !== ownerId || current.status !== "active" || current.version !== expectedVersion || !(now instanceof Date) || !Number.isFinite(now.getTime()) || now.getTime() < Date.parse(current.updatedAt)) throw new Error("learning_cycle_block_denied");
   if (!validId(objectiveId)) throw new Error("learning_cycle_objective_not_blockable");
   const next = copyCycle(current), item = next.objectives.find(o => o.objectiveId.toLowerCase() === objectiveId.toLowerCase());
-  if (!item || !["ready", "in_progress"].includes(item.status)) throw new Error("learning_cycle_objective_not_blockable");
+  if (!item || !["locked", "ready", "in_progress"].includes(item.status)) throw new Error("learning_cycle_objective_not_blockable");
   item.status = "blocked"; next.updatedAt = now.toISOString(); next.version++;
   return { cycle: next, event: event(next, eventId, "objective_blocked", now, item.objectiveId) };
 }
