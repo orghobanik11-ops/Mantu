@@ -52,6 +52,13 @@ export async function recordWorkflowTokenUsage(sql: ExecutionSql, input: TokenUs
         and (w.deadline_at <= now() or w.tokens_used + ${total} > w.max_total_tokens)
         and not exists (select 1 from budget_update)
       returning w.id, w.user_id
+    ), failed_handoffs as (
+      update public.workflow_handoffs h
+      set status = 'failed', completed_at = now()
+      from budget_failed f
+      where h.workflow_run_id = f.id and h.owner_user_id = f.user_id
+        and h.status in ('pending','dispatched')
+      returning h.id
     ), failed_task as (
       update public.agent_tasks t
       set status = 'failed', error_report = 'Workflow token budget or deadline exceeded',
