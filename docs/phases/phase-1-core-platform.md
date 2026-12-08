@@ -1,6 +1,6 @@
 # Phase 1 — Core Mantu Platform
 
-**Status: IN PROGRESS — API Worker build/tests and isolated staging deployment are green. Final acceptance is blocked on authenticated application E2E, a deployed staging web frontend/browser checks, and real-mailbox OTP.**
+**Status: IN PROGRESS — API staging and the 120-test Phase 1 suite are green. Web build/typecheck are green, but frontend staging deployment is blocked by the Cloudflare Build trigger being bound to the existing `mantu-web` script; authenticated E2E and real-mailbox OTP remain unverified.**
 
 Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master and other later systems may be present in the shared repository, but the Platform must remain usable without depending on Learning Master availability.
 
@@ -33,16 +33,16 @@ Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master a
 - Conversation history returns the newest 200 owner-scoped messages in chronological order. Local web defaults target isolated staging Neon Auth and Mantu API endpoints, avoiding accidental production use.
 - Recovery regression tests verify scheduled recovery re-enqueues only never-claimed stale tasks whose dependencies are complete, preserves Reviewer handoff, and does not fail the cron event when Queue sends fail.
 - GitHub Actions previously failed before hosted-runner allocation (runner_id=0, no runner name or steps). Cloudflare's build/test/deploy path is green; do not report GitHub Actions as passing.
-- **Staging frontend is not deployed yet.** Cloudflare account currently has no Pages projects, and its Worker script inventory contains `mantu-staging`, `mantu`, and `mox`, but no `mantu-web`/staging web Worker. The GitHub CI workflow builds the Next.js app but uploads only the API Worker bundle. The `mantu-web` URL in Neon Auth trusted origins is therefore not proof of a live frontend deployment.
+- **Staging frontend is not serving the app yet.** A dedicated `mantu-web-staging` Worker bootstrap script now exists and its Neon Auth origin is trusted, but it currently serves only a 503 placeholder. The existing Cloudflare Web Build trigger is bound to the `mantu-web` script tag; its CI runner overrode the config's `mantu-web-staging` name and deployed to `mantu-web`, after which the smoke test failed with HTTP 404. The previous `mantu-web` version was restored to 100% traffic. To prevent recurrence, that trigger's deploy command is now disabled and it is CI/build-only until a dedicated staging Build trigger can be provisioned. No staging frontend deployment or browser E2E has passed.
 - The Dynamic Worker Loader binding is intentionally absent: Cloudflare returned error 10195 indicating Dynamic Workers require a paid plan. Phase 1 core chat/task routes do not depend on that later-phase sandbox capability.
 - Repository-wide later-phase Learning Master/Learning Core tests previously had 17 failures and 966 passes; they are not part of the Phase 1 test command and are not counted as Phase 1 test evidence.
 
 ## Remaining acceptance blockers
 
-1. Deploy the web frontend to an isolated staging URL and run desktop/mobile browser E2E for sign-up, OTP, session restore, chat/history, Files, Memory, and settings.
+1. Provision a Cloudflare Workers Build trigger dedicated to `mantu-web-staging`, deploy the actual frontend to that isolated Worker, and run desktop/mobile browser E2E for sign-up, OTP, session restore, chat/history, Files, Memory, and settings.
 2. Complete authenticated staging E2E for chat/history, task enqueue-to-completion, queue retry/restart recovery, deployed Memory CRUD, provider key verification/fallback, and application Worker-to-file-function proxy.
 3. Verify real-mailbox email OTP. This requires access to the owner's mailbox; do not bypass the required verification setting.
-4. GitHub Actions runner allocation remains an external CI infrastructure issue; Cloudflare's build/test/deploy pipeline is currently successful.
+4. GitHub Actions runner allocation remains an external CI infrastructure issue. Cloudflare's web build/typecheck and 120-test Phase 1 suite pass; API staging deploy/readiness pass. Frontend deploy is deliberately disabled on the wrongly bound trigger until the isolated staging trigger is ready.
 
 ## Safety boundary
 
