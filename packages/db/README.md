@@ -11,4 +11,5 @@ The current Neon database schema is provisioned and verified separately. This pa
 Versioned SQL migrations live in `packages/db/migrations/`. Apply them explicitly to a Neon branch using an administrative migration connection; the application runtime never mutates schema at startup.
 
 - `0002_workflow_approvals.sql` creates owner-scoped approval requests bound to an immutable action digest and an idempotency key.
+- `0003_agent_registry_owner_unique.sql` prevents duplicate agent-role overrides for the same owner.
 - Apply and verify on the staging branch first. Production migration requires a separate reviewed release and explicit owner approval.
