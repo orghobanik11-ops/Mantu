@@ -168,8 +168,8 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
     ), failed_handoffs as (
       update public.workflow_handoffs h
       set status = 'failed', completed_at = now()
-      from transitioned t
-      where h.target_task_id = t.task_id and t.status = 'failed'
+      from failed_runs f
+      where h.workflow_run_id = f.id and h.owner_user_id = f.user_id
         and h.status in ('pending','dispatched')
       returning h.id
     ), cancelled_tasks as (
@@ -258,8 +258,9 @@ export async function expireOverdueWorkflowRuns(sql: ExecutionSql, batchSize = 5
     ), failed_handoffs as (
       update public.workflow_handoffs h
       set status = 'failed', completed_at = now()
-      from failed_tasks t
-      where h.target_task_id = t.id and h.status in ('pending','dispatched')
+      from failed_runs f
+      where h.workflow_run_id = f.id and h.owner_user_id = f.user_id
+        and h.status in ('pending','dispatched')
       returning h.id
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
