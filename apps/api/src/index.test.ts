@@ -358,7 +358,7 @@ describe("Platform Queue dispatch recovery", () => {
       TASK_QUEUE: queue,
     } as any);
 
-    expect(sql).toHaveBeenCalledTimes(1);
+    expect(sql).toHaveBeenCalledTimes(2);
     const recoveryQuery = sql.mock.calls[0][0].join(" ");
     expect(recoveryQuery).toContain("task.created_at < now() - interval '2 minutes'");
     expect(recoveryQuery).toContain("task.retry_count = 0");
