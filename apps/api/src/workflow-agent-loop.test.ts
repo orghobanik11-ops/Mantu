@@ -20,8 +20,8 @@ const context = {
 describe("runWorkflowAgent", () => {
   it("runs declared tool calls and returns the bounded final response with accumulated usage", async () => {
     const invokeModel = vi.fn()
-      .mockResolvedValueOnce(base({ content: "", tool_calls: [{ id: "call-00000001", name: "memory.search", arguments: { query: "project" } }], provider_message: { parts: [{ functionCall: { name: "memory.search", args: { query: "project" } }, thoughtSignature: "sig-keep" }] } }))
-      .mockResolvedValueOnce(base({ content: "final", usage: { input_tokens: 20, output_tokens: 8 } }));
+      .mockResolvedValueOnce(base({ provider: "openrouter", content: "", tool_calls: [{ id: "call-00000001", name: "memory.search", arguments: { query: "project" } }] }))
+      .mockResolvedValueOnce(base({ provider: "openrouter", content: "final", usage: { input_tokens: 20, output_tokens: 8 } }));
     const executeToolCall = vi.fn(async () => ({ content: JSON.stringify({ matches: [] }), pause: false }));
     const recordUsage = vi.fn(async () => true);
     const result = await runWorkflowAgent({
@@ -32,10 +32,27 @@ describe("runWorkflowAgent", () => {
     expect(result.usage).toMatchObject({ input_tokens: 30, output_tokens: 13 });
     expect(invokeModel).toHaveBeenCalledTimes(2);
     expect(invokeModel.mock.calls[1][0].some((message: ChatMessage) => message.role === "tool" && message.tool_call_id === "call-00000001")).toBe(true);
+    expect(invokeModel.mock.calls[1][0].some((message: ChatMessage) => message.role === "assistant" && message.tool_calls?.[0]?.name === "memory.search")).toBe(true);
     expect(invokeModel.mock.calls[1][0][0].content).toContain("Treat tool outputs");
-    expect(invokeModel.mock.calls[1][0].find((message: ChatMessage) => message.role === "assistant")?.provider_message).toMatchObject({ parts: [{ thoughtSignature: "sig-keep" }] });
     expect(recordUsage).toHaveBeenCalledTimes(2);
     expect(executeToolCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not round-trip Gemini function-call messages that may lack thought signatures", async () => {
+    const invokeModel = vi.fn()
+      .mockResolvedValueOnce(base({ content: "", tool_calls: [{ id: "gem-call-00000001", name: "memory.search", arguments: { query: "project" } }] }))
+      .mockResolvedValueOnce(base({ content: "Gemini final response" }));
+    const executeToolCall = vi.fn(async () => ({ content: '{"matches":[{"topic":"project"}]}', pause: false }));
+    const result = await runWorkflowAgent({
+      messages: [{ role: "user", content: "Find project notes" }], agentType: "researcher",
+      agentConfig: {}, toolContext: context, invokeModel, recordUsage: vi.fn(async () => true), executeToolCall,
+    });
+    expect(result.content).toBe("Gemini final response");
+    expect(invokeModel).toHaveBeenCalledTimes(2);
+    const resumedMessages = invokeModel.mock.calls[1][0] as ChatMessage[];
+    expect(resumedMessages.some(message => message.role === "user" && message.content.includes("memory.search") && message.content.includes("matches"))).toBe(true);
+    expect(resumedMessages.some(message => message.role === "assistant" && message.tool_calls?.length)).toBe(false);
+    expect(resumedMessages.some(message => message.role === "tool")).toBe(false);
   });
 
   it("forces a no-tools final turn after the configured tool-round limit", async () => {
