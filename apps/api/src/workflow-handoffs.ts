@@ -88,7 +88,7 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
         and idempotency_key = ${input.idempotencyKey}
     ), reserved_agent as materialized (
       update public.agents a
-      set active_task_count = a.active_task_count + 1
+      set active_task_count = a.active_task_count + 1, last_assigned_at = now()
       where a.id = (
         select candidate.id
         from public.agents candidate
