@@ -103,6 +103,16 @@ Workflow progress/evidence implementation added:
 - The workspace now displays the recent workflow event timeline and can refresh it.
 - Staging Neon migration `0004_workflow_events.sql` is applied; schema/index presence and a non-executing event-insert query plan were verified.
 
+Execution controls and lease recovery implementation added:
+
+- Versioned migration `0005_workflow_execution_leases.sql` adds workflow deadlines, adaptive token ceilings, retry limits, task lease tokens/expiry, and per-task token counters.
+- New workflows receive complexity-based limits: low (10 minutes / 10k tokens), medium (20 minutes / 20k tokens), high (30 minutes / 40k tokens), with a maximum of three attempts per task.
+- Queue claims issue database lease tokens; task/reviewer completion and retry writes are fenced by the token and live lease.
+- Token usage is recorded after specialist, Master Brain, and Reviewer model calls. Concurrent calls update the workflow budget atomically; budget/deadline exhaustion fails the workflow and cancels remaining work.
+- Scheduled recovery requeues expired running/reviewing leases within the retry/deadline/budget ceiling; exhausted runs fail with audit and event records. Approved-but-undispatched tasks are retried separately.
+- Workflow list API and workspace now expose token usage, deadline, and waiting-for-approval state.
+- Staging Neon migration `0005_workflow_execution_leases.sql` is applied. Non-executing EXPLAIN plans were checked for token accounting and expired-lease recovery.
+
 Important remaining limitation: the general platform queue currently has no general-purpose external tool execution layer. Approval creation is implemented as a trusted server-side service for that executor to call; no arbitrary GitHub/file/deployment action is enabled by this work. Stored tool policies are validated and deny by default, but must be enforced at each future tool invocation before any tool is activated.
 
 Not yet accepted as complete:
