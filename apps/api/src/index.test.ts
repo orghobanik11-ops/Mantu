@@ -604,6 +604,41 @@ describe("Mantu Worker readiness", () => {
     });
   });
 
+describe("Conversation history restoration", () => {
+  it("returns the newest 200 owner-scoped messages in chronological order", async () => {
+    vi.clearAllMocks();
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const conversationId = "44444444-4444-4444-8444-444444444444";
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      queries.push(query);
+      if (query.includes("select id from public.app_users")) return [{ id: ownerId }];
+      if (query.includes("from (") && query.includes("from public.messages m")) return [
+        { id: "message-1", role: "user", content: "Earlier message" },
+        { id: "message-2", role: "assistant", content: "Later message" },
+      ];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+
+    const response = await worker.fetch(new Request(
+      `https://mantu.test/conversations/${conversationId}/messages`,
+      { headers: { authorization: "Bearer test-session" } },
+    ), { DATABASE_URL: "postgres://test" } as any);
+    const body = await response.json() as any;
+
+    expect(response.status).toBe(200);
+    expect(body.messages).toHaveLength(2);
+    const historyQuery = queries.find(query => query.includes("from public.messages m")) ?? "";
+    expect(historyQuery).toContain("order by m.created_at desc, m.id desc");
+    expect(historyQuery).toContain("limit 200");
+    expect(historyQuery).toContain("order by recent.created_at asc, recent.id asc");
+    expect(historyQuery).toContain("c.user_id");
+  });
+});
+
 describe("Core Platform request orchestration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
