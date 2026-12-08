@@ -1223,7 +1223,7 @@ export default {
           continue;
         }
         if (batch.queue.endsWith("-dlq")) {
-          await sql`
+          const failedWorkflow = await sql`
             with failed_tasks as (
               update public.agent_tasks
               set status = 'failed',
@@ -1238,10 +1238,25 @@ export default {
               where id = ${workflow_run_id}::uuid
                 and status in ('queued', 'running')
                 and exists (select 1 from failed_tasks)
-              returning id
+              returning id, user_id
             )
-            select id from failed_workflow
+            select id, user_id from failed_workflow
           `;
+          if (failedWorkflow.length) {
+            try {
+              await recordWorkflowEvent(sql, {
+                ownerUserId: String(failedWorkflow[0].user_id), workflowRunId: workflow_run_id,
+                taskId: task_id, eventType: "task.failed",
+                message: "Task moved to dead-letter queue after retry limit",
+                idempotencyKey: `task.failed:${task_id}:dead-letter`,
+              });
+              await recordWorkflowEvent(sql, {
+                ownerUserId: String(failedWorkflow[0].user_id), workflowRunId: workflow_run_id,
+                eventType: "workflow.failed", message: "Workflow failed after retry limit",
+                idempotencyKey: `workflow.failed:${workflow_run_id}:dead-letter`,
+              });
+            } catch { /* Dead-letter state is authoritative. */ }
+          }
           message.ack();
           continue;
         }
