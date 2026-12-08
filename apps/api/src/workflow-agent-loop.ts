@@ -64,7 +64,7 @@ export async function runWorkflowAgent(input: RunWorkflowAgentInput): Promise<Wo
       return { ...result, usage: { ...result.usage, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens }, fallback_count: usage.fallback_count, paused: true, pauseReason: "lease_lost" };
     }
     if (!tools.length && result.tool_calls?.length) throw new Error("workflow_agent_undeclared_tool_call");
-    const calls = tools.length ? (result.tool_calls ?? []).slice(0, 4) : [];
+    const calls = tools.length ? (result.tool_calls ?? []).slice(0, 8) : [];
     if (!calls.length) {
       return { ...result, usage: { ...result.usage, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens }, fallback_count: usage.fallback_count, paused: false };
     }
@@ -76,7 +76,7 @@ export async function runWorkflowAgent(input: RunWorkflowAgentInput): Promise<Wo
         role: "tool",
         name: call.name,
         tool_call_id: call.id,
-        content: toolResult.content.slice(0, 4_000),
+        content: toolResult.content.slice(0, 2_000),
       });
       if (toolResult.pause) {
         return {
