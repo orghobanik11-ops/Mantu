@@ -109,6 +109,15 @@ await createStagingSession();
 console.log("Created an isolated Neon Auth staging user and obtained its short-lived JWT.");
 
 try {
+  const providerCheck = await api("/providers/verify", { method: "POST" });
+  const usableKeys = (providerCheck.key_checks ?? []).filter(item => item.status === "valid");
+  console.log(JSON.stringify({
+    provider_key_counts: providerCheck.provider_key_counts,
+    provider_checks: (providerCheck.key_checks ?? []).map(item => ({
+      provider: item.provider, key_name: item.key_name, status: item.status, http_status: item.http_status,
+    })),
+  }));
+  if (!usableKeys.length) throw new Error("No staging AI provider key passed its non-generative authentication check.");
   const prompt = [
     "This is an end-to-end verification of the Mantu workflow runtime.",
     "First, use memory.save to save this exact project-scoped note in the authenticated owner's memory: 'Mantu Phase 2 staging E2E test completed its approval and handoff verification.'",
