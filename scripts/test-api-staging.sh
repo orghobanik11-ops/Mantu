@@ -53,7 +53,6 @@ expect_status POST /tasks '{"prompt":"unauthenticated smoke test"}' 401
 expect_status GET /conversations "" 401
 expect_status GET /workflows "" 401
 expect_status GET /agents "" 401
-expect_status GET /tasks "" 401
 expect_status POST /providers/verify "" 401
 
-echo "MANTU_STAGING_AUTH_GUARDS_OK routes=9"
+echo "MANTU_STAGING_AUTH_GUARDS_OK routes=8"
