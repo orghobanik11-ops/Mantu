@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { availableWorkflowTools, workflowToolPolicy } from "./workflow-tools.js";
+import { availableWorkflowTools, executeWorkflowToolCall, workflowToolPolicy } from "./workflow-tools.js";
 
 describe("workflow tool policy", () => {
   it("defaults reviewers to safe read-only tools", () => {
@@ -8,11 +8,24 @@ describe("workflow tool policy", () => {
 
   it("does not expose moderate-risk tools to reviewers even if a manifest asks for them", () => {
     const config = {
-      manifest: { id: "reviewer", displayName: "Reviewer", description: "Read-only reviewer", version: "1", capabilities: ["review"], allowedTools: ["memory.search", "memory.save", "workflow.handoff"], availability: "enabled", maxConcurrentTasks: 1 },
+      manifest: { id: "reviewer", displayName: "Reviewer", description: "Read-only reviewer", version: "1", capabilities: ["review"], allowedTools: ["memory.search", "memory.save", "workflow.handoff"], availability: "enabled", maxConcurrentTasks: 1, priority: 10 },
       toolPolicy: { allowedTools: ["memory.search", "memory.save", "workflow.handoff"], deniedTools: [], approvalRequiredTools: ["memory.save", "workflow.handoff"], maxRisk: "moderate" },
     };
     expect(availableWorkflowTools(config, "reviewer").map(tool => tool.name)).toEqual(["memory.search"]);
     expect(workflowToolPolicy(config, "reviewer").allowedTools).toContain("memory.save");
+  });
+
+  it("rejects a reviewer attempt to invoke a moderate-risk tool even if model output names it", async () => {
+    const result = await executeWorkflowToolCall({
+      sql: {} as never, ownerUserId: "00000000-0000-4000-8000-000000000001",
+      workflowRunId: "00000000-0000-4000-8000-000000000002",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      leaseToken: "00000000-0000-4000-8000-000000000004",
+      agentType: "reviewer", agentConfig: {},
+      queue: { send: async () => undefined },
+    }, { id: "call-00000001", name: "memory.save", arguments: { category: "project", content: "Keep this note" } });
+    expect(JSON.parse(result.content).error).toBe("reviewer_tools_read_only");
+    expect(result.pause).toBe(false);
   });
 
   it("returns no tools for malformed or non-allowlisted policies", () => {
