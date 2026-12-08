@@ -764,7 +764,7 @@ describe("Core Platform request orchestration", () => {
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
       if (query.includes("insert into public.conversations")) return [{ id: conversationId }];
       if (query.includes("insert into public.workflow_runs")) return [{ id: workflowId }];
-      if (query.includes("insert into public.agent_tasks")) return [{ id: taskId }];
+      if (query.includes("insert into public.agent_tasks")) return [{ id: taskId, agent_id: null, capacity_reserved: false, assignment_status: "no_enabled_agent" }];
       return [];
     });
     const queue = { send: vi.fn().mockResolvedValue(undefined) };
