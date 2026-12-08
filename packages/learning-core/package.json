@@ -6,9 +6,10 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "scripts": {
-    "typecheck": "npm exec --yes --package=typescript@5.9.3 -- tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
-  "devDependencies": {
+  "devDependencies": {},
+  "dependencies": {
     "typescript": "^5.9.3"
   }
 }
