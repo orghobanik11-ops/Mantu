@@ -1,0 +1,80 @@
+# Phase 2 — Master Brain and Agent Runtime
+
+**Target readiness: 80–95% before moving on.** This phase delivers the reusable Master Brain planning and bounded multi-agent runtime. It does not include the five upstream repositories' full runtime integrations; those remain a later integration package unless a narrowly scoped primitive is required here.
+
+## Scope
+
+1. Task understanding and complexity assessment; answer simple requests directly.
+2. Adaptive planning depth and deterministic task decomposition.
+3. Dependency-aware workflow validation, scheduling, parallelism and priority.
+4. Agent manifests, registry, capability matching, availability and concurrency.
+5. Specialist assignment and explicit agent-to-agent handoff contracts.
+6. Deny-by-default tool authorization, risk ceilings and owner approval for high/critical actions.
+7. Run/task/trace identity, deadlines, budgets, cancellation and bounded context.
+8. Durable task lifecycle, progress, idempotency, retries, recovery and dead-letter behavior.
+9. Reviewer handoff, evidence-based review, unresolved concerns and final aggregation.
+10. API/UI integration sufficient to submit work, observe progress, approve gated actions and inspect results.
+11. Security, owner isolation, observability, documentation and automated regression tests.
+
+## User decisions to preserve
+
+- The Master Brain chooses one or multiple agents dynamically according to task complexity.
+- Planning depth adapts to task complexity.
+- Agents may hand off work directly when a typed, authorized handoff is valid.
+- The Master and an independent Reviewer validate aggregated results.
+- Failures trigger a bounded retry, fallback or replanning decision.
+- Work is split into small, verifiable tasks.
+- The Master selects the provider/model; agents may suggest alternatives but cannot override policy.
+- Shared tools and agent-specific skills are both supported.
+- Safe actions may proceed automatically; sensitive, destructive, public, financial or otherwise high-impact actions require owner approval.
+- The Platform must remain independent of Learning Master availability.
+
+## Completion gates
+
+### Gate A — Core logic
+- [ ] Deterministic plan validation, cycle detection and dependency ordering.
+- [ ] Complexity assessment and adaptive planning policy with Bengali/English coverage.
+- [ ] Agent registry, manifest validation, capability matching and deterministic assignment.
+- [ ] Typed handoff envelope, expiry, size limits and idempotency.
+- [ ] Deny-by-default tool permissions and explicit approval gates.
+- [ ] Execution context, trace propagation, deadline, budget and cancellation contracts.
+
+### Gate B — Durable runtime
+- [ ] Owner-scoped persistence for runs, tasks, agent manifests and permission policies.
+- [ ] Queue-backed dispatch and lease-fenced task claims/completion.
+- [ ] Concurrency limits, fairness, duplicate suppression and recovery.
+- [ ] Structured progress and redacted operational errors.
+- [ ] Bounded retry/fallback/replan policy and DLQ inspection/recovery.
+
+### Gate C — Review and product integration
+- [ ] Reviewer receives task output plus verifiable evidence, not hidden chain-of-thought.
+- [ ] Reviewer can reject, request revision or approve with unresolved concerns recorded.
+- [ ] Final synthesis cites task outputs and clearly distinguishes verified from unverified claims.
+- [ ] Authenticated API and workspace UI expose run status, task graph, progress and approvals.
+- [ ] User can cancel a run and safely resume recoverable work.
+
+### Gate D — Verification and release readiness
+- [ ] Unit tests for normal, boundary, malformed, concurrency, retry and authorization cases.
+- [ ] API integration tests for owner isolation and queue lifecycle.
+- [ ] End-to-end workflow test: prompt → plan → task dispatch → specialist handoff → review → persisted final response.
+- [ ] Typecheck, build and repository CI evidence recorded.
+- [ ] Staging validation only; no production deployment or PR merge without explicit owner approval.
+
+## Existing implementation to reuse (not automatically counted complete)
+
+- `packages/orchestrator/src/index.ts`: workflow plan validation, topological ordering, ready-task scheduling, task complexity assessment, Master Brain prompt, specialist categories and engineering task lifecycle primitives.
+- `packages/orchestrator/src/agents.ts`: manifest validation, in-memory registry, capability/tool matching, risk-based tool authorization, bounded handoffs, assignment, execution context, deadline/cancellation, failure classification and progress events.
+- `apps/api/src`: durable engineering run/task, dispatcher, consumer, dependency propagation, patch policy and GitHub adapter foundations.
+
+These are implementation foundations. Phase 2 is not accepted until service wiring, durable owner-scoped runtime integration, reviewer path, authenticated product integration and required validation evidence are complete.
+
+## Explicitly deferred
+
+- Full runtime adoption of Orca, T3 Code, Superpowers, Anthropic Skills and Plannotator.
+- Learning Master autonomous learning and publication.
+- Broad connector catalogue and advanced voice/media workflows.
+- Production deployment, paid-provider activation and production schema changes.
+
+## Working rule
+
+Keep each subsystem modular and integration-ready. Aim for 80–95% robust Phase 2 readiness; record deferred polish and cross-phase integration explicitly rather than prematurely declaring 100%. Do not merge or deploy production without owner approval.
