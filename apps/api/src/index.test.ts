@@ -60,7 +60,7 @@ vi.mock("./engineering-dispatcher.js", () => ({ processEngineeringOutbox: vi.fn(
 vi.mock("./engineering-recovery.js", () => ({ recoverExpiredEngineeringLeases: vi.fn() }));
 vi.mock("./engineering-run-reconciliation.js", () => ({ reconcileEngineeringRunBudgets: vi.fn() }));
 vi.mock("./engineering-dependency-propagation.js", () => ({ propagateEngineeringDependencyFailures: vi.fn() }));
-vi.mock("./workflow-approvals.js", () => ({ decideWorkflowApproval: vi.fn(), listWorkflowApprovals: vi.fn() }));
+vi.mock("./workflow-approvals.js", () => ({ decideWorkflowApproval: vi.fn(), expireWorkflowApprovals: vi.fn(), listWorkflowApprovals: vi.fn() }));
 
 const providerCounts = {
   total: 11,
