@@ -795,6 +795,65 @@ describe("Core Platform request orchestration", () => {
 
 });
 
+describe("Owner-scoped workflow cancellation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("cancels only active workflows owned by the authenticated subject and audits the action", async () => {
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      queries.push(query);
+      if (query.includes("with owned_run as materialized")) {
+        return [{ id: workflowId, status: "cancelled", completed_at: new Date().toISOString() }];
+      }
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+
+    const response = await worker.fetch(new Request(`https://mantu.test/workflows/${workflowId}/cancel`, {
+      method: "POST",
+      headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+
+    expect(response.status).toBe(200);
+    expect((await response.json() as any).workflow.status).toBe("cancelled");
+    expect(queries[0]).toContain("u.auth_subject");
+    expect(queries[0]).toContain("w.status in ('queued','running')");
+    expect(queries[0]).toContain("update public.agent_tasks");
+    expect(queries[0]).toContain("insert into public.audit_logs");
+    expect(queries[0]).toContain("set status = 'cancelled'");
+  });
+
+  it("does not reveal workflows belonging to another owner", async () => {
+    const sql = vi.fn(async () => []);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request(
+      "https://mantu.test/workflows/55555555-5555-4555-8555-555555555555/cancel",
+      { method: "POST", headers: { authorization: "Bearer test-session" } },
+    ), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "workflow_not_found" });
+  });
+
+  it("returns conflict for an owned workflow that is already terminal", async () => {
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      return query.includes("select w.status") ? [{ status: "completed" }] : [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request(
+      "https://mantu.test/workflows/55555555-5555-4555-8555-555555555555/cancel",
+      { method: "POST", headers: { authorization: "Bearer test-session" } },
+    ), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "workflow_not_cancellable", status: "completed" });
+  });
+});
+
 describe("API error sanitization", () => {
   it("redacts bearer tokens, provider keys, and database credentials", () => {
     const detail = safeError(new Error(
