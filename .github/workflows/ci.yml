@@ -2,7 +2,7 @@ name: Mantu CI
 
 concurrency:
   group: mantu-ci-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 on:
   workflow_dispatch:
