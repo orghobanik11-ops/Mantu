@@ -88,6 +88,10 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
       where a.agent_type = ${input.targetAgentType}
         and a.enabled = true
         and (a.user_id is null or a.user_id = e.owner_user_id)
+        and (
+          select count(*) from public.agent_tasks active
+          where active.agent_id = a.id and active.status in ('queued','running','reviewing','waiting_handoff')
+        ) < coalesce(nullif(a.config #>> '{manifest,maxConcurrentTasks}', '')::int, 3)
       order by (a.user_id is not null) desc
       limit 1
     ), existing as materialized (
