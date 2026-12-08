@@ -333,7 +333,7 @@ export async function retryEngineeringTask(
   sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, reason: string, delaySeconds = 30,
 ): Promise<"retry_wait" | "failed" | null> {
   validateLeaseIdentity(task);
-  if (typeof reason !== "string" || !reason.trim() || reason.length > 1000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(reason)) throw new Error("engineering_task_error_invalid");
+  if (typeof reason !== "string" || !reason.trim() || reason.length > 1000 || /[\u0000-\u001f\u007f]/.test(reason)) throw new Error("engineering_task_error_invalid");
   if (!Number.isInteger(delaySeconds) || delaySeconds < 1 || delaySeconds > 1800) throw new Error("engineering_retry_delay_invalid");
   const rows = await sql`
     with candidate as materialized (
