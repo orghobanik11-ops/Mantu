@@ -42,6 +42,8 @@ describe("durable workflow approvals", () => {
     expect(calls[0].query).toContain("t.status in ('running','reviewing')");
     expect(calls[0].query).toContain("on conflict (owner_user_id, idempotency_key) do nothing");
     expect(calls[0].query).toContain("action_digest");
+    expect(calls[0].query).toContain("action_payload");
+    expect(calls[0].values).toContain(JSON.stringify({ repository: "orghobanik11-ops/demo", force: false }));
     expect(calls[0].query).toContain("set status = 'waiting_approval'");
     expect(calls[0].values).toContain(owner);
     expect(calls[0].values).toContain(workflow);
