@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { AuthGate } from '@/components/auth-gate';
-import { authClient } from '@/lib/auth-client';
+import { authClient, getApiToken } from '@/lib/auth-client';
 import { Activity, ArrowUp, AudioLines, Bot, ChevronDown, FileText, FolderKanban, Globe2, LayoutDashboard, Menu, Mic, Moon, Paperclip, Plus, Search, Send, Settings2, Sparkles, Sun, X, Workflow, WandSparkles, Github, Archive, ShieldCheck, MoreHorizontal, BrainCircuit } from 'lucide-react';
 
 const quick = [{icon:WandSparkles,title:'Create something',desc:'Build an app, website or workflow'},{icon:Globe2,title:'Deep research',desc:'Explore a topic and verify sources'},{icon:FolderKanban,title:'Work on a project',desc:'Continue where you left off'},{icon:Workflow,title:'Plan a task',desc:'Break a goal into clear steps'}];
@@ -11,19 +11,19 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
  const [theme,setTheme]=useState<'dark'|'light'>('dark'),[prompt,setPrompt]=useState(''),[messages,setMessages]=useState<{role:'user'|'assistant';content:string}[]>([]),[activity,setActivity]=useState(true),[sidebar,setSidebar]=useState(true),[modelOpen,setModelOpen]=useState(false),[model,setModel]=useState('Auto · Mantu Router'),[toast,setToast]=useState(false),[conversationId,setConversationId]=useState<string|null>(null),[sending,setSending]=useState(false),[chats,setChats]=useState<{id:string;title:string}[]>([]),[workflows,setWorkflows]=useState<{id:string;title:string;status:string;task_count:number;completed_tasks:number;conversation_id:string;tasks?:{id:string;task_name:string;agent_type:string|null;status:string;retry_count:number;error_report:string|null;depends_on:string[]}[]}[]>([]),[activeTaskId,setActiveTaskId]=useState<string|null>(null),[providerCheck,setProviderCheck]=useState<any>(null),[checkingProviders,setCheckingProviders]=useState(false),[showMemories,setShowMemories]=useState(false),[showSettings,setShowSettings]=useState(false),[chatQuery,setChatQuery]=useState(''),[memories,setMemories]=useState<{id:string;category:string;content:string;source:string;importance:number;created_at:string}[]>([]),[memoryDraft,setMemoryDraft]=useState(''),[memoryCategory,setMemoryCategory]=useState('general'),[editingMemoryId,setEditingMemoryId]=useState<string|null>(null),[memoryError,setMemoryError]=useState<string|null>(null),[savingMemory,setSavingMemory]=useState(false);
  useEffect(()=>{refreshChats();refreshWorkflows();refreshFiles();refreshMemories();},[]);
  async function refreshChats(){
-  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+  try{const token=await getApiToken();if(!token)return;
    const response=await fetch('/api/chat',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    if(response.ok){const data:any=await response.json();setChats(data.conversations??[]);}
   }catch{}
  }
  async function refreshWorkflows(){
-  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+  try{const token=await getApiToken();if(!token)return;
    const response=await fetch('/api/workflows',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    if(response.ok){const data:any=await response.json();setWorkflows(data.workflows??[]);}
   }catch{}
  }
  async function refreshMemories(){
-  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+  try{const token=await getApiToken();if(!token)return;
    const response=await fetch('/api/memories',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    if(response.ok){const data:any=await response.json();setMemories(data.memories??[]);}
   }catch{}
@@ -31,7 +31,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
  async function saveMemory(){
   const content=memoryDraft.trim();if(!content||savingMemory)return;
   setSavingMemory(true);setMemoryError(null);
-  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)throw new Error('Your session expired. Please sign in again.');
+  try{const token=await getApiToken();if(!token)throw new Error('Your session expired. Please sign in again.');
    const response=await fetch(editingMemoryId?`/api/memories/${editingMemoryId}`:'/api/memories',{method:editingMemoryId?'PATCH':'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({content,category:memoryCategory,source:'user',importance:0.7})});
    const data:any=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not save memory');
    setMemoryDraft('');setEditingMemoryId(null);setMemoryCategory('general');await refreshMemories();
@@ -41,14 +41,14 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
  async function deleteMemory(id:string){
   if(!window.confirm('Delete this saved memory?'))return;
   setMemoryError(null);
-  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)throw new Error('Your session expired. Please sign in again.');
+  try{const token=await getApiToken();if(!token)throw new Error('Your session expired. Please sign in again.');
    const response=await fetch(`/api/memories/${id}`,{method:'DELETE',headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    const data:any=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not delete memory');
    setMemories(items=>items.filter(memory=>memory.id!==id));if(editingMemoryId===id){setEditingMemoryId(null);setMemoryDraft('');setMemoryCategory('general');}
   }catch(error){setMemoryError(error instanceof Error?error.message:'Could not delete memory');}
  }
  async function refreshFiles(){
-  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+  try{const token=await getApiToken();if(!token)return;
    const response=await fetch('/api/files',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    if(response.ok){const data:any=await response.json();setFiles(data.files??[]);}
   }catch{}
@@ -60,7 +60,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
   if(file.size>25*1024*1024){setFileError('File exceeds the 25 MB upload limit.');return;}
   setUploadingFile(true);setFileError(null);
   try{
-   const auth=await authClient.token() as any;const token=auth?.data?.token;
+   const token=await getApiToken();
    if(!token)throw new Error('Your session expired. Please sign in again.');
    const form=new FormData();form.append('file',file);
    const response=await fetch('/api/files',{method:'POST',headers:{authorization:`Bearer ${token}`},body:form});
@@ -71,7 +71,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
  }
  async function downloadFile(id:string){
   try{
-   const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)throw new Error('Please sign in again.');
+   const token=await getApiToken();if(!token)throw new Error('Please sign in again.');
    const response=await fetch(`/api/files/${id}/download`,{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    const data:any=await response.json();if(!response.ok)throw new Error(data.error||'Download failed');
    const link=document.createElement('a');link.href=data.download_url;link.download=data.file?.file_name||'download';link.rel='noopener';document.body.appendChild(link);link.click();link.remove();
@@ -79,7 +79,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
  }
  async function deleteFile(id:string){
   try{
-   const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)throw new Error('Please sign in again.');
+   const token=await getApiToken();if(!token)throw new Error('Please sign in again.');
    const response=await fetch(`/api/files/${id}`,{method:'DELETE',headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    if(!response.ok)throw new Error('Could not delete file');
    setFiles(items=>items.filter(file=>file.id!==id));
@@ -89,7 +89,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
   if(!activeTaskId)return;
   const timer=window.setInterval(async()=>{
    try{
-    const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+    const token=await getApiToken();if(!token)return;
     const response=await fetch(`/api/tasks/${activeTaskId}`,{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
     if(!response.ok)return;
     const data:any=await response.json();const task=data.task;refreshWorkflows();
@@ -105,7 +105,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
   if(checkingProviders)return;
   setCheckingProviders(true);
   try{
-   const auth=await authClient.token() as any;const token=auth?.data?.token;
+   const token=await getApiToken();
    if(!token)throw new Error('Your session expired. Please sign in again.');
    const response=await fetch('/api/providers/verify',{method:'POST',headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    const data:any=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Provider verification failed');
@@ -117,7 +117,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
   const v=value.trim();if(!v||sending)return;
   setPrompt('');setSending(true);setMessages(p=>[...p,{role:'user',content:v},{role:'assistant',content:'Adding this to the background task queue…'}]);
   try{
-   const auth=await authClient.token() as any;const token=auth?.data?.token;
+   const token=await getApiToken();
    if(!token)throw new Error('Your session expired. Please sign in again.');
    const response=await fetch('/api/tasks',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({prompt:v,conversation_id:conversationId??undefined,priority:'normal'})});
    const data:any=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not queue task');
@@ -128,7 +128,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
   finally{setSending(false);}
  }
  async function openConversation(id:string){
-  try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
+  try{const token=await getApiToken();if(!token)return;
    const response=await fetch(`/api/conversations/${id}/messages`,{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
    const data:any=await response.json();if(!response.ok)throw new Error(data.error??'Could not load conversation');
    setConversationId(id);setMessages((data.messages??[]).filter((m:any)=>m.role==='user'||m.role==='assistant').map((m:any)=>({role:m.role,content:m.content})));
@@ -138,7 +138,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
  const v=value.trim();if(!v||sending)return;
  setPrompt('');setSending(true);setMessages(p=>[...p,{role:'user',content:v}]);
  try{
-  const auth=await authClient.token() as any;const token=auth?.data?.token;
+  const token=await getApiToken();
   if(!token)throw new Error('Your session expired. Please sign in again.');
   const provider=model==='Gemini'?'gemini':model.startsWith('Grok')?'xai':model==='OpenRouter'?'openrouter':undefined;
   const response=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({message:v,conversation_id:conversationId??undefined,provider})});
