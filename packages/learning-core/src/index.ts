@@ -9,6 +9,11 @@ export type LearningJob = { id: string; topic: string; status: LearningJobStatus
 export type CurriculumUnit = { title: string; objective: string; prerequisites: string[]; level: number; practiceTasks: string[] };
 export type TeacherDescriptor = { provider: TeacherProvider; modelId: string; enabled: boolean; role: "instructor" | "critic" | "examiner" | "reviewer" };
 
+function isSafeHttpsUri(value: string): boolean {
+  try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password; }
+  catch { return false; }
+}
+
 const transitions: Record<LearningJobStatus, LearningJobStatus[]> = {
   queued: ["claimed", "failed"], claimed: ["collecting", "queued", "failed"],
   collecting: ["verifying", "queued", "failed"], verifying: ["assessing", "queued", "failed"],
@@ -57,7 +62,7 @@ export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { acc
     (source.publisher === undefined || (typeof source.publisher === "string" && source.publisher.length <= 200 && !/[\u0000-\u001f\u007f]/.test(source.publisher))) &&
     (source.license === undefined || (typeof source.license === "string" && source.license.length <= 200 && !/[\u0000-\u001f\u007f]/.test(source.license))) &&
     (source.contentHash === undefined || (typeof source.contentHash === "string" && /^[a-f0-9]{64}$/i.test(source.contentHash))) &&
-    (source.uri === undefined || (typeof source.uri === "string" && (() => { try { const url = new URL(source.uri as string); return url.protocol === "https:" && !url.username && !url.password; } catch { return false; } })()));
+    (source.uri === undefined || (typeof source.uri === "string" && isSafeHttpsUri(source.uri)));
   if (validSources.length !== sources.length || validSources.some(source => !source.title.trim() || !source.retrievedAt.trim() || !Number.isFinite(Date.parse(source.retrievedAt))) ||
       new Set(validSources.map(source => source.id.trim().toLowerCase())).size !== validSources.length) {
     reasons.push("incomplete_source_metadata");
