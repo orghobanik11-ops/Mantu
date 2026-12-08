@@ -81,7 +81,8 @@ describe("runWorkflowAgent", () => {
     expect(firstRun.paused).toBe(true);
 
     const approvalId = "00000000-0000-4000-8000-000000000005";
-    const sql = vi.fn(async () => [{ id: context.taskId }]);
+    let persistedQuery = "";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => { persistedQuery = strings.join(" "); return [{ id: context.taskId }]; });
     const resumedModel = vi.fn().mockResolvedValue(base({ content: "The milestone has been saved." }));
     const approvedExecutor = vi.fn(async (_context: unknown, _call: unknown) => ({ content: '{"saved":true}', pause: false }));
     const resumedRun = await runWorkflowAgent({
@@ -102,7 +103,7 @@ describe("runWorkflowAgent", () => {
     expect(resumedMessages.some(message => message.role === "assistant" && message.tool_calls?.[0]?.name === "memory.save")).toBe(true);
     expect(resumedMessages.some(message => message.role === "tool" && message.content === '{"saved":true}')).toBe(true);
     expect(sql).toHaveBeenCalledTimes(1);
-    expect(sql.mock.calls[0][0].join(" ")).toContain("_approved_tool_history");
+    expect(persistedQuery).toContain("_approved_tool_history");
   });
 
   it("does not execute tools after losing the task lease", async () => {
