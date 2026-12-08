@@ -347,6 +347,12 @@ export async function expireWorkflowHandoffs(sql: HandoffSql, limit = 50) {
       from failed_runs w where a.workflow_run_id = w.id and a.owner_user_id = w.user_id
         and a.status = 'pending'
       returning a.id
+    ), failed_handoffs as (
+      update public.workflow_handoffs h
+      set status = 'failed', completed_at = now()
+      from failed_runs w where h.workflow_run_id = w.id and h.owner_user_id = w.user_id
+        and h.status in ('pending','dispatched')
+      returning h.id
     ), failed_tasks as (
       update public.agent_tasks t
       set status = 'failed', error_report = 'Agent handoff expired',
@@ -367,7 +373,8 @@ export async function expireWorkflowHandoffs(sql: HandoffSql, limit = 50) {
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
       select e.owner_user_id, 'system', 'workflow.handoff_expired', 'workflow_handoff', e.id::text,
         jsonb_build_object('source_task_id', e.source_task_id, 'target_task_id', e.target_task_id,
-          'cancelled_approval_count', (select count(*) from cancelled_approvals))
+          'cancelled_approval_count', (select count(*) from cancelled_approvals),
+          'failed_handoff_count', (select count(*) from failed_handoffs))
       from expired e returning id
     ), events as (
       insert into public.workflow_events (
