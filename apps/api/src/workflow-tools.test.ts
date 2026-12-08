@@ -1,4 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
+vi.mock("./workflow-approvals.js", () => ({
+  createWorkflowApproval: vi.fn(async () => ({
+    id: "00000000-0000-4000-8000-000000000005",
+    status: "approved",
+    actionDigest: "a".repeat(64),
+    expiresAt: "2026-12-08T18:00:00.000Z",
+  })),
+}));
+
 import { availableWorkflowTools, executeWorkflowToolCall, workflowToolApprovalRequired, workflowToolIdempotencyKey, workflowToolPolicy } from "./workflow-tools.js";
 
 describe("workflow tool policy", () => {
@@ -68,6 +77,42 @@ describe("workflow tool policy", () => {
     }, { id: "call-00000005", name: "memory.save", arguments: { category: "project", content: "Bearer abcdefghijklmnopqrstuvwxyz123456" } });
     expect(JSON.parse(result.content).error).toBe("memory_save_arguments_invalid");
     expect(result.pause).toBe(false);
+  });
+
+  it("fences approved memory writes to the current unexpired task lease", async () => {
+    const ownerId = "00000000-0000-4000-8000-000000000001";
+    const leaseToken = "00000000-0000-4000-8000-000000000004";
+    const sql = vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => [{
+      id: "memory-1", category: "project", importance: 0.7, created_at: "2026-12-08T12:00:00.000Z",
+    }]);
+    const result = await executeWorkflowToolCall({
+      sql: sql as never, ownerUserId: ownerId,
+      workflowRunId: "00000000-0000-4000-8000-000000000002",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      leaseToken, agentType: "researcher", agentConfig: {},
+      queue: { send: async () => undefined },
+    }, { id: "call-memory-save", name: "memory.save", arguments: { category: "project", content: "A verified milestone" } });
+    expect(JSON.parse(result.content).saved).toBe(true);
+    expect(sql).toHaveBeenCalledTimes(1);
+    const query = sql.mock.calls[0][0].join(" ");
+    expect(query).toContain("task.lease_token");
+    expect(query).toContain("task.lease_expires_at > now()");
+    expect(query).toContain("workflow.deadline_at > now()");
+    expect(query).toContain("for update of task, workflow");
+    expect(sql.mock.calls[0]).toContain(leaseToken);
+  });
+
+  it("does not write memory after the task lease has been lost", async () => {
+    const sql = vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => []);
+    await expect(executeWorkflowToolCall({
+      sql: sql as never, ownerUserId: "00000000-0000-4000-8000-000000000001",
+      workflowRunId: "00000000-0000-4000-8000-000000000002",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      leaseToken: "00000000-0000-4000-8000-000000000004",
+      agentType: "researcher", agentConfig: {},
+      queue: { send: async () => undefined },
+    }, { id: "call-memory-stale", name: "memory.save", arguments: { category: "project", content: "A verified milestone" } }))
+      .rejects.toThrow("workflow_tool_task_lease_lost");
   });
 
   it("uses stable task/tool/argument idempotency independent of provider call IDs and key order", async () => {
