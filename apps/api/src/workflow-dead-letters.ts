@@ -12,9 +12,24 @@ export async function listWorkflowDeadLetters(sql: DeadLetterSql, ownerUserId: s
     select task.id as task_id, task.workflow_run_id, workflow.status as workflow_status,
       coalesce(task.input->>'role','master_brain') as agent_role,
       task.task_name, task.error_report as failure_reason, task.retry_count,
-      task.max_attempts, task.completed_at as failed_at, task.input, task.output,
+      task.max_attempts, task.completed_at as failed_at,
+      left(coalesce(task.input->>'prompt',''),2000) as prompt_excerpt,
+      left(coalesce(task.output->>'content',''),2000) as output_excerpt,
       workflow.deadline_at, workflow.tokens_used, workflow.max_total_tokens,
-      workflow.manual_retry_count
+      workflow.manual_retry_count,
+      (
+        workflow.status = 'failed' and workflow.deadline_at > now()
+        and workflow.tokens_used < workflow.max_total_tokens and workflow.manual_retry_count < 2
+        and not exists (select 1 from public.workflow_approvals approval
+          where approval.workflow_run_id = workflow.id
+            and approval.status in ('pending','rejected','expired','cancelled'))
+        and not exists (select 1 from public.workflow_handoffs handoff
+          where handoff.workflow_run_id = workflow.id
+            and handoff.status in ('pending','dispatched','failed','expired'))
+        and not exists (select 1 from public.agent_tasks terminal
+          where terminal.workflow_run_id = workflow.id
+            and terminal.status in ('failed','cancelled') and terminal.deadline_at <= now())
+      ) as retryable
     from public.agent_tasks task
     inner join public.workflow_runs workflow on workflow.id = task.workflow_run_id
     where workflow.user_id = ${ownerUserId}::uuid and task.status = 'failed'
