@@ -1945,6 +1945,24 @@ export default {
           }
         }
 
+        const handoffDeliveries = await recoverWorkflowHandoffDeliveries(sql, 50);
+        for (const handoff of handoffDeliveries) {
+          try {
+            await env.TASK_QUEUE.send({
+              workflow_run_id: String(handoff.workflow_run_id),
+              task_id: String(handoff.task_id),
+              ...(handoff.reviewer_task_id ? { reviewer_task_id: String(handoff.reviewer_task_id) } : {}),
+            }, { contentType: "json" });
+            await markWorkflowHandoffDispatched(sql, {
+              ownerUserId: String(handoff.owner_user_id),
+              handoffId: String(handoff.handoff_id),
+              delivery: handoff.delivery as "target" | "source",
+            });
+          } catch {
+            // Keep the handoff delivery marker pending for the next scheduled pass.
+          }
+        }
+
         // An approval may be committed before Queue delivery fails. Redeliver
         // approved, undispatched tasks; the consumer's atomic claim is idempotent.
         const approvedResumes = await sql`
