@@ -503,4 +503,44 @@ describe("Mantu Worker readiness", () => {
     });
   });
 
+  describe("chat failure usage telemetry", () => {
+    it("persists a failed chat attempt without exposing provider secrets", async () => {
+      vi.clearAllMocks();
+      const ownerId = "33333333-3333-4333-8333-333333333333";
+      const conversationId = "44444444-4444-4444-8444-444444444444";
+      vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+      vi.mocked(assessTask).mockReturnValue({
+        category: "conversation", complexity: "low", maxParallelAgents: 0, requiresReview: false,
+      } as any);
+      vi.mocked(chat).mockRejectedValue(new Error("All available model keys failed; retry_after_ms=1000"));
+      const queries: Array<{ query: string; values: unknown[] }> = [];
+      const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const query = strings.join(" ");
+        queries.push({ query, values });
+        if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+        if (query.includes("insert into public.conversations")) return [{ id: conversationId }];
+        return [];
+      });
+      vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+
+      const response = await worker.fetch(new Request("https://mantu.test/chat", {
+        method: "POST",
+        headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+        body: JSON.stringify({ message: "Hello Mantu" }),
+      }), {
+        DATABASE_URL: "postgres://test",
+        GEMINI_API_KEY1: "server-only-test-key",
+      } as any);
+
+      expect(response.status).toBe(503);
+      const usage = queries.find(item => item.query.includes("insert into public.model_usage"));
+      expect(usage).toBeDefined();
+      expect(usage?.query).toContain("success, error_code");
+      expect(usage?.values).toContain(ownerId);
+      expect(usage?.values).toContain(false);
+      expect(usage?.values).toContain("providers_temporarily_unavailable");
+      expect(JSON.stringify(await response.json())).not.toContain("server-only-test-key");
+    });
+  });
+
 });
