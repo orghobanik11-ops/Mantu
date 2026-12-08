@@ -105,7 +105,35 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
           and candidate.enabled = true
           and (candidate.user_id is null or candidate.user_id = e.owner_user_id)
           and candidate.active_task_count < case
-            when candidate.config #>> '{manifest,maxConcurrentTasks}' ~ '^([1-9]|[1-9][0-9]|100)
+            when nullif(candidate.config #>> '{manifest,maxConcurrentTasks}', '') is not null
+              and translate(candidate.config #>> '{manifest,maxConcurrentTasks}', '0123456789', '') = ''
+              and length(candidate.config #>> '{manifest,maxConcurrentTasks}') <= 3
+              and (candidate.config #>> '{manifest,maxConcurrentTasks}')::int between 1 and 100
+              then (candidate.config #>> '{manifest,maxConcurrentTasks}')::int
+            else 3
+          end
+          and not exists (select 1 from existing)
+        order by
+          (candidate.user_id is not null) desc,
+          case
+            when nullif(candidate.config #>> '{manifest,priority}', '') is not null
+              and translate(candidate.config #>> '{manifest,priority}', '0123456789', '') = ''
+              and length(candidate.config #>> '{manifest,priority}') <= 4
+              and (candidate.config #>> '{manifest,priority}')::int between 0 and 1000
+              then (candidate.config #>> '{manifest,priority}')::int
+            else 0
+          end desc,
+          candidate.active_task_count::numeric / case
+            when nullif(candidate.config #>> '{manifest,maxConcurrentTasks}', '') is not null
+              and translate(candidate.config #>> '{manifest,maxConcurrentTasks}', '0123456789', '') = ''
+              and length(candidate.config #>> '{manifest,maxConcurrentTasks}') <= 3
+              and (candidate.config #>> '{manifest,maxConcurrentTasks}')::int between 1 and 100
+              then (candidate.config #>> '{manifest,maxConcurrentTasks}')::int
+            else 3
+          end asc,
+          candidate.last_assigned_at asc nulls first,
+          candidate.id
+        limit 1
         for update of candidate skip locked
       )
       returning a.id, a.agent_type, a.user_id
