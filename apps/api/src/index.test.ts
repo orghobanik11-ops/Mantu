@@ -360,8 +360,8 @@ describe("Platform Queue dispatch recovery", () => {
       TASK_QUEUE: queue,
     } as any);
 
-    expect(sql).toHaveBeenCalledTimes(2);
-    const recoveryQuery = sql.mock.calls[0][0].join(" ");
+    expect(sql).toHaveBeenCalledTimes(3);
+    const recoveryQuery = sql.mock.calls[1][0].join(" ");
     expect(recoveryQuery).toContain("task.created_at < now() - interval '2 minutes'");
     expect(recoveryQuery).toContain("task.retry_count = 0");
     expect(recoveryQuery).toContain("dependency.status <> 'completed'");
@@ -378,7 +378,7 @@ describe("Platform Queue dispatch recovery", () => {
   it("does not fail the scheduled event when a recovery Queue send fails", async () => {
     vi.clearAllMocks();
     const sql = vi.fn(async (strings: TemplateStringsArray) => {
-      if (strings.join(" ").includes("from public.agent_tasks task")) {
+      if (strings.join(" ").includes("task.created_at < now()")) {
         return [{ task_id: "77777777-7777-4777-8777-777777777777", workflow_run_id: "55555555-5555-4555-8555-555555555555", agent_role: "master_brain", reviewer_task_id: null }];
       }
       return [];
