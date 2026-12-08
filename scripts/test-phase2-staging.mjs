@@ -172,9 +172,9 @@ try {
     throw new Error(`Timed out waiting for staging workflow ${created.workflow_run_id}; inspect GET /workflows and workflow events.`);
   }
   workflowCompleted = true;
-  if (!completed.result || !["approved", "needs_attention", "unstructured"].includes(completed.result.review_decision)
+  if (!completed.result || !["approved", "revised", "needs_attention"].includes(completed.result.review_decision)
     || !Array.isArray(completed.result.review_concerns) || !Array.isArray(completed.result.unverified_claims)) {
-    throw new Error(`Reviewer decision/concerns were not persisted distinctly: ${JSON.stringify(completed.result).slice(0, 1500)}`);
+    throw new Error(`Reviewer did not persist a valid structured decision: ${JSON.stringify(completed.result).slice(0, 1500)}`);
   }
   if (!Array.isArray(completed.tasks) || completed.tasks.some(task => task.status !== "completed")) {
     throw new Error(`Not every workflow task reached completed: ${JSON.stringify(completed.tasks).slice(0, 2000)}`);
