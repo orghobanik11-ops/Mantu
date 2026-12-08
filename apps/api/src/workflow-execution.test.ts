@@ -78,7 +78,7 @@ describe("workflow execution budgets and leases", () => {
     const rows = await recoverExpiredTaskLeases(sql as any, 25);
     expect(rows[0]).toMatchObject({ task_id: task, status: "queued", role: "researcher" });
     expect(calls[0].query).toContain("lease_expires_at <= now()");
-    expect(calls[0].query).toContain("for update of t skip locked");
+    expect(calls[0].query).toContain("for update of t, w skip locked");
     expect(calls[0].query).toContain("t.retry_count < t.max_attempts");
     expect(calls[0].query).toContain("lease_token = null");
     expect(calls[0].query).toContain("task.lease-expired:");
