@@ -113,7 +113,7 @@ async function cleanupStagingE2E() {
       console.log("Cancelled incomplete staging E2E workflow and released its task reservations.");
     } catch { /* A terminal workflow is already safe; cancellation is best-effort. */ }
   }
-  await cleanupStagingE2E();
+  await signOutStagingSession();
 }
 
 for (const [signal, exitCode] of [["SIGINT", 130], ["SIGTERM", 143]]) {
@@ -210,5 +210,5 @@ try {
     final_answer_persisted: true,
   }, null, 2));
 } finally {
-  await signOutStagingSession();
+  await cleanupStagingE2E();
 }
