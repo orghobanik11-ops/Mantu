@@ -1393,8 +1393,8 @@ export default {
               update public.workflow_runs
               set status = 'failed', completed_at = now()
               where id = ${workflow_run_id}::uuid
-                and status in ('queued', 'running')
-                and exists (select 1 from failed_tasks)
+                and status in ('queued', 'running', 'failed')
+                and (status = 'failed' or exists (select 1 from failed_tasks))
               returning id, user_id
             ), cancelled_approvals as (
               update public.workflow_approvals approval
