@@ -1301,6 +1301,57 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    // Recover platform tasks whose initial Queue dispatch may have failed after
+    // their database rows were committed. Queue delivery is at-least-once; the
+    // consumer's atomic task claim makes duplicate recovery messages harmless.
+    if (env.DATABASE_URL && env.TASK_QUEUE) {
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const recoverable = await sql`
+          select task.id as task_id, task.workflow_run_id,
+                 coalesce(task.input->>'role', 'master_brain') as agent_role,
+                 case when coalesce(task.input->>'role', 'master_brain') = 'master_brain'
+                   then reviewer.id else null end as reviewer_task_id
+          from public.agent_tasks task
+          inner join public.workflow_runs workflow on workflow.id = task.workflow_run_id
+          left join lateral (
+            select id from public.agent_tasks
+            where workflow_run_id = task.workflow_run_id
+              and input->>'role' = 'reviewer'
+              and status not in ('completed', 'failed', 'cancelled')
+            order by created_at desc limit 1
+          ) reviewer on true
+          where task.status = 'queued'
+            and coalesce(task.input->>'role', 'master_brain') <> 'reviewer'
+            and workflow.status in ('queued', 'running')
+            and task.created_at < now() - interval '2 minutes'
+            and not exists (
+              select 1
+              from public.task_dependencies dependency_link
+              inner join public.agent_tasks dependency
+                on dependency.id = dependency_link.depends_on_task_id
+              where dependency_link.task_id = task.id
+                and dependency.status <> 'completed'
+            )
+          order by task.created_at asc
+          limit 50
+        `;
+        for (const task of recoverable) {
+          try {
+            await env.TASK_QUEUE.send({
+              workflow_run_id: String(task.workflow_run_id),
+              task_id: String(task.task_id),
+              ...(task.reviewer_task_id ? { reviewer_task_id: String(task.reviewer_task_id) } : {}),
+            }, { contentType: "json" });
+          } catch {
+            // Leave the task queued; the next scheduled recovery pass retries it.
+          }
+        }
+      } catch {
+        // A recovery scan must not prevent the independent Learning Master scheduler.
+      }
+    }
+
     const learningDatabaseUrl = env.LEARNING_DATABASE_URL;
     if (learningDatabaseUrl) {
       const { sql } = createDatabase(learningDatabaseUrl);
