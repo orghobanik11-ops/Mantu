@@ -103,7 +103,8 @@ async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: n
     body: JSON.stringify({
       model: route.model,
       messages: input.messages.map(message => {
-        const { provider_message: _providerMessage, ...wireMessage } = message;
+        const wireMessage = { ...message };
+        delete wireMessage.provider_message;
         return message.role === "assistant" && message.tool_calls?.length
           ? {
               ...wireMessage,
