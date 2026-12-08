@@ -32,7 +32,7 @@ describe("typed durable agent handoffs", () => {
       ownerUserId: owner, workflowRunId: workflow, sourceTaskId: sourceTask,
       sourceLeaseToken: lease, sourceAgentType: "researcher", targetAgentType: "builder",
       idempotencyKey: "handoff:researcher:builder:01",
-      payload: { prompt: "Implement the verified API endpoint", context: { issue: "typed handoff" } },
+      payload: { prompt: "Implement the verified API endpoint", context: { issue: "typed handoff" }, evidence_refs: ["task:source-task", "artifact:spec-v1"] },
     });
     expect(result).toMatchObject({ id: handoffRow, targetTaskId: targetTask, status: "pending" });
     expect(calls[0].query).toContain("s.lease_token");
@@ -50,6 +50,7 @@ describe("typed durable agent handoffs", () => {
     expect(calls[0].values).toContain(owner);
     expect(calls[0].values).toContain(workflow);
     expect(calls[0].values).toContain(sourceTask);
+    expect(calls[0].values.some(value => typeof value === "string" && value.includes('"evidence_refs":["task:source-task","artifact:spec-v1"]'))).toBe(true);
   });
 
   it("returns the stored result on completed handoff replay and re-suspends pending retries", async () => {
@@ -82,6 +83,8 @@ describe("typed durable agent handoffs", () => {
     await expect(createWorkflowHandoff(sql as any, { ...base, targetAgentType: "researcher" })).rejects.toThrow("workflow_handoff_invalid");
     await expect(createWorkflowHandoff(sql as any, { ...base, targetAgentType: "master_brain" })).rejects.toThrow("workflow_handoff_invalid");
     await expect(createWorkflowHandoff(sql as any, { ...base, payload: { prompt: "" } })).rejects.toThrow("workflow_handoff_invalid");
+    await expect(createWorkflowHandoff(sql as any, { ...base, payload: { prompt: "Do the next step", evidence_refs: ["bad ref"] } })).rejects.toThrow("workflow_handoff_evidence_refs_invalid");
+    await expect(createWorkflowHandoff(sql as any, { ...base, payload: { prompt: "Do the next step", evidence_refs: ["task:one", "task:one"] } })).rejects.toThrow("workflow_handoff_evidence_refs_invalid");
     await expect(createWorkflowHandoff(sql as any, { ...base, ttlMs: 1 })).rejects.toThrow("workflow_handoff_ttl_invalid");
     expect(sql).not.toHaveBeenCalled();
   });
