@@ -83,7 +83,7 @@ describe("runWorkflowAgent", () => {
     const resumedModel = vi.fn()
       .mockResolvedValueOnce(base({ content: "", tool_calls: [toolCall] }))
       .mockResolvedValueOnce(base({ content: "The milestone has been saved." }));
-    const approvedExecutor = vi.fn(async () => ({ content: '{"saved":true}', pause: false }));
+    const approvedExecutor = vi.fn(async (_context: unknown, _call: unknown) => ({ content: '{"saved":true}', pause: false }));
     const resumedRun = await runWorkflowAgent({
       messages: [{ role: "user", content: "Save the project milestone" }], agentType: "researcher",
       agentConfig: {}, toolContext: context, invokeModel: resumedModel,
