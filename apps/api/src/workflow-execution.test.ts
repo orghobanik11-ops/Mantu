@@ -47,9 +47,6 @@ describe("workflow execution budgets and leases", () => {
     expect(calls[0].query).toContain("eligible_workflow as materialized");
     expect(calls[0].query).toContain("for update of w, t");
     expect(calls[0].query).toContain("update public.workflow_approvals");
-    expect(calls[0].query).toContain("exhausted_workflows as materialized");
-    expect(calls[0].query).toContain("c.deadline_at is not null");
-    expect(calls[0].query).toContain("not exists (select 1 from transitioned tr where tr.task_id = t.id)");
     expect(calls[0].query).toContain("decided_at = now()");
     expect(calls[0].query).toContain("cancelled_approval_count");
     expect(calls[0].query).toContain("insert into public.workflow_events");
@@ -86,6 +83,9 @@ describe("workflow execution budgets and leases", () => {
     expect(calls[0].query).toContain("task.lease-expired:");
     expect(calls[0].query).toContain("h.workflow_run_id = f.id");
     expect(calls[0].query).toContain("update public.workflow_approvals");
+    expect(calls[0].query).toContain("exhausted_workflows as materialized");
+    expect(calls[0].query).toContain("c.deadline_at is not null");
+    expect(calls[0].query).toContain("not exists (select 1 from transitioned tr where tr.task_id = t.id)");
   });
 
   it("fails workflows that exceed deadline, retry ceilings, or token budgets", async () => {
