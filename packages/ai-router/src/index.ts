@@ -26,7 +26,7 @@ const DEFAULT_MODELS: Record<ProviderName, string> = {
 const KEY_PATTERNS: Record<ProviderName, RegExp> = {
   gemini: /^GEMINI_API_KEY\d*$/i,
   xai: /^GROK_API_KEY\d*$/i,
-  openrouter: /^OPEN_?ROUTER_?KEY\d*$/i,
+  openrouter: /^OPEN_?ROUTER_(?:API_)?KEY\d*$/i,
 };
 
 function numberedKeys(env: RouterEnv, pattern: RegExp): Array<{ name: string; value: string }> {
