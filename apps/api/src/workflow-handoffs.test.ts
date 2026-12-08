@@ -44,7 +44,7 @@ describe("typed durable agent handoffs", () => {
     expect(calls[0].query).toContain("candidate.last_assigned_at asc nulls first");
     expect(calls[0].query).toContain("for update of candidate skip locked");
     expect(calls[0].query).toContain("capacity_reserved");
-    expect(calls[0].query).toContain("a.user_id is null or a.user_id = e.owner_user_id");
+    expect(calls[0].query).toContain("candidate.user_id is null or candidate.user_id = e.owner_user_id");
     expect(calls[0].query).toContain("status = 'waiting_handoff'");
     expect(calls[0].query).toContain("on conflict (owner_user_id, idempotency_key)");
     expect(calls[0].values).toContain(owner);
