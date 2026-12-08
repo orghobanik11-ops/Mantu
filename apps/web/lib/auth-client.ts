@@ -42,7 +42,11 @@ function createLazyAuthProxy(path: PropertyKey[] = []): any {
           }
           return value;
         }
-        return value.apply(parent, args);
+        // Neon Auth exposes callable endpoint proxies. Reading `.apply` on one of
+        // those proxies is interpreted as another endpoint path segment
+        // (`/apply`), producing GET /sign-up/email/apply and HTTP 404.
+        // Reflect.apply invokes the callable proxy without reading that property.
+        return Reflect.apply(value, parent, args);
       });
     },
   });
