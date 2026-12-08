@@ -2,6 +2,8 @@ import type { ChatMessage } from "@mantu/ai-router";
 import type { ModelToolCall, ModelToolDefinition } from "@mantu/ai-router";
 import { availableWorkflowTools, executeWorkflowToolCall, type WorkflowToolContext } from "./workflow-tools.js";
 
+const MAX_TOOL_RESULT_CHARS = 2_000;
+
 export type WorkflowAgentModelResult = {
   provider: string;
   model: string;
@@ -138,7 +140,7 @@ export async function runWorkflowAgent(input: RunWorkflowAgentInput): Promise<Wo
         role: "tool",
         name: call.name,
         tool_call_id: call.id,
-        content: toolResult.content.slice(0, 2_000),
+        content: toolResult.content.slice(0, MAX_TOOL_RESULT_CHARS),
       });
       if (toolResult.pause) {
         return {
