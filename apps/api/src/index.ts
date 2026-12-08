@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatMessage, type RouterEnv } from "@mantu/ai-router";
 import { checkDatabase, createDatabase } from "@mantu/db";
-import { assessTask, masterBrainSystemPrompt, specialistAgentTypes } from "@mantu/orchestrator";
+import { assessTask, createMasterWorkflowBlueprint, masterBrainSystemPrompt } from "@mantu/orchestrator";
 import { handleLearningRequest } from "./learning.js";
 import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
@@ -285,26 +285,10 @@ export default {
           `;
           conversationId = created[0].id as string;
         }
-        const profile = assessTask(body.prompt.trim());
-        const specialistTypes = specialistAgentTypes(profile);
-        const specialistPlan = specialistTypes.map((agentType, index) => ({
-          id: `specialist_${index + 1}`,
-          agent_type: agentType,
-          name: `${agentType.replaceAll("_", " ")} specialist`,
-          status: "queued",
-          depends_on: [],
-        }));
-        const plan = {
-          complexity: profile.complexity,
-          category: profile.category,
-          suggested_parallel_capacity: profile.maxParallelAgents,
-          review_required: profile.requiresReview,
-          tasks: [
-            ...specialistPlan,
-            { id: "master_brain", agent_type: "master_brain", name: "Master Brain synthesis", status: "queued", depends_on: specialistPlan.map(task => task.id) },
-            ...(profile.requiresReview ? [{ id: "reviewer", agent_type: "reviewer", name: "Reviewer validation", status: "queued", depends_on: ["master_brain"] }] : []),
-          ],
-        };
+        const blueprint = createMasterWorkflowBlueprint(body.prompt.trim());
+        const profile = blueprint.profile;
+        const specialistTypes = blueprint.specialistTypes;
+        const plan = blueprint.plan;
         const workflowRows = await sql`
           insert into public.workflow_runs (user_id, conversation_id, title, status, priority, plan)
           values (${userId}::uuid, ${conversationId}::uuid, ${body.prompt.trim().slice(0, 120)}, 'queued', ${priority}, ${JSON.stringify(plan)}::jsonb)
