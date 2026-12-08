@@ -152,7 +152,7 @@ function validArgs(call: ModelToolCall, toolName: string): Record<string, unknow
     !["general", "preference", "project", "study", "goal"].includes(String(args.category))
     || typeof args.content !== "string" || args.content.trim().length < 3 || args.content.length > 2000
     || (args.importance !== undefined && (typeof args.importance !== "number" || args.importance < 0.1 || args.importance > 1))
-    || /(?:api[_-]?key|password|secret|token)\s*[:=]/i.test(String(args.content))
+    || /(?:api[_-]?key|password|secret|token)\s*[:=]|\bBearer\s+[A-Za-z0-9._-]{16,}|\b(?:sk-[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{25,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})/i.test(String(args.content))
   )) throw new Error("memory_save_arguments_invalid");
   if (toolName === "workflow.handoff" && (
     typeof args.target_agent_type !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(args.target_agent_type)
@@ -207,8 +207,8 @@ export async function executeWorkflowToolCall(
     });
     if (approval.status !== "approved") {
       return {
-        content: JSON.stringify({ status: approval.status, approval_id: approval.id, message: "Waiting for owner approval." }),
-        pause: approval.status === "pending",
+        content: JSON.stringify({ status: approval.status, approval_id: approval.id, message: "This action did not receive owner approval." }),
+        pause: true,
         reason: "approval",
       };
     }
