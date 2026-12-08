@@ -188,11 +188,20 @@ export async function expireWorkflowApprovals(sql: ApprovalSql, batchSize = 100)
       insert into public.workflow_events (
         owner_user_id, workflow_run_id, task_id, event_type, message, payload, idempotency_key
       )
-      select f.owner_user_id, f.workflow_run_id, f.id, 'approval.expired',
-        'Owner approval expired',
-        jsonb_build_object('approval_id', f.approval_id),
-        'approval.expired:' || f.approval_id::text
-      from failed_tasks f inner join stopped_runs r on r.id = f.workflow_run_id
+      select f.owner_user_id, f.workflow_run_id, v.task_id, v.event_type, v.message, v.payload, v.idempotency_key
+      from failed_tasks f
+      inner join stopped_runs r on r.id = f.workflow_run_id
+      cross join lateral (values
+        (f.id, 'approval.expired', 'Owner approval expired',
+          jsonb_build_object('approval_id', f.approval_id),
+          'approval.expired:' || f.approval_id::text),
+        (f.id, 'task.failed', 'Task failed because owner approval expired',
+          jsonb_build_object('approval_id', f.approval_id),
+          'task.failed:' || f.id::text || ':approval-expired'),
+        (null::uuid, 'workflow.failed', 'Workflow failed because owner approval expired',
+          jsonb_build_object('approval_id', f.approval_id, 'task_id', f.id),
+          'workflow.failed:' || f.workflow_run_id::text || ':approval-expired')
+      ) as v(task_id, event_type, message, payload, idempotency_key)
       on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
       returning id
     )
