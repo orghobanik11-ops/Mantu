@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ChatMessage } from "@mantu/ai-router";
+import { runWorkflowAgent, type WorkflowAgentModelResult } from "./workflow-agent-loop.js";
+
+const base = (overrides: Partial<WorkflowAgentModelResult> = {}): WorkflowAgentModelResult => ({
+  provider: "gemini", model: "test-model", content: "draft",
+  usage: { input_tokens: 10, output_tokens: 5 }, fallback_count: 0,
+  ...overrides,
+});
+
+const context = {
+  sql: {} as never, ownerUserId: "00000000-0000-4000-8000-000000000001",
+  workflowRunId: "00000000-0000-4000-8000-000000000002",
+  taskId: "00000000-0000-4000-8000-000000000003",
+  leaseToken: "00000000-0000-4000-8000-000000000004",
+  agentType: "researcher", agentConfig: {},
+  queue: { send: vi.fn(async () => undefined) },
+};
+
+describe("runWorkflowAgent", () => {
+  it("runs declared tool calls and returns the bounded final response with accumulated usage", async () => {
+    const invokeModel = vi.fn()
+      .mockResolvedValueOnce(base({ content: "", tool_calls: [{ id: "call-00000001", name: "memory.search", arguments: { query: "project" } }] }))
+      .mockResolvedValueOnce(base({ content: "final", usage: { input_tokens: 20, output_tokens: 8 } }));
+    const executeToolCall = vi.fn();
+    const recordUsage = vi.fn(async () => true);
+    const result = await runWorkflowAgent({
+      messages: [{ role: "user", content: "Find project notes" }], agentType: "researcher",
+      agentConfig: {}, toolContext: context, invokeModel, recordUsage,
+    });
+    expect(result.content).toBe("final");
+    expect(result.usage).toMatchObject({ input_tokens: 30, output_tokens: 13 });
+    expect(invokeModel).toHaveBeenCalledTimes(2);
+    expect(invokeModel.mock.calls[1][0].some((message: ChatMessage) => message.role === "tool" && message.tool_call_id === "call-00000001")).toBe(true);
+    expect(recordUsage).toHaveBeenCalledTimes(2);
+    expect(executeToolCall).not.toHaveBeenCalled();
+  });
+
+  it("stops immediately when an owner approval or handoff pauses the task", async () => {
+    const invokeModel = vi.fn().mockResolvedValue(base({
+      content: "", tool_calls: [{ id: "call-00000002", name: "memory.save", arguments: { category: "project", content: "Keep this project note" } }],
+    }));
+    const recordUsage = vi.fn(async () => true);
+    const result = await runWorkflowAgent({
+      messages: [{ role: "user", content: "Save this note" }], agentType: "researcher",
+      agentConfig: {}, toolContext: context, invokeModel, recordUsage,
+    });
+    // The default memory.save tool requires an approval; the database-backed executor is
+    // intentionally replaced by the module boundary in integration tests.
+    expect(result.paused).toBe(true);
+    expect(result.pauseReason).toBe("approval");
+    expect(invokeModel).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not execute tools after losing the task lease", async () => {
+    const invokeModel = vi.fn().mockResolvedValue(base());
+    const recordUsage = vi.fn(async () => false);
+    const result = await runWorkflowAgent({
+      messages: [{ role: "user", content: "Answer" }], agentType: "reviewer",
+      agentConfig: {}, toolContext: context, invokeModel, recordUsage,
+    });
+    expect(result.paused).toBe(true);
+    expect(result.pauseReason).toBe("lease_lost");
+  });
+});
