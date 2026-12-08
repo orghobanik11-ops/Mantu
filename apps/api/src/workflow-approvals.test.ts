@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createWorkflowApproval,
   decideWorkflowApproval,
+  expireWorkflowApprovals,
   listWorkflowApprovals,
 } from "./workflow-approvals.js";
 
@@ -41,6 +42,7 @@ describe("durable workflow approvals", () => {
     expect(calls[0].query).toContain("t.status in ('running','reviewing')");
     expect(calls[0].query).toContain("on conflict (owner_user_id, idempotency_key) do nothing");
     expect(calls[0].query).toContain("action_digest");
+    expect(calls[0].query).toContain("set status = 'waiting_approval'");
     expect(calls[0].values).toContain(owner);
     expect(calls[0].values).toContain(workflow);
     expect(calls[0].values).toContain(task);
@@ -96,7 +98,7 @@ describe("durable workflow approvals", () => {
       approvalId: approval, ownerUserId: owner, decision: "approved", note: "Verified target and scope",
     });
     expect(result).toEqual({
-      found: true, status: "approved", actionDigest: "b".repeat(64), decidedAt: "2026-12-08T12:00:00.000Z",
+      found: true, status: "approved", actionDigest: "b".repeat(64), decidedAt: "2026-12-08T12:00:00.000Z", workflowRunId: workflow, taskId: task,
     });
     expect(calls[0].query).toContain("owner_user_id");
     expect(calls[0].query).toContain("expires_at > now()");
@@ -113,6 +115,17 @@ describe("durable workflow approvals", () => {
     expect(result).toEqual({ found: false, status: "not_found" });
     expect(calls[0].query).toContain("owner_user_id");
     expect(calls[1].query).toContain("owner_user_id");
+  });
+
+  it("expires approvals in bounded batches and fails suspended tasks", async () => {
+    const { sql, calls } = fakeSql(() => [{ expired_count: 2 }]);
+    const count = await expireWorkflowApprovals(sql as any, 25);
+    expect(count).toBe(2);
+    expect(calls[0].query).toContain("for update skip locked");
+    expect(calls[0].query).toContain("status = 'waiting_approval'");
+    expect(calls[0].query).toContain("status = 'failed'");
+    expect(calls[0].query).toContain("insert into public.audit_logs");
+    await expect(expireWorkflowApprovals(sql as any, 501)).rejects.toThrow("approval_expiry_batch_invalid");
   });
 
   it("rejects malformed decisions before touching the database", async () => {
