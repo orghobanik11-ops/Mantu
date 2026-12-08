@@ -283,20 +283,27 @@ describe("Platform Queue dead-letter terminal fencing", () => {
     expect(queries[0]).toContain("exists (select 1 from dead_letter_target)");
     expect(queries[0]).toContain("status in ('queued', 'running', 'failed')");
     expect(ack).toHaveBeenCalledTimes(1);
+    expect(duplicateAck).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
+    expect(duplicateRetry).not.toHaveBeenCalled();
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(claimCount).toBe(2);
   });
 });
 
 describe("Platform Queue completion fencing", () => {
   beforeEach(() => vi.clearAllMocks());
-  it("commits the final task, workflow, message, and audit only through an active-state transition", async () => {
+  it("commits once and acks duplicate queue deliveries without a second execution", async () => {
     const taskId = "22222222-2222-4222-8222-222222222222";
     const workflowId = "11111111-1111-4111-8111-111111111111";
     const queries: string[] = [];
+    let claimCount = 0;
     const sql = vi.fn(async (strings: TemplateStringsArray) => {
       const query = strings.join(" ");
       queries.push(query);
       if (query.includes("with candidate as")) {
+        claimCount += 1;
+        if (claimCount > 1) return [];
         return [{
           id: taskId,
           previous_status: "queued",
@@ -309,6 +316,7 @@ describe("Platform Queue completion fencing", () => {
           lease_token: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         }];
       }
+      if (query.includes("select status, input from public.agent_tasks")) return [{ status: "completed", input: { role: "master_brain" } }];
       if (query.includes("count(*)::int as pending")) return [{ pending: 0 }];
       if (query.includes("select task_name")) return [];
       if (query.includes("select role, content")) return [];
@@ -329,9 +337,15 @@ describe("Platform Queue completion fencing", () => {
 
     const ack = vi.fn();
     const retry = vi.fn();
+    const duplicateAck = vi.fn();
+    const duplicateRetry = vi.fn();
+    const duplicateMessage = { workflow_run_id: workflowId, task_id: taskId };
     await worker.queue({
       queue: "mantu-tasks",
-      messages: [{ body: { workflow_run_id: workflowId, task_id: taskId }, ack, retry }],
+      messages: [
+        { body: duplicateMessage, ack, retry },
+        { body: duplicateMessage, ack: duplicateAck, retry: duplicateRetry },
+      ],
     } as any, { DATABASE_URL: "postgres://test", TASK_QUEUE: { send: vi.fn() } } as any);
 
     const finalization = queries.find(query => query.includes("with task_completed as")) ?? "";
