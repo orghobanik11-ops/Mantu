@@ -51,7 +51,7 @@ const TOOL_CATALOG: RuntimeToolDefinition[] = [
       properties: {
         target_agent_type: { type: "string", pattern: "^[a-z][a-z0-9_]{1,63}$" },
         prompt: { type: "string", minLength: 5, maxLength: 4000 },
-        context: { type: "string", description: "Optional JSON-encoded object with additional handoff context." },
+        context: { type: "object", description: "Optional additional handoff context object.", additionalProperties: true },
         evidence_refs: {
           type: "array", maxItems: 50, uniqueItems: true,
           items: { type: "string", minLength: 1, maxLength: 200, pattern: "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$" },
@@ -161,10 +161,19 @@ function validArgs(call: ModelToolCall, toolName: string): Record<string, unknow
   if (toolName === "workflow.handoff" && (
     typeof args.target_agent_type !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(args.target_agent_type)
     || typeof args.prompt !== "string" || args.prompt.trim().length < 5 || args.prompt.length > 4000
-    || (args.context !== undefined && (
-      typeof args.context !== "string" || args.context.length > 8_000
-      || (() => { try { const parsed = JSON.parse(args.context as string); return !parsed || typeof parsed !== "object" || Array.isArray(parsed); } catch { return true; } })()
-    ))
+    || (args.context !== undefined && (() => {
+      let parsedContext: unknown = args.context;
+      if (typeof parsedContext === "string") {
+        if (parsedContext.length > 8_000) return true;
+        try { parsedContext = JSON.parse(parsedContext); } catch { return true; }
+      }
+      if (!parsedContext || typeof parsedContext !== "object" || Array.isArray(parsedContext)) return true;
+      try {
+        return new TextEncoder().encode(canonicalToolArgs(parsedContext)).byteLength > 8_000;
+      } catch {
+        return true;
+      }
+    })())
     || (args.evidence_refs !== undefined && (!Array.isArray(args.evidence_refs) || args.evidence_refs.length > 50
       || args.evidence_refs.some(ref => typeof ref !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(ref))
       || new Set(args.evidence_refs).size !== args.evidence_refs.length))
