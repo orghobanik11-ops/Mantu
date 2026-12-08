@@ -1,4 +1,4 @@
-import { assessTask, specialistAgentTypes, type TaskProfile } from "./index.js";
+import { assessTask, specialistAgentTypes, type TaskProfile } from "./task-profile.js";
 
 export type MasterWorkflowTask = {
   id: string;
