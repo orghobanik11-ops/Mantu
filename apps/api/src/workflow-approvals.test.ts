@@ -143,6 +143,20 @@ describe("durable workflow approvals", () => {
     expect(calls[1].query).toContain("expires_at > now()");
   });
 
+  it("does not approve an action after its workflow or task has become terminal", async () => {
+    const { sql, calls } = fakeSql(query => query.includes("select status, expires_at, action_digest, decided_at")
+      ? [{ status: "cancelled", expires_at: "2026-12-08T12:00:00.000Z", action_digest: "d".repeat(64), decided_at: "2026-12-08T12:01:00.000Z" }]
+      : []);
+    const result = await decideWorkflowApproval(sql as any, {
+      approvalId: approval, ownerUserId: owner, decision: "approved",
+    });
+    expect(result).toMatchObject({ found: true, status: "cancelled", actionDigest: "d".repeat(64) });
+    const decisionQuery = calls.find(call => call.query.includes("task_transition"))!;
+    expect(decisionQuery.query).toContain("with stale as");
+    expect(decisionQuery.query).toContain("t.status = 'waiting_approval'");
+    expect(decisionQuery.query).toContain("for update of w, t, a");
+  });
+
   it("does not reveal another owner's approval", async () => {
     const { sql, calls } = fakeSql(() => []);
     const result = await decideWorkflowApproval(sql as any, {
