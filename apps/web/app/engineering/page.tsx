@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { ArrowLeft, Bot, CirclePause, Play, RefreshCw, Square } from "lucide-react";
-import { authClient } from "@/lib/auth-client";
+import { authClient, getApiToken } from "@/lib/auth-client";
 
 type EngineeringTask = {
   id: string;
@@ -61,8 +61,7 @@ export default function EngineeringAgentPage() {
   const [notice, setNotice] = useState("");
 
   const token = useCallback(async () => {
-    const session = await authClient.token() as any;
-    return session?.data?.token as string | undefined;
+    return await getApiToken();
   }, []);
 
   const load = useCallback(async () => {
