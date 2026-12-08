@@ -199,6 +199,7 @@ export async function expireWorkflowApprovals(
           decided_at = now(), updated_at = now()
       from stopped_runs w where a.workflow_run_id = w.id and a.owner_user_id = w.user_id
         and a.status = 'pending'
+        and not exists (select 1 from expired e where e.id = a.id)
       returning a.id
     ), failed_handoffs as (
       update public.workflow_handoffs h set status = 'failed', completed_at = now()
@@ -320,7 +321,7 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
       set status = 'cancelled', decision_note = 'Workflow ended after another approval was rejected',
           decided_at = now(), updated_at = now()
       from stopped_workflows w where a.workflow_run_id = w.id and a.owner_user_id = w.user_id
-        and a.status = 'pending'
+        and a.status = 'pending' and a.id <> ${input.approvalId}::uuid
       returning a.id
     ), failed_handoffs as (
       update public.workflow_handoffs h set status = 'failed', completed_at = now()
