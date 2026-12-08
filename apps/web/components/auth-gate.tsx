@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { AudioLines, ShieldCheck } from "lucide-react";
-import { authClient } from "@/lib/auth-client";
+import { authClient, getAuthSession } from "@/lib/auth-client";
 
 type AuthUser = { id: string; name?: string | null; email?: string | null };
 
@@ -22,8 +22,8 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
 
   useEffect(() => {
     let alive = true;
-    authClient.getSession().then((result: any) => {
-      if (alive) setUser(result?.data?.user ?? result?.data?.session?.user ?? null);
+    getAuthSession().then(({ user }) => {
+      if (alive) setUser(user);
     }).catch(() => {
       if (alive) setError("Could not reach the sign-in service. Please retry.");
     }).finally(() => { if (alive) setLoading(false); });
@@ -64,10 +64,9 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
         }
         throw new Error(message || "Authentication failed");
       }
-      const session: any = await authClient.getSession();
-      const signedInUser = session?.data?.user ?? session?.data?.session?.user ?? result?.data?.user;
-      if (!signedInUser) throw new Error("Sign-in completed, but the session could not be restored. Please retry.");
-      setUser(signedInUser);
+      const session = await getAuthSession();
+      if (!session.user) throw new Error("Sign-in completed, but the session could not be restored. Please retry.");
+      setUser(session.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed");
     } finally {
@@ -84,13 +83,13 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
       const client = authClient as any;
       const result = await client.emailOtp.verifyEmail({ email: email.trim(), otp: otp.trim() });
       if (result?.error) throw new Error(result.error.message || "The verification code was not accepted");
-      let session: any = await authClient.getSession();
-      let signedInUser = session?.data?.user ?? session?.data?.session?.user;
+      let session = await getAuthSession();
+      let signedInUser = session.user;
       if (!signedInUser) {
         const signedIn: any = await authClient.signIn.email({ email: email.trim(), password });
         if (signedIn?.error) throw new Error(signedIn.error.message || "Email verified. Please sign in again.");
-        session = await authClient.getSession();
-        signedInUser = session?.data?.user ?? session?.data?.session?.user ?? signedIn?.data?.user;
+        session = await getAuthSession();
+        signedInUser = session.user;
       }
       if (!signedInUser) throw new Error("Email verified. Please sign in again to continue.");
       setUser(signedInUser);
