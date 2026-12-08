@@ -59,7 +59,7 @@ export async function recordWorkflowTokenUsage(sql: ExecutionSql, input: TokenUs
       from task_usage u
       where w.id = u.workflow_run_id and u.will_fail
         and w.status in ('queued','running')
-      returning w.id, w.user_id
+      returning w.id, w.user_id, w.manual_retry_count
     ), cancelled_approvals as (
       update public.workflow_approvals a
       set status = 'cancelled', decision_note = 'Workflow ended before approval',
@@ -96,7 +96,7 @@ export async function recordWorkflowTokenUsage(sql: ExecutionSql, input: TokenUs
       select f.user_id, f.id, ${input.taskId}::uuid, 'workflow.failed',
         'Workflow stopped because its execution token budget or deadline was exceeded',
         jsonb_build_object('task_id', ${input.taskId}, 'attempt_tokens', ${total}),
-        'workflow.failed:budget:' || f.id::text
+        'workflow.failed:budget:' || f.id::text || ':' || f.manual_retry_count::text
       from budget_failed f
       on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
       returning id
@@ -123,7 +123,7 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
     with candidate as materialized (
       select t.id, t.workflow_run_id, w.user_id, t.retry_count, t.max_attempts,
         t.deadline_at, w.deadline_at as workflow_deadline_at, w.tokens_used, w.max_total_tokens,
-        coalesce(t.input->>'role','master_brain') as role
+        w.manual_retry_count, coalesce(t.input->>'role','master_brain') as role
       from public.agent_tasks t
       inner join public.workflow_runs w on w.id = t.workflow_run_id
       where t.status in ('running','reviewing') and t.lease_expires_at <= now()
@@ -162,14 +162,14 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
       where t.id = c.id and t.status in ('running','reviewing')
         and t.lease_expires_at <= now()
       returning t.id as task_id, t.workflow_run_id, c.user_id,
-        t.status, t.retry_count, c.role
+        t.status, t.retry_count, c.role, c.manual_retry_count
     ), failed_runs as (
       update public.workflow_runs w
       set status = 'failed', completed_at = now()
       from transitioned t
       where t.workflow_run_id = w.id and t.status = 'failed'
         and w.status in ('queued','running')
-      returning w.id, w.user_id
+      returning w.id, w.user_id, w.manual_retry_count
     ), cancelled_approvals as (
       update public.workflow_approvals a
       set status = 'cancelled', decision_note = 'Workflow ended before approval',
@@ -208,7 +208,7 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
         case when t.status = 'queued' then 'task.retrying' else 'task.failed' end,
         case when t.status = 'queued' then 'Worker lease expired; retry scheduled' else 'Task failed after worker lease expiry' end,
         jsonb_build_object('attempt', t.retry_count, 'role', t.role),
-        'task.lease-expired:' || t.task_id::text || ':' || t.retry_count::text
+        'task.lease-expired:' || t.task_id::text || ':' || t.retry_count::text || ':' || t.manual_retry_count::text
       from transitioned t
       on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
       returning id
@@ -218,7 +218,7 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
       )
       select f.user_id, f.id, 'workflow.failed', 'Workflow failed after a task lease expired',
         jsonb_build_object('reason','retry_or_deadline_limit'),
-        'workflow.failed:lease-expired:' || f.id::text
+        'workflow.failed:lease-expired:' || f.id::text || ':' || f.manual_retry_count::text
       from failed_runs f
       on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
       returning id
@@ -233,7 +233,7 @@ export async function expireOverdueWorkflowRuns(sql: ExecutionSql, batchSize = 5
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 200) throw new Error("workflow_expiry_batch_invalid");
   const rows = await sql`
     with candidate as materialized (
-      select w.id, w.user_id
+      select w.id, w.user_id, w.manual_retry_count
       from public.workflow_runs w
       where w.status in ('queued','running')
         and (
@@ -253,7 +253,7 @@ export async function expireOverdueWorkflowRuns(sql: ExecutionSql, batchSize = 5
       update public.workflow_runs w
       set status = 'failed', completed_at = now()
       from candidate c where w.id = c.id and w.status in ('queued','running')
-      returning w.id, w.user_id
+      returning w.id, w.user_id, w.manual_retry_count
     ), cancelled_approvals as (
       update public.workflow_approvals a
       set status = 'cancelled', decision_note = 'Workflow ended before approval',
@@ -290,7 +290,7 @@ export async function expireOverdueWorkflowRuns(sql: ExecutionSql, batchSize = 5
       select f.user_id, f.id, 'workflow.failed',
         'Workflow stopped after deadline, retry, or token budget exhaustion',
         jsonb_build_object('reason','execution_limit_exceeded'),
-        'workflow.failed:execution-limit:' || f.id::text
+        'workflow.failed:execution-limit:' || f.id::text || ':' || f.manual_retry_count::text
       from failed_runs f
       on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
       returning id
