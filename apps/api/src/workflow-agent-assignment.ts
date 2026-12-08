@@ -46,8 +46,15 @@ export async function createQueuedAgentTask(sql: AssignmentSql, input: CreateQue
     throw new Error("agent_task_assignment_payload_too_large");
   }
 
-  const rows = await sql`
-    with eligible_agent as materialized (
+  const rows = await sql`    with matching_agent as materialized (
+      select exists (
+        select 1
+        from public.agents agent
+        where (agent.user_id is null or agent.user_id = ${input.ownerUserId}::uuid)
+          and agent.agent_type = ${input.agentType}
+          and agent.enabled = true
+      ) as has_enabled_agent
+    ), eligible_agent as materialized (
       select agent.id
       from public.agents agent
       where (agent.user_id is null or agent.user_id = ${input.ownerUserId}::uuid)
@@ -74,9 +81,12 @@ export async function createQueuedAgentTask(sql: AssignmentSql, input: CreateQue
       where agent.id = eligible.id
       returning agent.id
     ), selected_agent as materialized (
-      select id, true as capacity_reserved from reserved_agent
+      select id, true as capacity_reserved, 'reserved'::text as assignment_status from reserved_agent
       union all
-      select null::uuid, false
+      select null::uuid, false,
+        case when matching_agent.has_enabled_agent
+          then 'capacity_exhausted_or_locked' else 'no_enabled_agent' end
+      from matching_agent
       where not exists (select 1 from reserved_agent)
     ), inserted_task as (
       insert into public.agent_tasks (
@@ -91,12 +101,14 @@ export async function createQueuedAgentTask(sql: AssignmentSql, input: CreateQue
       from selected_agent selected
       returning id, agent_id, capacity_reserved
     )
-    select id, agent_id, capacity_reserved from inserted_task
+    select inserted_task.id, inserted_task.agent_id, inserted_task.capacity_reserved, selected_agent.assignment_status
+    from inserted_task cross join selected_agent
   `;
   if (!rows.length) throw new Error("agent_task_assignment_failed");
   return {
     taskId: String(rows[0].id),
     agentId: rows[0].agent_id ? String(rows[0].agent_id) : null,
     capacityReserved: rows[0].capacity_reserved === true,
+    assignmentStatus: String(rows[0].assignment_status) as "reserved" | "capacity_exhausted_or_locked" | "no_enabled_agent",
   };
 }
