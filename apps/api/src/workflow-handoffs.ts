@@ -1,5 +1,6 @@
 import { createDatabase } from "@mantu/db";
 import { createAgentHandoff, parseAgentHandoff } from "@mantu/orchestrator";
+import { recordWorkflowEvent } from "./workflow-events.js";
 
 type HandoffSql = ReturnType<typeof createDatabase>["sql"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -148,6 +149,14 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
     limit 1
   `;
   if (!rows.length) throw new Error("workflow_handoff_source_or_target_not_eligible");
+  try {
+    await recordWorkflowEvent(sql, {
+      ownerUserId: input.ownerUserId, workflowRunId: input.workflowRunId, taskId: input.sourceTaskId,
+      eventType: "agent.handoff", message: `Task handed from ${input.sourceAgentType} to ${input.targetAgentType}`,
+      payload: { target_task_id: String(rows[0].target_task_id), handoff_id: envelope.handoffId, payload_digest: payloadDigest },
+      idempotencyKey: `handoff.created:${String(rows[0].id)}`,
+    });
+  } catch { /* Durable handoff row and task state remain authoritative. */ }
   return {
     id: String(rows[0].id),
     targetTaskId: String(rows[0].target_task_id),
