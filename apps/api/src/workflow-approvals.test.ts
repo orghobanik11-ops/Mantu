@@ -118,6 +118,9 @@ describe("durable workflow approvals", () => {
     expect(calls[0].query).toContain("task_transition");
     expect(calls[0].query).toContain("status = 'waiting_approval'");
     expect(calls[0].query).toContain("then 'queued' else 'failed'");
+    expect(calls[0].query).toContain("cancelled_approvals");
+    expect(calls[0].query).toContain("lease_token = null");
+    expect(calls[0].query).toContain("t.status not in ('completed','failed','cancelled')");
     expect(calls[0].values).toContain(owner);
   });
 
@@ -139,6 +142,8 @@ describe("durable workflow approvals", () => {
     expect(calls[0].query).toContain("status = 'waiting_approval'");
     expect(calls[0].query).toContain("status = 'failed'");
     expect(calls[0].query).toContain("insert into public.audit_logs");
+    expect(calls[0].query).toContain("cancelled_approvals");
+    expect(calls[0].query).toContain("Workflow ended after another approval expired");
     await expect(expireWorkflowApprovals(sql as any, 501)).rejects.toThrow("approval_expiry_batch_invalid");
   });
 
