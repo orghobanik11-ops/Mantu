@@ -50,7 +50,14 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
     || typeof input.payload.prompt !== "string" || !input.payload.prompt.trim() || input.payload.prompt.length > 4000) {
     throw new Error("workflow_handoff_invalid");
   }
-  const payloadJson = canonical(input.payload);
+  const evidenceRefs = input.payload.evidence_refs ?? [];
+  if (!Array.isArray(evidenceRefs) || evidenceRefs.length > 50
+    || evidenceRefs.some(ref => typeof ref !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(ref))
+    || new Set(evidenceRefs).size !== evidenceRefs.length) {
+    throw new Error("workflow_handoff_evidence_refs_invalid");
+  }
+  const normalizedPayload = { ...input.payload, evidence_refs: [...evidenceRefs] as string[] };
+  const payloadJson = canonical(normalizedPayload);
   if (new TextEncoder().encode(payloadJson).byteLength > 32 * 1024) throw new Error("workflow_handoff_payload_too_large");
   const ttlMs = input.ttlMs ?? 5 * 60_000;
   const now = Date.now();
@@ -63,7 +70,8 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
     sourceAgentId: input.sourceAgentType,
     targetAgentId: input.targetAgentType,
     idempotencyKey: input.idempotencyKey,
-    payload: input.payload,
+    payload: normalizedPayload,
+    evidenceRefs: evidenceRefs as string[],
   }, { now, ttlMs }), now);
 
   const rows = await sql`
@@ -115,7 +123,7 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
           prompt: input.payload.prompt,
           handoff_id: envelope.handoffId,
           source_task_id: input.sourceTaskId,
-          handoff_payload: input.payload,
+          handoff_payload: normalizedPayload,
         })}::jsonb,
         'queued', e.priority, least(e.deadline_at, to_timestamp(${envelope.expiresAt / 1000})), 2, true
       from eligible e cross join reserved_agent a
@@ -175,7 +183,7 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
     await recordWorkflowEvent(sql, {
       ownerUserId: input.ownerUserId, workflowRunId: input.workflowRunId, taskId: input.sourceTaskId,
       eventType: "agent.handoff", message: `Task handed from ${input.sourceAgentType} to ${input.targetAgentType}`,
-      payload: { target_task_id: String(rows[0].target_task_id), handoff_id: envelope.handoffId, payload_digest: payloadDigest },
+      payload: { target_task_id: String(rows[0].target_task_id), handoff_id: envelope.handoffId, payload_digest: payloadDigest, evidence_refs: envelope.evidenceRefs ?? [] },
       idempotencyKey: `handoff.created:${String(rows[0].id)}`,
     });
   } catch { /* Durable handoff row and task state remain authoritative. */ }
