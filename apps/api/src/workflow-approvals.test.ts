@@ -121,6 +121,7 @@ describe("durable workflow approvals", () => {
     expect(decisionQuery.query).toContain("then 'queued' else 'failed'");
     expect(decisionQuery.query).toContain("cancelled_approvals");
     expect(decisionQuery.query).toMatch(/'decision_note',\s*::text/);
+    expect(decisionQuery.query).toContain("retry_count = case when u.status = 'approved' then greatest(t.retry_count - 1, 0) else t.retry_count end");
     expect(decisionQuery.query).toContain("a.id <>");
     expect(decisionQuery.query).toContain("lease_token = null");
     expect(decisionQuery.query).toContain("t.status not in ('completed','failed','cancelled')");
