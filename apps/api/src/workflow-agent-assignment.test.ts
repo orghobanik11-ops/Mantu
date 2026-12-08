@@ -4,6 +4,7 @@ import { createQueuedAgentTask } from "./workflow-agent-assignment.js";
 const owner = "33333333-3333-4333-8333-333333333333";
 const workflow = "55555555-5555-4555-8555-555555555555";
 const task = "77777777-7777-4777-8777-777777777777";
+const agent = "88888888-8888-4888-8888-888888888888";
 
 function fakeSql(rows: unknown[] = []) {
   const calls: Array<{ query: string; values: unknown[] }> = [];
@@ -16,7 +17,7 @@ function fakeSql(rows: unknown[] = []) {
 
 describe("atomic specialist agent capacity assignment", () => {
   it("locks an eligible agent, reserves one slot, and creates a capacity-reserved task", async () => {
-    const { sql, calls } = fakeSql([{ id: task }]);
+    const { sql, calls } = fakeSql([{ id: task, agent_id: agent, capacity_reserved: true }]);
     const result = await createQueuedAgentTask(sql as any, {
       ownerUserId: owner,
       workflowRunId: workflow,
@@ -29,7 +30,7 @@ describe("atomic specialist agent capacity assignment", () => {
       maxAttempts: 3,
     });
 
-    expect(result).toBe(task);
+    expect(result).toEqual({ taskId: task, agentId: agent, capacityReserved: true });
     expect(calls).toHaveLength(1);
     expect(calls[0].query).toContain("agent.active_task_count < case");
     expect(calls[0].query).toContain("manifest,maxConcurrentTasks");
@@ -45,7 +46,7 @@ describe("atomic specialist agent capacity assignment", () => {
   });
 
   it("creates an unassigned task when no eligible capacity slot exists", async () => {
-    const { sql, calls } = fakeSql([{ id: task }]);
+    const { sql, calls } = fakeSql([{ id: task, agent_id: null, capacity_reserved: false }]);
     await createQueuedAgentTask(sql as any, {
       ownerUserId: owner,
       workflowRunId: workflow,
