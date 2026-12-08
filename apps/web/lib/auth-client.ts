@@ -52,6 +52,31 @@ function createLazyAuthProxy(path: PropertyKey[] = []): any {
 // browser import the SDK on first use without evaluating it in Worker SSR.
 export const authClient = createLazyAuthProxy() as BrowserAuthClient;
 
+export async function getAuthSession(): Promise<{ user: VanillaBetterAuthClient["getSession"] extends (...args: any[]) => Promise<infer R> ? R extends { data?: { user?: infer U } } ? U | null : any : any }> {
+  if (typeof window === "undefined") return { user: null };
+
+  const response = await fetch("/api/auth/get-session", {
+    method: "GET",
+    credentials: "include",
+    cache: "no-store",
+    headers: { accept: "application/json" },
+  });
+  if (!response.ok) {
+    throw new Error(`Session check failed with HTTP ${response.status}.`);
+  }
+
+  const payload = await response.json();
+  const data = payload && typeof payload === "object" && "data" in payload
+    ? (payload as { data?: unknown }).data
+    : payload;
+  const user = data && typeof data === "object" && "user" in data
+    ? (data as { user?: unknown }).user
+    : data && typeof data === "object" && "session" in data
+      ? (data as { session?: { user?: unknown } | null }).session?.user
+      : null;
+  return { user: (user ?? null) as any };
+}
+
 type JwtClientResult = {
   data?: { token?: string } | null;
   error?: { message?: string } | null;
@@ -60,11 +85,17 @@ type JwtClientResult = {
 export async function getApiToken(): Promise<string | undefined> {
   if (typeof window === "undefined") return undefined;
 
-  // The JWT plugin action is omitted by the SDK's exported client type.
-  const client = authClient as unknown as {
-    token: () => Promise<JwtClientResult>;
-  };
-  const result = await client.token();
-  if (result.error) throw new Error(result.error.message || "Could not obtain an authenticated API token.");
-  return typeof result.data?.token === "string" ? result.data.token : undefined;
+  const response = await fetch("/api/auth/token", {
+    method: "GET",
+    credentials: "include",
+    cache: "no-store",
+    headers: { accept: "application/json" },
+  });
+  if (response.status === 401 || response.status === 403) return undefined;
+  if (!response.ok) {
+    throw new Error(`Could not obtain an authenticated API token (HTTP ${response.status}).`);
+  }
+  const payload = await response.json();
+  const token = payload?.token ?? payload?.data?.token;
+  return typeof token === "string" ? token : undefined;
 }
