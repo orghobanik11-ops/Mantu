@@ -217,7 +217,7 @@ describe("Platform Queue terminal-state fencing", () => {
           conversation_id: "44444444-4444-4444-8444-444444444444",
         }];
       }
-      if (query.includes("select status from public.agent_tasks")) return [{ status: "failed" }];
+      if (query.includes("select task.status, workflow.user_id from public.agent_tasks")) return [{ status: "failed", user_id: "33333333-3333-4333-8333-333333333333" }];
       return [];
     });
     vi.mocked(createDatabase).mockReturnValue({ sql } as any);
