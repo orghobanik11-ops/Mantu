@@ -130,6 +130,12 @@ export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
       payload: { tool_id: input.toolId, risk: input.risk, action_digest: actionDigest },
       idempotencyKey: `approval.requested:${String(rows[0].id)}`,
     });
+    await recordWorkflowEvent(sql, {
+      ownerUserId: input.ownerUserId, workflowRunId: input.workflowRunId, taskId: input.taskId,
+      eventType: "task.waiting_approval", message: "Task paused until owner approval",
+      payload: { approval_id: String(rows[0].id), tool_id: input.toolId, risk: input.risk },
+      idempotencyKey: `task.waiting_approval:${input.taskId}:${String(rows[0].id)}`,
+    });
   } catch { /* Approval state is authoritative; event history is best-effort. */ }
   return {
     id: String(rows[0].id),
@@ -280,6 +286,22 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
         payload: { approval_id: input.approvalId, action_digest: String(rows[0].action_digest) },
         idempotencyKey: `approval.decided:${input.approvalId}`,
       });
+      await recordWorkflowEvent(sql, {
+        ownerUserId: input.ownerUserId, workflowRunId: String(rows[0].workflow_run_id),
+        taskId: String(rows[0].task_id),
+        eventType: input.decision === "approved" ? "task.queued" : "task.failed",
+        message: input.decision === "approved" ? "Approved task returned to the execution queue" : "Task failed after owner rejected the action",
+        payload: { approval_id: input.approvalId },
+        idempotencyKey: `approval.task-transition:${input.approvalId}`,
+      });
+      if (input.decision === "rejected") {
+        await recordWorkflowEvent(sql, {
+          ownerUserId: input.ownerUserId, workflowRunId: String(rows[0].workflow_run_id),
+          eventType: "workflow.failed", message: "Workflow stopped after owner rejected an action",
+          payload: { approval_id: input.approvalId },
+          idempotencyKey: `workflow.failed:${String(rows[0].workflow_run_id)}`,
+        });
+      }
     } catch { /* Decision and audit state remain authoritative. */ }
     return { found: true as const, status: String(rows[0].status), actionDigest: String(rows[0].action_digest), decidedAt: String(rows[0].decided_at), workflowRunId: String(rows[0].workflow_run_id), taskId: String(rows[0].task_id) };
   }
