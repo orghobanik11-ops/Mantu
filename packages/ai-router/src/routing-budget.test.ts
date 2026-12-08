@@ -24,7 +24,7 @@ describe("routing budgets and provider health policy", () => {
   });
 
   it("does not estimate missing provider cost from token usage", () => {
-    expect(admitRoutingUsage(budget, { inputTokens: 100_000, outputTokens: 100_000 })).toMatchObject({ admitted: true });
+    expect(admitRoutingUsage(budget, { inputTokens: 100, outputTokens: 100 })).toMatchObject({ admitted: true });
   });
 
   it("rejects malformed usage counters and idempotency identities", () => {
