@@ -288,6 +288,64 @@ describe("Platform Queue completion fencing", () => {
   });
 });
 
+describe("Platform Queue dispatch recovery", () => {
+  it("re-enqueues stale ready tasks and carries the Reviewer task with Master Brain", async () => {
+    vi.clearAllMocks();
+    const specialistId = "77777777-7777-4777-8777-777777777777";
+    const masterId = "88888888-8888-4888-8888-888888888888";
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const reviewerId = "99999999-9999-4999-8999-999999999999";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      if (query.includes("from public.agent_tasks task") && query.includes("task.created_at < now()")) {
+        return [
+          { task_id: specialistId, workflow_run_id: workflowId, agent_role: "researcher", reviewer_task_id: null },
+          { task_id: masterId, workflow_run_id: workflowId, agent_role: "master_brain", reviewer_task_id: reviewerId },
+        ];
+      }
+      return [];
+    });
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+
+    await worker.scheduled({} as any, {
+      DATABASE_URL: "postgres://platform-test",
+      TASK_QUEUE: queue,
+    } as any);
+
+    expect(sql).toHaveBeenCalledTimes(1);
+    const recoveryQuery = sql.mock.calls[0][0].join(" ");
+    expect(recoveryQuery).toContain("task.created_at < now() - interval '2 minutes'");
+    expect(recoveryQuery).toContain("dependency.status <> 'completed'");
+    expect(queue.send).toHaveBeenNthCalledWith(1,
+      { workflow_run_id: workflowId, task_id: specialistId },
+      { contentType: "json" },
+    );
+    expect(queue.send).toHaveBeenNthCalledWith(2,
+      { workflow_run_id: workflowId, task_id: masterId, reviewer_task_id: reviewerId },
+      { contentType: "json" },
+    );
+  });
+
+  it("does not fail the scheduled event when a recovery Queue send fails", async () => {
+    vi.clearAllMocks();
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      if (strings.join(" ").includes("from public.agent_tasks task")) {
+        return [{ task_id: "77777777-7777-4777-8777-777777777777", workflow_run_id: "55555555-5555-4555-8555-555555555555", agent_role: "master_brain", reviewer_task_id: null }];
+      }
+      return [];
+    });
+    const queue = { send: vi.fn().mockRejectedValue(new Error("queue unavailable")) };
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+
+    await expect(worker.scheduled({} as any, {
+      DATABASE_URL: "postgres://platform-test",
+      TASK_QUEUE: queue,
+    } as any)).resolves.toBeUndefined();
+    expect(queue.send).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Mantu Worker readiness", () => {
   beforeEach(() => {
     vi.clearAllMocks();
