@@ -881,16 +881,17 @@ describe("Owner-scoped workflow approval API", () => {
     const sql = vi.fn(async () => [{ id: ownerId }]);
     vi.mocked(createDatabase).mockReturnValue({ sql } as any);
     vi.mocked(decideWorkflowApproval).mockResolvedValue({
-      found: true, status: "approved", actionDigest: "a".repeat(64), decidedAt: "2026-12-08T12:00:00.000Z",
+      found: true, status: "approved", actionDigest: "a".repeat(64), decidedAt: "2026-12-08T12:00:00.000Z", workflowRunId: "55555555-5555-4555-8555-555555555555", taskId: "77777777-7777-4777-8777-777777777777",
     } as any);
     const response = await worker.fetch(new Request(`https://mantu.test/approvals/${approvalId}/decision`, {
       method: "POST",
       headers: { authorization: "Bearer test-session", "content-type": "application/json" },
       body: JSON.stringify({ decision: "approved", note: "Reviewed" }),
-    }), { DATABASE_URL: "postgres://test" } as any);
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: { send: vi.fn().mockResolvedValue(undefined) } } as any);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       approval: { id: approvalId, status: "approved", decided_at: "2026-12-08T12:00:00.000Z" },
+      resumed: true,
     });
     expect(decideWorkflowApproval).toHaveBeenCalledWith(sql, {
       approvalId, ownerUserId: ownerId, decision: "approved", note: "Reviewed",
