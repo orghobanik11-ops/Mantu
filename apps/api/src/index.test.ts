@@ -804,6 +804,69 @@ describe("Core Platform request orchestration", () => {
     expect(agentLookups[0].values).toContain(ownerId);
   });
 
+  it("reserves capacity for specialist, Master Brain, and Reviewer tasks and audits each assignment", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const conversationId = "44444444-4444-4444-8444-444444444444";
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const taskIds: Record<string, string> = {
+      researcher: "77777777-7777-4777-8777-777777777771",
+      master_brain: "77777777-7777-4777-8777-777777777772",
+      reviewer: "77777777-7777-4777-8777-777777777773",
+    };
+    const agentIds: Record<string, string> = {
+      researcher: "88888888-8888-4888-8888-888888888881",
+      master_brain: "88888888-8888-4888-8888-888888888882",
+      reviewer: "88888888-8888-4888-8888-888888888883",
+    };
+    const assignmentQueries: Array<{ query: string; values: unknown[] }> = [];
+    const assignmentEvents: Array<{ eventType: string; payload: Record<string, unknown> }> = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("insert into public.conversations")) return [{ id: conversationId }];
+      if (query.includes("insert into public.workflow_runs")) return [{ id: workflowId, deadline_at: "2026-12-08T18:00:00.000Z" }];
+      if (query.includes("insert into public.agent_tasks")) {
+        assignmentQueries.push({ query, values });
+        const role = String(values[1]);
+        return [{ id: taskIds[role], agent_id: agentIds[role], capacity_reserved: true, assignment_status: "reserved" }];
+      }
+      if (query.includes("insert into public.workflow_events")) {
+        assignmentEvents.push({ eventType: String(values[5]), payload: JSON.parse(String(values[7])) });
+      }
+      return [];
+    });
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(assessTask).mockReturnValue({
+      category: "research", complexity: "medium", maxParallelAgents: 2, requiresReview: true,
+    } as any);
+    vi.mocked(specialistAgentTypes).mockReturnValue(["researcher"] as any);
+
+    const response = await worker.fetch(new Request("https://mantu.test/tasks", {
+      method: "POST",
+      headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "Research this topic and verify the findings" }),
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: queue } as any);
+    const body = await response.json() as any;
+
+    expect(response.status).toBe(202);
+    expect(body.task_id).toBe(taskIds.master_brain);
+    expect(body.specialist_task_ids).toEqual([taskIds.researcher]);
+    expect(body.reviewer_task_id).toBe(taskIds.reviewer);
+    expect(assignmentQueries).toHaveLength(3);
+    expect(assignmentQueries.every(item => item.query.includes("active_task_count < case")
+      && item.query.includes("for update of agent skip locked")
+      && item.query.includes("capacity_reserved"))).toBe(true);
+    expect(queue.send).toHaveBeenCalledTimes(1);
+    expect(queue.send).toHaveBeenCalledWith(
+      { workflow_run_id: workflowId, task_id: taskIds.researcher },
+      { contentType: "json" },
+    );
+    const queuedEvents = assignmentEvents.filter(event => event.eventType === "task.queued");
+    expect(queuedEvents).toHaveLength(3);
+    expect(queuedEvents.every(event => event.payload.assignment_status === "reserved"
+      && event.payload.capacity_reserved === true && typeof event.payload.agent_id === "string")).toBe(true);
+  });
   it("proxies authenticated file requests to private storage without dropping the bearer token", async () => {
     const upstreamFetch = vi.fn(async (_request: Request) => new Response(JSON.stringify({ files: [] }), {
       status: 200,
