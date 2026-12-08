@@ -85,8 +85,8 @@ export async function recordWorkflowTokenUsage(sql: ExecutionSql, input: TokenUs
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
       select f.user_id, 'system', 'workflow.budget_exceeded', 'workflow_run', f.id::text,
-        jsonb_build_object('task_id', ${input.taskId}::uuid, 'attempt_tokens', ${total},
-          'input_tokens', ${input.inputTokens}, 'output_tokens', ${input.outputTokens},
+        jsonb_build_object('task_id', ${input.taskId}::uuid, 'attempt_tokens', ${total}::integer,
+          'input_tokens', ${input.inputTokens}::integer, 'output_tokens', ${input.outputTokens}::integer,
           'cancelled_approval_count', (select count(*) from cancelled_approvals))
       from budget_failed f returning id
     ), event as (
@@ -95,7 +95,7 @@ export async function recordWorkflowTokenUsage(sql: ExecutionSql, input: TokenUs
       )
       select f.user_id, f.id, ${input.taskId}::uuid, 'workflow.failed',
         'Workflow stopped because its execution token budget or deadline was exceeded',
-        jsonb_build_object('task_id', ${input.taskId}, 'attempt_tokens', ${total}),
+        jsonb_build_object('task_id', ${input.taskId}::uuid, 'attempt_tokens', ${total}::integer),
         'workflow.failed:budget:' || f.id::text || ':' || f.manual_retry_count::text
       from budget_failed f
       on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
