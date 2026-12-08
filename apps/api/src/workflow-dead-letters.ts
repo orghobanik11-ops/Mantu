@@ -28,7 +28,7 @@ export async function listWorkflowDeadLetters(sql: DeadLetterSql, ownerUserId: s
             and handoff.status in ('pending','dispatched','failed','expired'))
         and not exists (select 1 from public.agent_tasks terminal
           where terminal.workflow_run_id = workflow.id
-            and terminal.status in ('failed','cancelled') and terminal.deadline_at <= now())
+            and terminal.status in ('failed','cancelled') and coalesce(terminal.deadline_at, workflow.deadline_at) <= now())
       ) as retryable
     from public.agent_tasks task
     inner join public.workflow_runs workflow on workflow.id = task.workflow_run_id
@@ -53,7 +53,7 @@ export async function retryWorkflowDeadLetter(
   }
   return sql`
     with eligible as materialized (
-      select workflow.id, workflow.user_id
+      select workflow.id, workflow.user_id, workflow.deadline_at as workflow_deadline_at
       from public.workflow_runs workflow
       inner join public.agent_tasks failed on failed.workflow_run_id = workflow.id
       where workflow.user_id = ${input.ownerUserId}::uuid
@@ -83,11 +83,12 @@ export async function retryWorkflowDeadLetter(
     ), reset_tasks as (
       update public.agent_tasks task
       set status = 'queued', retry_count = 0, started_at = null, completed_at = null,
+          deadline_at = coalesce(task.deadline_at, eligible.workflow_deadline_at),
           error_report = null, output = null, lease_token = null, lease_expires_at = null
       from eligible
       where task.workflow_run_id = eligible.id
         and task.status in ('failed','cancelled')
-        and task.deadline_at > now()
+        and coalesce(task.deadline_at, eligible.workflow_deadline_at) > now()
       returning task.id, task.workflow_run_id
     ), reopened as (
       update public.workflow_runs workflow
