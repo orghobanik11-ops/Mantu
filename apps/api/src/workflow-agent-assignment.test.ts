@@ -35,6 +35,9 @@ describe("atomic specialist agent capacity assignment", () => {
     expect(calls[0].query).toContain("agent.active_task_count < case");
     expect(calls[0].query).toContain("manifest,maxConcurrentTasks");
     expect(calls[0].query).toContain("manifest,priority");
+    expect(calls[0].query).toContain("active_task_count::numeric / case");
+    expect(calls[0].query).toContain("last_assigned_at asc nulls first");
+    expect(calls[0].query).toContain("last_assigned_at = now()");
     expect(calls[0].query).toContain("for update of agent skip locked");
     expect(calls[0].query).toContain("set active_task_count = agent.active_task_count + 1");
     expect(calls[0].query).toContain("capacity_reserved");
