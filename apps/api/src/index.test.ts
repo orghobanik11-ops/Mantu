@@ -22,6 +22,17 @@ vi.mock("@mantu/ai-router", () => ({
 }));
 vi.mock("@mantu/orchestrator", () => ({
   assessTask: vi.fn(),
+  createMasterWorkflowBlueprint: vi.fn(() => ({
+    profile: { category: "conversation", complexity: "low", maxParallelAgents: 1, requiresReview: false },
+    specialistTypes: [],
+    plan: {
+      category: "conversation",
+      complexity: "low",
+      suggested_parallel_capacity: 1,
+      review_required: false,
+      tasks: [{ id: "master_brain", agent_type: "master_brain", name: "Master Brain synthesis", status: "queued", depends_on: [] }],
+    },
+  })),
   masterBrainSystemPrompt: vi.fn(() => "Master Brain"),
   specialistAgentTypes: vi.fn(() => []),
 }));
