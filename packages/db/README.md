@@ -18,3 +18,6 @@ Versioned SQL migrations live in `packages/db/migrations/`. Apply them explicitl
 - `0007_workflow_approval_moderate_risk.sql` allows owner approval gates for moderate-risk tools as well as high/critical actions.
 - `0008_memory_tool_idempotency.sql` adds owner-scoped idempotency for agent memory writes.
 - Apply and verify on the staging branch first. Production migration requires a separate reviewed release and explicit owner approval.
+
+
+- `0009_workflow_approval_action_payload.sql`: persists the exact immutable JSON action arguments for owner review; existing historical approvals receive an empty-object default. The action digest remains the integrity binding.
