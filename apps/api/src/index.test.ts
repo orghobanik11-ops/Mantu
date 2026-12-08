@@ -54,6 +54,14 @@ vi.mock("@mantu/orchestrator", () => {
       };
     }),
     masterBrainSystemPrompt: vi.fn(() => "Master Brain"),
+    validateAgentManifest: vi.fn((value: any) => {
+      if (!value || typeof value.id !== "string") throw new Error("agent_manifest_invalid");
+    }),
+    validateToolPermissionPolicy: vi.fn((value: any) => {
+      if (!value || !Array.isArray(value.allowedTools) || !["safe", "moderate", "high", "critical"].includes(value.maxRisk)) {
+        throw new Error("agent_tool_policy_invalid");
+      }
+    }),
   };
 });
 vi.mock("./engineering-dispatcher.js", () => ({ processEngineeringOutbox: vi.fn() }));
@@ -853,6 +861,64 @@ describe("Owner-scoped workflow cancellation", () => {
     ), { DATABASE_URL: "postgres://test" } as any);
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: "workflow_not_cancellable", status: "completed" });
+  });
+});
+
+describe("Owner-scoped persistent agent registry API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("registers a validated agent and stores its deny-by-default tool policy", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const agent = { id: "99999999-9999-4999-8999-999999999999", name: "Custom Researcher", agent_type: "researcher", enabled: true };
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" "); queries.push(query);
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("insert into public.agents")) return [agent];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const manifest = { id: "researcher", displayName: "Custom Researcher", version: "1.0.0", description: "Researches with citations", capabilities: ["research"], allowedTools: ["web.search"], availability: "enabled", maxConcurrentTasks: 2, priority: 100 };
+    const response = await worker.fetch(new Request("https://mantu.test/agents", {
+      method: "POST", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ manifest, toolPolicy: { allowedTools: ["web.search"], deniedTools: [], approvalRequiredTools: [], maxRisk: "moderate" } }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(201);
+    expect((await response.json() as any).agent.agent_type).toBe("researcher");
+    expect(queries[1]).toContain("insert into public.agents");
+    expect(queries[1]).toContain("user_id");
+  });
+
+  it("rejects a tool policy that exceeds the manifest allowlist", async () => {
+    const manifest = { id: "researcher", displayName: "Researcher", version: "1.0", description: "Research", capabilities: ["research"], allowedTools: ["web.search"], availability: "enabled", maxConcurrentTasks: 1, priority: 1 };
+    const response = await worker.fetch(new Request("https://mantu.test/agents", {
+      method: "POST", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ manifest, toolPolicy: { allowedTools: ["shell.exec"], maxRisk: "safe" } }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "tool_policy_exceeds_agent_manifest" });
+  });
+
+  it("updates only an agent owned by the authenticated user", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" "); queries.push(query);
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const manifest = { id: "researcher", displayName: "Researcher", version: "1.0", description: "Research", capabilities: ["research"], allowedTools: [], availability: "enabled", maxConcurrentTasks: 1, priority: 1 };
+    const response = await worker.fetch(new Request("https://mantu.test/agents/99999999-9999-4999-8999-999999999999", {
+      method: "PATCH", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ manifest, toolPolicy: { allowedTools: [], maxRisk: "safe" } }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(404);
+    expect(queries[1]).toContain("where id =");
+    expect(queries[1]).toContain("and user_id =");
   });
 });
 
