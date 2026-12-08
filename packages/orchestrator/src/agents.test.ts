@@ -135,6 +135,17 @@ describe("bounded agent handoffs", () => {
     expect(() => parseAgentHandoff({ ...handoff, payload: [] }, 10_000)).toThrow(/payload/);
     expect(() => parseAgentHandoff({ ...handoff, payload: { data: "x".repeat(33_000) } }, 10_000)).toThrow(/too_large/);
   });
+  it("preserves bounded evidence references and rejects duplicates or unsafe references", () => {
+    const handoff = createAgentHandoff({ ...base, evidenceRefs: ["task:source-1", "artifact:sha256-abc123"] }, { now: 10_000 });
+    expect(handoff.evidenceRefs).toEqual(["task:source-1", "artifact:sha256-abc123"]);
+    expect(parseAgentHandoff(handoff, 10_001).evidenceRefs).toEqual(handoff.evidenceRefs);
+    expect(() => parseAgentHandoff({ ...handoff, evidenceRefs: ["task:source-1", "task:source-1"] }, 10_001))
+      .toThrow(/evidence_refs/);
+    expect(() => parseAgentHandoff({ ...handoff, evidenceRefs: ["javascript:alert(1)"] }, 10_001))
+      .toThrow(/evidence_refs/);
+    expect(() => parseAgentHandoff({ ...handoff, evidenceRefs: Array.from({ length: 51 }, (_, i) => "ref:" + i) }, 10_001))
+      .toThrow(/evidence_refs/);
+  });
   it("rejects invalid timestamps and zero-length expiry", () => {
     const handoff = createAgentHandoff(base, { now: 10_000 });
     expect(() => parseAgentHandoff({ ...handoff, createdAt: Number.NaN }, 10_000)).toThrow(/timestamp/);
