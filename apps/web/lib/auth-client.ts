@@ -1,6 +1,7 @@
 import { createAuthClient } from "@neon/auth";
+import type { VanillaBetterAuthClient } from "@neon/auth/types";
 
-type BrowserAuthClient = ReturnType<typeof createAuthClient>;
+type BrowserAuthClient = VanillaBetterAuthClient;
 
 let browserAuthClient: BrowserAuthClient | undefined;
 
