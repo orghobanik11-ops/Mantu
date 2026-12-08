@@ -3,7 +3,7 @@ import { normalizeModelRequest, type ModelToolCall, type ModelToolDefinition } f
 export type ProviderName = "gemini" | "xai" | "openrouter";
 type KVStore = { get(key: string): Promise<string | null>; put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>; delete(key: string): Promise<void> };
 export type RouterEnv = { [key: string]: string | KVStore | undefined; KEY_HEALTH?: KVStore; XAI_API_ENABLED?: string };
-export type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string; name?: string; tool_call_id?: string; tool_calls?: ModelToolCall[] };
+export type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string; name?: string; tool_call_id?: string; tool_calls?: ModelToolCall[]; provider_message?: Record<string, unknown> };
 export type RouteRequest = {
   messages: ChatMessage[];
   model?: string;
@@ -58,6 +58,9 @@ function geminiContents(messages: ChatMessage[]) {
     if (m.role === "tool") {
       return { role: "user", parts: [{ functionResponse: { name: m.name, response: parseToolResult(m.content) } }] };
     }
+    if (m.role === "assistant" && m.provider_message && Array.isArray(m.provider_message.parts)) {
+      return { role: "model", parts: m.provider_message.parts };
+    }
     if (m.role === "assistant" && m.tool_calls?.length) {
       return {
         role: "model",
@@ -99,15 +102,18 @@ async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: n
     },
     body: JSON.stringify({
       model: route.model,
-      messages: input.messages.map(message => message.role === "assistant" && message.tool_calls?.length
-        ? {
-            ...message,
-            tool_calls: message.tool_calls.map(call => ({
-              id: call.id, type: "function",
-              function: { name: call.name, arguments: JSON.stringify(call.arguments) },
-            })),
-          }
-        : message),
+      messages: input.messages.map(message => {
+        const { provider_message: _providerMessage, ...wireMessage } = message;
+        return message.role === "assistant" && message.tool_calls?.length
+          ? {
+              ...wireMessage,
+              tool_calls: message.tool_calls.map(call => ({
+                id: call.id, type: "function",
+                function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+              })),
+            }
+          : wireMessage;
+      }),
       ...(input.tools?.length ? { tools: input.tools.map(tool => ({
         type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters },
       })), tool_choice: "auto" } : {}),
@@ -243,6 +249,8 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       return {
         provider: route.provider, model: actualModel, content, request_id: providerRequestId,
         tool_calls: toolCalls,
+        ...(route.provider === "gemini" && toolCalls.length && payload.candidates?.[0]?.content
+          ? { provider_message: payload.candidates[0].content as Record<string, unknown> } : {}),
         usage: {
           input_tokens: normalizeTokens(rawUsage.prompt_tokens ?? rawUsage.promptTokenCount),
           output_tokens: normalizeTokens(rawUsage.completion_tokens ?? rawUsage.candidatesTokenCount),
