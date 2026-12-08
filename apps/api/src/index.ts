@@ -1391,7 +1391,7 @@ export default {
               returning workflow_run_id
             ), failed_workflow as (
               update public.workflow_runs
-              set status = 'failed', completed_at = now()
+              set status = 'failed', completed_at = coalesce(completed_at, now())
               where id = ${workflow_run_id}::uuid
                 and status in ('queued', 'running', 'failed')
                 and (status = 'failed' or exists (select 1 from failed_tasks))
@@ -1418,6 +1418,7 @@ export default {
                   'cancelled_approval_count', (select count(*) from cancelled_approvals),
                   'failed_handoff_count', (select count(*) from failed_handoffs))
               from failed_workflow
+              where exists (select 1 from failed_tasks)
               returning id
             )
             select id, user_id from failed_workflow
