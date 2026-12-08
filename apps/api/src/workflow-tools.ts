@@ -107,6 +107,17 @@ export function workflowToolPolicy(agentConfig: unknown, agentType: string): Too
   return policy;
 }
 
+export function workflowToolApprovalRequired(agentConfig: unknown, agentType: string, toolName: string): boolean {
+  const definition = TOOL_CATALOG.find(tool => tool.name === toolName);
+  if (!definition || (agentType === "reviewer" && definition.risk !== "safe")) return false;
+  try {
+    const decision = authorizeAgentTool(workflowToolPolicy(agentConfig, agentType), definition.name, definition.risk);
+    return decision.allowed && (decision.requiresApproval || definition.risk === "moderate");
+  } catch {
+    return false;
+  }
+}
+
 export function availableWorkflowTools(agentConfig: unknown, agentType: string): ModelToolDefinition[] {
   try {
     const policy = workflowToolPolicy(agentConfig, agentType);
@@ -170,7 +181,7 @@ export async function executeWorkflowToolCall(
   catch (error) { return { content: JSON.stringify({ error: error instanceof Error ? error.message : "tool_arguments_invalid" }), pause: false }; }
   const idempotencyKey = await toolIdempotencyKey(context.taskId, definition.name, args);
 
-  if (decision.requiresApproval) {
+  if (decision.requiresApproval || definition.risk === "moderate") {
     const summary = definition.name === "memory.save"
       ? `Save a memory in category ${String(args.category)}`
       : definition.name === "workflow.handoff"
