@@ -1166,13 +1166,13 @@ export default {
               messages: [
                 {
                   role: "system",
-                  content: [typeof reviewerRows[0].system_prompt === "string" ? reviewerRows[0].system_prompt.trim() : "", "You are Mantu's independent Reviewer Agent. Compare the draft with the exact user request and the specialist evidence. Validate completeness, factual consistency, safety, and whether each important claim is supported. Never claim a task, source check, or action was completed unless evidence in the supplied outputs proves it. For factual claims supported by specialist outputs, cite the supporting role and task name inline as [role: task_name]. Put unsupported or unverified claims in unverified_claims and clearly qualify them in final_answer. Return ONLY one JSON object with keys: decision (approved|revised|needs_attention), final_answer (the best user-facing answer), concerns (array of unresolved issues), unverified_claims (array of claims not independently verified). Use revised when you corrected the draft; needs_attention when material issues remain. Do not include hidden reasoning or chain-of-thought."].filter(Boolean).join("\n\n"),
+                  content: WORKFLOW_REVIEWER_SYSTEM_PROMPT,
                 },
                 { role: "user", content: `USER REQUEST:\n${body.message.trim()}\n\nMASTER BRAIN DRAFT:\n${result.content}` },
               ],
             });
             finalContent = review.content;
-            finalProvider = review.provider;
+            finalProvider = review.provider as ProviderName;
             finalModel = review.model;
             totalInputTokens += review.usage.input_tokens;
             totalOutputTokens += review.usage.output_tokens;
@@ -1608,14 +1608,16 @@ export default {
                     and status not in ('completed','failed','cancelled')
                   order by created_at desc limit 1
                 `;
-                await env.TASK_QUEUE.send({
-                  workflow_run_id,
-                  task_id: resumed.sourceTaskId,
-                  ...(reviewerForResume[0]?.id ? { reviewer_task_id: String(reviewerForResume[0].id) } : {}),
-                }, { contentType: "json" });
-                await markWorkflowHandoffDispatched(sql, {
-                  ownerUserId: String(task.user_id), handoffId: resumed.handoffId, delivery: "source",
-                });
+                if (env.TASK_QUEUE) {
+                  await env.TASK_QUEUE.send({
+                    workflow_run_id,
+                    task_id: resumed.sourceTaskId,
+                    ...(reviewerForResume[0]?.id ? { reviewer_task_id: String(reviewerForResume[0].id) } : {}),
+                  }, { contentType: "json" });
+                  await markWorkflowHandoffDispatched(sql, {
+                    ownerUserId: String(task.user_id), handoffId: resumed.handoffId, delivery: "source",
+                  });
+                }
               } catch {
                 // Scheduled handoff recovery retries source delivery.
               }
@@ -1718,7 +1720,7 @@ export default {
             continue;
           }
           draftContent = masterResult.content;
-          finalProvider = masterResult.provider;
+          finalProvider = masterResult.provider as ProviderName;
           finalModel = masterResult.model;
           fallbackCount = masterResult.fallback_count;
           inputTokens = masterResult.usage.input_tokens;
@@ -1808,7 +1810,7 @@ export default {
             }
             const parsedReview = parseWorkflowReview(review.content, draftContent);
             finalContent = parsedReview.finalAnswer;
-            finalProvider = review.provider;
+            finalProvider = review.provider as ProviderName;
             finalModel = review.model;
             fallbackCount += review.fallback_count;
             inputTokens += review.usage.input_tokens;
