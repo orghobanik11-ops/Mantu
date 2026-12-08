@@ -36,8 +36,8 @@ begin
       new.config := jsonb_set(new.config, '{toolPolicy}',
         policy || jsonb_build_object('version', 1, 'updatedAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')), true);
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
-      values (new.user_id, 'user', 'agent.tool_policy.created', 'agent', new.id::text,
-        jsonb_build_object('previous_policy_version', null, 'policy_version', 1, 'agent_type', new.agent_type));
+      values (new.user_id, case when new.user_id is null then 'system' else 'user' end, 'agent.tool_policy.created', 'agent', new.id::text,
+        jsonb_build_object('previous_policy_version', null, 'policy_version', 1, 'agent_type', new.agent_type, 'owner_user_id', new.user_id));
     end if;
     return new;
   end if;
@@ -57,7 +57,7 @@ begin
     new.config := jsonb_set(new.config, '{toolPolicy}',
       policy || jsonb_build_object('version', next_version, 'updatedAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')), true);
     insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
-    values (new.user_id, 'user', 'agent.tool_policy.updated', 'agent', new.id::text,
+    values (new.user_id, case when new.user_id is null then 'system' else 'user' end, 'agent.tool_policy.updated', 'agent', new.id::text,
       jsonb_build_object('previous_policy_version', previous_version, 'policy_version', next_version, 'agent_type', new.agent_type));
   end if;
   return new;
