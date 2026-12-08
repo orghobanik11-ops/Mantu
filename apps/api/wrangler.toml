@@ -71,6 +71,9 @@ binding = "LOADER"
 [env.staging]
 name = "mantu-staging"
 
+[[env.staging.worker_loaders]]
+binding = "LOADER"
+
 [env.staging.vars]
 XAI_API_ENABLED = "false"
 LEARNING_AUTORUN_ENABLED = "false"
