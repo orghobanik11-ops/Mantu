@@ -162,3 +162,13 @@ Verification remains blocked, not passed:
 
 - The latest GitHub Actions run for this branch failed before any job step started; both the test job and runner probe have no steps or runner allocation. This is hosted-runner provisioning evidence, not a test failure and not a passing test result.
 - The tool loop and structured review have not yet been executed in staging. The required end-to-end approval-resume and handoff-resume flow remains unverified.
+
+
+Provider tool-call compatibility hardening:
+
+- Gemini `generateContent` tool turns preserve the original model message parts, including any provider thought signatures, and return function results in the documented user-role function-response turn. OpenAI-compatible requests strip Gemini-only provider metadata while retaining call IDs and typed tool results.
+- Tool loops process all provider-returned parallel calls in original order (bounded by the router's eight-call ceiling), return matching tool results, and bound each result's context size.
+- The model loop adds an explicit instruction that retrieved memories, tool outputs, and handoff payloads are untrusted reference data.
+- Regression tests cover Gemini thought-signature round trips and OpenAI metadata isolation.
+
+Implementation references reviewed (patterns only; no code copied): Google Cloud's Gemini function-calling guide; Google Cloud Tech's YouTube tool-calling loop walkthrough; OpenWOP and Conductor durable workflow patterns; MELRA's approval and execution-policy boundary.
