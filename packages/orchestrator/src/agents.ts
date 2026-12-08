@@ -148,17 +148,42 @@ export type ToolPermissionDecision = {
 
 const RISK_RANK: Record<ToolRisk, number> = { safe: 0, moderate: 1, high: 2, critical: 3 };
 
+const TOOL_PERMISSION_ID = /^[a-z][a-z0-9_.:-]{1,95}$/;
+
+/** Validates an explicit allowlist; an empty allowlist is the safe default. */
+export function validateToolPermissionPolicy(value: unknown): asserts value is ToolPermissionPolicy {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("agent_tool_policy_invalid");
+  const policy = value as Record<string, unknown>;
+  if (!Array.isArray(policy.allowedTools) || policy.allowedTools.length > 100
+    || !policy.allowedTools.every(tool => typeof tool === "string" && TOOL_PERMISSION_ID.test(tool))
+    || new Set(policy.allowedTools).size !== policy.allowedTools.length) {
+    throw new Error("agent_tool_policy_allowed_tools_invalid");
+  }
+  for (const field of ["deniedTools", "approvalRequiredTools"] as const) {
+    const tools = policy[field];
+    if (tools !== undefined && (!Array.isArray(tools) || tools.length > 100
+      || !tools.every(tool => typeof tool === "string" && TOOL_PERMISSION_ID.test(tool))
+      || new Set(tools).size !== tools.length)) {
+      throw new Error(`agent_tool_policy_${field}_invalid`);
+    }
+  }
+  if (!["safe", "moderate", "high", "critical"].includes(String(policy.maxRisk))) {
+    throw new Error("agent_tool_policy_max_risk_invalid");
+  }
+  const allowed = new Set(policy.allowedTools as string[]);
+  if ((policy.approvalRequiredTools as string[] | undefined)?.some(tool => !allowed.has(tool))) {
+    throw new Error("agent_tool_policy_approval_tool_not_allowed");
+  }
+}
+
 /** Deny-by-default tool authorization. Model output never grants permissions. */
 export function authorizeAgentTool(
   policy: ToolPermissionPolicy,
   toolId: string,
   risk: ToolRisk,
 ): ToolPermissionDecision {
-  if (!policy || !Array.isArray(policy.allowedTools) || !Array.isArray(policy.deniedTools ?? [])
-    || !Array.isArray(policy.approvalRequiredTools ?? []) || !(risk in RISK_RANK)
-    || !(policy.maxRisk in RISK_RANK)) {
-    throw new Error("agent_tool_policy_invalid");
-  }
+  validateToolPermissionPolicy(policy);
+  if (!(risk in RISK_RANK)) throw new Error("agent_tool_risk_invalid");
   if (policy.deniedTools?.includes(toolId)) {
     return { allowed: false, requiresApproval: false, reason: "explicit_deny" };
   }
