@@ -1061,6 +1061,36 @@ describe("Owner-scoped persistent agent registry API", () => {
     expect(await response.json()).toEqual({ error: "tool_policy_exceeds_agent_manifest" });
   });
 
+  it("increments tool policy versions and writes an owner-scoped audit record on update", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const agentId = "99999999-9999-4999-8999-999999999999";
+    const updatedAgent = {
+      id: agentId, name: "Researcher", agent_type: "researcher", enabled: true,
+      config: { toolPolicy: { allowedTools: ["web.search"], deniedTools: [], approvalRequiredTools: [], maxRisk: "moderate", version: 2, updatedAt: "2026-12-08T13:00:00.000Z" } },
+    };
+    const queries: Array<{ query: string; values: unknown[] }> = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" "); queries.push({ query, values });
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("update public.agents agent")) return [updatedAgent];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const manifest = { id: "researcher", displayName: "Researcher", version: "1.0", description: "Research", capabilities: ["research"], allowedTools: ["web.search"], availability: "enabled", maxConcurrentTasks: 2, priority: 50 };
+    const response = await worker.fetch(new Request(`https://mantu.test/agents/${agentId}`, {
+      method: "PATCH", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ manifest, toolPolicy: { allowedTools: ["web.search"], deniedTools: [], approvalRequiredTools: [], maxRisk: "moderate" } }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    const body = await response.json() as any;
+    expect(response.status).toBe(200);
+    expect(body.agent.config.toolPolicy.version).toBe(2);
+    expect(queries[1].query).toContain("current.previous_policy_version");
+    expect(queries[1].query).toContain("agent.tool_policy.updated");
+    expect(queries[1].query).toContain("previous_policy_version");
+    expect(queries[1].query).toContain("updatedAt");
+    expect(queries[1].values).toContain(agentId);
+    expect(queries[1].values).toContain(ownerId);
+  });
   it("returns owner-scoped queue-aware agent load metrics", async () => {
     const ownerId = "33333333-3333-4333-8333-333333333333";
     const agent = {
