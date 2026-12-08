@@ -1028,9 +1028,9 @@ describe("Owner-scoped persistent agent registry API", () => {
   it("registers a validated agent and stores its deny-by-default tool policy", async () => {
     const ownerId = "33333333-3333-4333-8333-333333333333";
     const agent = { id: "99999999-9999-4999-8999-999999999999", name: "Custom Researcher", agent_type: "researcher", enabled: true };
-    const queries: string[] = [];
-    const sql = vi.fn(async (strings: TemplateStringsArray) => {
-      const query = strings.join(" "); queries.push(query);
+    const queries: Array<{ query: string; values: unknown[] }> = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" "); queries.push({ query, values });
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
       if (query.includes("insert into public.agents")) return [agent];
       return [];
@@ -1043,8 +1043,12 @@ describe("Owner-scoped persistent agent registry API", () => {
     }), { DATABASE_URL: "postgres://test" } as any);
     expect(response.status).toBe(201);
     expect((await response.json() as any).agent.agent_type).toBe("researcher");
-    expect(queries[1]).toContain("insert into public.agents");
-    expect(queries[1]).toContain("user_id");
+    expect(queries[1].query).toContain("insert into public.agents");
+    expect(queries[1].query).toContain("user_id");
+    expect(queries[1].query).toContain("agent.tool_policy.created");
+    const storedConfig = JSON.parse(String(queries[1].values[6]));
+    expect(storedConfig.toolPolicy.version).toBe(1);
+    expect(Number.isFinite(Date.parse(storedConfig.toolPolicy.updatedAt))).toBe(true);
   });
 
   it("rejects a tool policy that exceeds the manifest allowlist", async () => {
