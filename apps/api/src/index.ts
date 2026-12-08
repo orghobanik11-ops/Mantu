@@ -1403,6 +1403,7 @@ export default {
                 and workflow.id = ${workflow_run_id}::uuid
                 and workflow.status in ('queued', 'running') and task.status = 'running'
                 and task.lease_token = ${leaseToken}::uuid
+                and task.lease_expires_at > now()
               returning task.id
             ), usage_insert as (
               insert into public.model_usage (user_id, workflow_run_id, provider, model_id, input_tokens, output_tokens, success)
@@ -1619,6 +1620,7 @@ export default {
               and workflow.status in ('queued', 'running')
               and task.status in ('running', 'reviewing')
               and task.lease_token = ${leaseToken}::uuid
+              and task.lease_expires_at > now()
             returning task.id
           ), workflow_completed as (
             update public.workflow_runs
@@ -1661,6 +1663,7 @@ export default {
               and ${Boolean(reviewer_task_id)}
               and status in ('running', 'reviewing')
               and lease_token = ${reviewerLeaseToken ?? null}::uuid
+              and lease_expires_at > now()
               and exists (select 1 from workflow_completed)
             returning id
           )
