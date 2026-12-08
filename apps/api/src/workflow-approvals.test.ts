@@ -104,6 +104,9 @@ describe("durable workflow approvals", () => {
     expect(calls[0].query).toContain("expires_at > now()");
     expect(calls[0].query).toContain("insert into public.audit_logs");
     expect(calls[0].query).toContain("workflow_approval.approved");
+    expect(calls[0].query).toContain("task_transition");
+    expect(calls[0].query).toContain("status = 'waiting_approval'");
+    expect(calls[0].query).toContain("then 'queued' else 'failed'");
     expect(calls[0].values).toContain(owner);
   });
 
