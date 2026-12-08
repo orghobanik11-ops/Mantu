@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { parseWorkflowReview } from "./workflow-review.js";
+import { parseWorkflowReview, WORKFLOW_REVIEWER_SYSTEM_PROMPT } from "./workflow-review.js";
 
 describe("parseWorkflowReview", () => {
+  it("requires the exact structured JSON decision contract", () => {
+    expect(WORKFLOW_REVIEWER_SYSTEM_PROMPT).toContain("Return ONLY one valid JSON object");
+    expect(WORKFLOW_REVIEWER_SYSTEM_PROMPT).toContain("decision, final_answer, concerns, unverified_claims");
+    expect(WORKFLOW_REVIEWER_SYSTEM_PROMPT).toContain("needs_attention");
+    expect(WORKFLOW_REVIEWER_SYSTEM_PROMPT).toContain("Do not reveal private reasoning");
+  });
   it("parses an approval with bounded concerns and unverified claims", () => {
     expect(parseWorkflowReview(JSON.stringify({
       decision: "approved", final_answer: "Final answer", concerns: [], unverified_claims: ["Claim not independently verified"],
