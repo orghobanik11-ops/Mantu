@@ -591,11 +591,20 @@ export default {
             set status = 'cancelled', completed_at = now()
             from owned_run r
             where w.id = r.id and exists (select 1 from audit)
-            returning w.id, w.status, w.completed_at
+            returning w.id, w.user_id, w.status, w.completed_at
           )
-          select id, status, completed_at from updated
+          select id, user_id, status, completed_at from updated
         `;
-        if (cancelled.length) return json({ workflow: cancelled[0] });
+        if (cancelled.length) {
+          try {
+            await recordWorkflowEvent(sql, {
+              ownerUserId: String(cancelled[0].user_id), workflowRunId: String(cancelled[0].id),
+              eventType: "workflow.cancelled", message: "Workflow cancelled by owner",
+              idempotencyKey: `workflow.cancelled:${String(cancelled[0].id)}`,
+            });
+          } catch { /* Cancellation and audit state remain authoritative. */ }
+          return json({ workflow: cancelled[0] });
+        }
         const owned = await sql`
           select w.status from public.workflow_runs w
           inner join public.app_users u on u.id = w.user_id
