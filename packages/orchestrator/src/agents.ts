@@ -138,6 +138,8 @@ export type ToolPermissionPolicy = {
   deniedTools?: string[];
   approvalRequiredTools?: string[];
   maxRisk: ToolRisk;
+  version?: number;
+  updatedAt?: string;
 };
 
 export type ToolPermissionDecision = {
@@ -169,6 +171,12 @@ export function validateToolPermissionPolicy(value: unknown): asserts value is T
   }
   if (!["safe", "moderate", "high", "critical"].includes(String(policy.maxRisk))) {
     throw new Error("agent_tool_policy_max_risk_invalid");
+  }
+  if (policy.version !== undefined && (!Number.isSafeInteger(policy.version) || (policy.version as number) < 1 || (policy.version as number) > 1_000_000)) {
+    throw new Error("agent_tool_policy_version_invalid");
+  }
+  if (policy.updatedAt !== undefined && (typeof policy.updatedAt !== "string" || !Number.isFinite(Date.parse(policy.updatedAt)))) {
+    throw new Error("agent_tool_policy_updated_at_invalid");
   }
   const allowed = new Set(policy.allowedTools as string[]);
   if ((policy.approvalRequiredTools as string[] | undefined)?.some(tool => !allowed.has(tool))) {
