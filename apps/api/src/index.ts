@@ -1280,7 +1280,8 @@ export default {
         const tasks = await sql`
           with candidate as (
             select t.id, t.status as previous_status, t.input, t.output, w.user_id, w.conversation_id,
-                   agent.system_prompt as agent_system_prompt, agent.config as agent_config
+                   agent.system_prompt as agent_system_prompt, agent.config as agent_config,
+                   t.retry_count, t.max_attempts, t.deadline_at, w.deadline_at as workflow_deadline_at
             from public.agent_tasks t
             inner join public.workflow_runs w on w.id = t.workflow_run_id
             left join public.agents agent on agent.id = t.agent_id
@@ -1288,18 +1289,23 @@ export default {
             where t.id = ${task_id}::uuid
               and w.id = ${workflow_run_id}::uuid
               and w.status in ('queued', 'running')
+              and w.deadline_at > now() and t.deadline_at > now()
+              and t.retry_count < t.max_attempts
+              and w.tokens_used < w.max_total_tokens
               and t.status in ('queued', 'reviewing')
             for update of t skip locked
           )
           update public.agent_tasks as t
           set status = 'running',
               started_at = coalesce(t.started_at, now()),
-              retry_count = t.retry_count + 1
+              retry_count = t.retry_count + 1,
+              lease_token = gen_random_uuid(),
+              lease_expires_at = least(now() + interval '15 minutes', candidate.deadline_at, candidate.workflow_deadline_at)
           from candidate
           where t.id = candidate.id
           returning t.id, candidate.previous_status, candidate.input, candidate.output,
                     candidate.user_id, candidate.conversation_id, candidate.agent_system_prompt, candidate.agent_config,
-                    t.retry_count
+                    t.retry_count, t.lease_token
         `;
         if (!tasks.length) {
           const existing = await sql`
