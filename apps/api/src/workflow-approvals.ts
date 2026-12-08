@@ -178,6 +178,10 @@ export async function expireWorkflowApprovals(sql: ApprovalSql, batchSize = 100)
       from failed_tasks f where w.id = f.workflow_run_id and w.user_id = f.owner_user_id
         and w.status in ('queued','running')
       returning w.id
+    ), failed_handoffs as (
+      update public.workflow_handoffs h set status = 'failed', completed_at = now()
+      from stopped_runs w where h.workflow_run_id = w.id and h.status in ('pending','dispatched')
+      returning h.id
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
       select f.owner_user_id, 'system', 'workflow_approval.expired', 'workflow_approval', f.approval_id::text,
@@ -273,6 +277,10 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
       from updated u where u.status = 'rejected' and w.id = u.workflow_run_id
         and w.user_id = u.owner_user_id and w.status in ('queued','running')
       returning w.id
+    ), failed_handoffs as (
+      update public.workflow_handoffs h set status = 'failed', completed_at = now()
+      from stopped_workflows w where h.workflow_run_id = w.id and h.status in ('pending','dispatched')
+      returning h.id
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
       select u.owner_user_id, 'user',
