@@ -37,7 +37,7 @@ describe("typed durable agent handoffs", () => {
     expect(result).toMatchObject({ id: handoffRow, targetTaskId: targetTask, status: "pending" });
     expect(calls[0].query).toContain("s.lease_token");
     expect(calls[0].query).toContain("s.lease_expires_at > now()");
-    expect(calls[0].query).toContain("a.enabled = true");
+    expect(calls[0].query).toContain("candidate.enabled = true");
     expect(calls[0].query).toContain("maxConcurrentTasks");
     expect(calls[0].query).toContain("active_task_count = a.active_task_count + 1");
     expect(calls[0].query).toContain("for update of candidate skip locked");
