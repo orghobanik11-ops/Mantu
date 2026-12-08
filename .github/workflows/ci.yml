@@ -12,6 +12,14 @@ on:
     branches: [main, "architecture/two-brain-foundation", "phase-1/**", "phase-2/**"]
 
 jobs:
+  runner-probe:
+    runs-on: ubuntu-slim
+    steps:
+      - name: Confirm hosted runner provisioning
+        run: |
+          echo "GitHub-hosted runner provisioned"
+          node --version
+
   test:
     runs-on: ubuntu-latest
     steps:
