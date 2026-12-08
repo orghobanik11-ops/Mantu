@@ -16,4 +16,5 @@ Versioned SQL migrations live in `packages/db/migrations/`. Apply them explicitl
 - `0005_workflow_execution_leases.sql` adds adaptive deadlines, token ceilings, retry limits, and worker lease fields.
 - `0006_workflow_handoffs.sql` adds expiring, idempotent, typed agent-to-agent handoff records.
 - `0007_workflow_approval_moderate_risk.sql` allows owner approval gates for moderate-risk tools as well as high/critical actions.
+- `0008_memory_tool_idempotency.sql` adds owner-scoped idempotency for agent memory writes.
 - Apply and verify on the staging branch first. Production migration requires a separate reviewed release and explicit owner approval.
