@@ -85,7 +85,7 @@ export async function recordWorkflowTokenUsage(sql: ExecutionSql, input: TokenUs
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
       select f.user_id, 'system', 'workflow.budget_exceeded', 'workflow_run', f.id::text,
-        jsonb_build_object('task_id', ${input.taskId}, 'attempt_tokens', ${total},
+        jsonb_build_object('task_id', ${input.taskId}::uuid, 'attempt_tokens', ${total},
           'input_tokens', ${input.inputTokens}, 'output_tokens', ${input.outputTokens},
           'cancelled_approval_count', (select count(*) from cancelled_approvals))
       from budget_failed f returning id
