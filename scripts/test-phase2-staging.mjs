@@ -148,6 +148,8 @@ try {
   }
 
   const { events = [] } = await api(`/workflows/${created.workflow_run_id}/events`);
+  const { approvals: finalApprovals = [] } = await api("/approvals");
+  approvals = finalApprovals.filter(item => item.workflow_run_id === created.workflow_run_id);
   const approvalEvents = events.filter(event => event.event_type === "approval.requested");
   const handoffEvents = events.filter(event => event.event_type === "agent.handoff");
   if (approvalEvents.length < 2) throw new Error(`Expected both memory-save and handoff owner approvals; observed ${approvalEvents.length}.`);
