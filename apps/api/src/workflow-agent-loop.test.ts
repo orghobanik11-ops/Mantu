@@ -106,6 +106,45 @@ describe("runWorkflowAgent", () => {
     expect(persistedQuery).toContain("_approved_tool_history");
   });
 
+  it("replays an approved handoff after its target completes before continuing the source agent", async () => {
+    const resumeApprovedAction = {
+      approval_id: "00000000-0000-4000-8000-000000000006",
+      tool_id: "workflow.handoff",
+      action_digest: "b".repeat(64),
+      action_payload: { target_agent_type: "researcher", prompt: "Review the security findings" },
+    };
+    const firstSql = vi.fn(async () => [{ id: context.taskId }]);
+    const firstExecutor = vi.fn(async () => ({ content: '{"status":"dispatched"}', pause: true, reason: "handoff" as const }));
+    const firstModel = vi.fn();
+    const paused = await runWorkflowAgent({
+      messages: [{ role: "user", content: "Delegate the security review" }], agentType: "master_brain",
+      agentConfig: {}, toolContext: { ...context, sql: firstSql as never },
+      invokeModel: firstModel, recordUsage: vi.fn(async () => true),
+      executeToolCall: firstExecutor, resumeApprovedAction,
+    });
+    expect(paused.paused).toBe(true);
+    expect(paused.pauseReason).toBe("handoff");
+    expect(firstSql).not.toHaveBeenCalled();
+    expect(firstModel).not.toHaveBeenCalled();
+
+    let persistedQuery = "";
+    const secondSql = vi.fn(async (strings: TemplateStringsArray) => { persistedQuery = strings.join(" "); return [{ id: context.taskId }]; });
+    const secondExecutor = vi.fn(async () => ({ content: '{"status":"completed","findings":"three controls"}', pause: false }));
+    const resumedModel = vi.fn().mockResolvedValue(base({ content: "Security review complete." }));
+    const resumed = await runWorkflowAgent({
+      messages: [{ role: "user", content: "Delegate the security review" }], agentType: "master_brain",
+      agentConfig: {}, toolContext: { ...context, sql: secondSql as never },
+      invokeModel: resumedModel, recordUsage: vi.fn(async () => true),
+      executeToolCall: secondExecutor, resumeApprovedAction,
+    });
+    expect(resumed.paused).toBe(false);
+    expect(resumed.content).toBe("Security review complete.");
+    expect(secondExecutor).toHaveBeenCalledTimes(1);
+    expect(persistedQuery).toContain("_approved_tool_history");
+    const messages = resumedModel.mock.calls[0][0] as ChatMessage[];
+    expect(messages.some(message => message.role === "tool" && message.content.includes("three controls"))).toBe(true);
+  });
+
   it("does not execute tools after losing the task lease", async () => {
     const invokeModel = vi.fn().mockResolvedValue(base());
     const recordUsage = vi.fn(async () => false);
