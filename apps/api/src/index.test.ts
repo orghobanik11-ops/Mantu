@@ -240,7 +240,7 @@ describe("Platform Queue terminal-state fencing", () => {
     expect(retry).toHaveBeenCalledWith({ delaySeconds: 30 });
     const claim = queries.find((query) => query.includes("with candidate as")) ?? "";
     expect(claim).toContain("w.status in ('queued', 'running')");
-    const taskRecovery = queries.find((query) => query.includes("update public.agent_tasks set status = 'queued'")) ?? "";
+    const taskRecovery = queries.find((query) => query.includes("update public.agent_tasks") && query.includes("set status = 'queued'")) ?? "";
     expect(taskRecovery).toContain("status in ('running', 'reviewing')");
     expect(queries.some((query) => query.includes("update public.workflow_runs set status = 'queued'"))).toBe(false);
   });
