@@ -111,7 +111,7 @@ export async function retryWorkflowDeadLetter(
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
       select reopened.user_id, 'user', 'workflow.dead_letter.retried', 'workflow_run', reopened.id::text,
-        jsonb_build_object('failed_task_id', ${input.taskId}, 'manual_retry_count', reopened.manual_retry_count,
+        jsonb_build_object('failed_task_id', ${input.taskId}::uuid, 'manual_retry_count', reopened.manual_retry_count,
           'requeued_task_count', (select count(*) from reset_tasks))
       from reopened
       returning id
@@ -121,7 +121,7 @@ export async function retryWorkflowDeadLetter(
       )
       select reopened.user_id, reopened.id, 'workflow.retrying',
         'Owner requested a bounded retry from the dead-letter queue',
-        jsonb_build_object('failed_task_id', ${input.taskId}, 'manual_retry_count', reopened.manual_retry_count),
+        jsonb_build_object('failed_task_id', ${input.taskId}::uuid, 'manual_retry_count', reopened.manual_retry_count),
         'workflow.dead-letter.retry:' || reopened.id::text || ':' || reopened.manual_retry_count::text
       from reopened
       on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
