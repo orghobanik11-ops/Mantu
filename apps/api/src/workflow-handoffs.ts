@@ -44,6 +44,7 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
   if (!UUID_RE.test(input.ownerUserId) || !UUID_RE.test(input.workflowRunId)
     || !UUID_RE.test(input.sourceTaskId) || !UUID_RE.test(input.sourceLeaseToken)
     || !AGENT_TYPE_RE.test(input.sourceAgentType) || !AGENT_TYPE_RE.test(input.targetAgentType)
+    || input.sourceAgentType === "reviewer" || input.targetAgentType === "reviewer" || input.targetAgentType === "master_brain"
     || input.sourceAgentType === input.targetAgentType || !IDEMPOTENCY_RE.test(input.idempotencyKey)
     || !input.payload || typeof input.payload !== "object" || Array.isArray(input.payload)
     || typeof input.payload.prompt !== "string" || !input.payload.prompt.trim() || input.payload.prompt.length > 4000) {
