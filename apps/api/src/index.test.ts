@@ -779,6 +779,11 @@ describe("Core Platform request orchestration", () => {
     );
     expect(queries.some(item => item.query.includes("insert into public.workflow_runs"))).toBe(true);
     expect(queries.some(item => item.query.includes("insert into public.messages"))).toBe(true);
+    const agentLookups = queries.filter(item => item.query.includes("select id from public.agents"));
+    expect(agentLookups.length).toBeGreaterThan(0);
+    expect(agentLookups[0].query).toContain("user_id =");
+    expect(agentLookups[0].query).toContain("order by (user_id is not null) desc");
+    expect(agentLookups[0].values).toContain(ownerId);
   });
 
   it("proxies authenticated file requests to private storage without dropping the bearer token", async () => {
