@@ -5,6 +5,7 @@ import {
   createAgentHandoff,
   parseAgentHandoff,
   validateAgentManifest,
+  validateToolPermissionPolicy,
   type AgentManifest,
 } from "./agents";
 
@@ -92,6 +93,13 @@ describe("deny-by-default tool authorization", () => {
     expect(authorizeAgentTool({ ...policy, deniedTools: [], approvalRequiredTools: ["github.read"] }, "github.read", "safe"))
       .toMatchObject({ allowed: true, requiresApproval: true });
   });
+  it("rejects malformed allowlists, unknown risks, and approval tools outside the allowlist", () => {
+    expect(() => validateToolPermissionPolicy({ allowedTools: ["Shell.Exec"], maxRisk: "safe" })).toThrow(/allowed_tools/);
+    expect(() => validateToolPermissionPolicy({ allowedTools: ["github.read", "github.read"], maxRisk: "safe" })).toThrow(/allowed_tools/);
+    expect(() => validateToolPermissionPolicy({ allowedTools: ["github.read"], approvalRequiredTools: ["github.delete"], maxRisk: "safe" })).toThrow(/not_allowed/);
+    expect(() => validateToolPermissionPolicy({ allowedTools: [], maxRisk: "unlimited" })).toThrow(/max_risk/);
+  });
+
   it("allows an explicitly granted low-risk tool without approval", () => {
     expect(authorizeAgentTool(policy, "github.read", "safe"))
       .toMatchObject({ allowed: true, requiresApproval: false, reason: "allowed" });
