@@ -125,6 +125,24 @@ describe("durable workflow approvals", () => {
     expect(decisionQuery.values).toContain(owner);
   });
 
+  it("expires the exact approval before returning a late decision", async () => {
+    const { sql, calls } = fakeSql(query => query.includes("select status, expires_at, action_digest, decided_at")
+      ? [{ status: "expired", expires_at: "2026-12-08T11:00:00.000Z", action_digest: "c".repeat(64), decided_at: "2026-12-08T11:01:00.000Z" }]
+      : []);
+    const result = await decideWorkflowApproval(sql as any, {
+      approvalId: approval, ownerUserId: owner, decision: "approved",
+    });
+    expect(result).toMatchObject({ found: true, status: "expired", actionDigest: "c".repeat(64) });
+    expect(calls[0].query).toContain("id =");
+    expect(calls[0].query).toContain("owner_user_id =");
+    expect(calls[0].query).toContain("update public.agent_tasks");
+    expect(calls[0].query).toContain("update public.workflow_runs");
+    expect(calls[0].query).toContain("cancelled_approvals");
+    expect(calls[0].values).toContain(approval);
+    expect(calls[0].values).toContain(owner);
+    expect(calls[1].query).toContain("expires_at > now()");
+  });
+
   it("does not reveal another owner's approval", async () => {
     const { sql, calls } = fakeSql(() => []);
     const result = await decideWorkflowApproval(sql as any, {
