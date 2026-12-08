@@ -179,3 +179,14 @@ Approval transparency:
 - The owner approval API now returns the exact immutable action payload only within the authenticated owner's approval list. The workspace exposes it in an expandable review section before the owner approves or rejects.
 - Rejected or expired approval results stop the tool loop immediately; they do not trigger another model turn that might continue the denied action.
 - Memory-save validation rejects common API key, bearer, password, secret, token, GitHub, Slack, and JWT credential patterns.
+
+
+Additional reliability and recovery hardening:
+
+- Approval creation is fenced to the current unexpired task lease. Memory writes use an atomic owner/workflow/task lease check and lock the workflow/task rows before inserting, so a stale worker cannot save after losing its lease.
+- Handoff idempotency is derived from task + tool + canonical arguments, not regenerated provider call IDs. Replayed pending handoffs re-suspend the source task; replayed completed handoffs return the stored result and continue the model loop instead of pausing forever.
+- Every terminal workflow failure path now closes sibling pending approvals and clears active task leases: owner cancellation, approval rejection/expiry, handoff expiry, token/deadline exhaustion, and exhausted worker leases.
+- A late owner decision first expires the exact overdue approval and fails the suspended workflow; it cannot leave an approval expired while its task remains stuck waiting.
+- The Reviewer prompt explicitly requires the structured JSON contract (`decision`, `final_answer`, `concerns`, `unverified_claims`) and defines when to approve, revise, or request attention.
+- Failed tasks are exposed through an owner-scoped dead-letter view/API. Owners can inspect bounded failure excerpts and retry eligible workflows at most twice, only while deadline and token budget remain and no denied/expired approvals or failed handoffs would be bypassed. A retry requeues the dependency graph, clears stale outputs, writes audit/event records, and dispatches ready tasks.
+- New SQL shapes for approval expiry, approval creation, lease-fenced memory writes, handoff replay, and dead-letter retry were checked with non-mutating Neon EXPLAIN plans. Staging schema confirms the new approval payload and manual retry columns plus the failed-task index.
