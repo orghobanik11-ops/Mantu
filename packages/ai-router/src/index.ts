@@ -44,6 +44,15 @@ function candidates(env: RouterEnv, requested?: ProviderName, model?: string): C
     provider, keyName: item.name, keyId: item.name, key: item.value, model: model || DEFAULT_MODELS[provider],
   })));
 }
+function providerToolName(name: string): string {
+  // Provider function-name validators differ; expose a stable identifier-safe alias
+  // and translate it back to the application tool ID after parsing the response.
+  return `mantu_${name.replace(/[^A-Za-z0-9_]/g, "_").replace(/_+/g, "_")}`;
+}
+function internalToolName(name: string, tools?: ModelToolDefinition[]): string {
+  return tools?.find(tool => providerToolName(tool.name) === name)?.name ?? name;
+}
+
 function parseToolResult(content: string): Record<string, unknown> {
   try {
     const parsed = JSON.parse(content);
@@ -65,7 +74,7 @@ function geminiContents(messages: ChatMessage[]) {
   for (const message of messages.filter(item => item.role !== "system")) {
     if (message.role === "tool") {
       pendingFunctionResponses.push({
-        functionResponse: { name: message.name, response: parseToolResult(message.content) },
+        functionResponse: { name: message.name ? providerToolName(message.name) : message.name, response: parseToolResult(message.content) },
       });
       continue;
     }
@@ -77,7 +86,7 @@ function geminiContents(messages: ChatMessage[]) {
         role: "model",
         parts: [
           ...(message.content ? [{ text: message.content }] : []),
-          ...message.tool_calls.map(call => ({ functionCall: { name: call.name, args: call.arguments } })),
+          ...message.tool_calls.map(call => ({ functionCall: { name: providerToolName(call.name), args: call.arguments } })),
         ],
       });
     } else {
@@ -134,7 +143,7 @@ async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: n
       body: JSON.stringify({
         ...geminiContents(input.messages),
         ...(input.tools?.length ? { tools: [{ functionDeclarations: input.tools.map(tool => ({
-          name: tool.name, description: tool.description, parameters: geminiFunctionSchema(tool.parameters),
+          name: providerToolName(tool.name), description: tool.description, parameters: geminiFunctionSchema(tool.parameters),
         })) }] } : {}),
         generationConfig: {
           ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
@@ -157,18 +166,20 @@ async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: n
       messages: input.messages.map(message => {
         const wireMessage = { ...message };
         delete wireMessage.provider_message;
-        return message.role === "assistant" && message.tool_calls?.length
+        return message.role === "tool" && message.name
+          ? { ...wireMessage, name: providerToolName(message.name) }
+          : message.role === "assistant" && message.tool_calls?.length
           ? {
               ...wireMessage,
               tool_calls: message.tool_calls.map(call => ({
                 id: call.id, type: "function",
-                function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+                function: { name: providerToolName(call.name), arguments: JSON.stringify(call.arguments) },
               })),
             }
           : wireMessage;
       }),
       ...(input.tools?.length ? { tools: input.tools.map(tool => ({
-        type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+        type: "function", function: { name: providerToolName(tool.name), description: tool.description, parameters: tool.parameters },
       })), tool_choice: "auto" } : {}),
       ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
       ...(input.max_tokens !== undefined ? { max_tokens: input.max_tokens } : {}),
@@ -220,13 +231,13 @@ async function getCooldownUntil(env: RouterEnv, route: Candidate): Promise<numbe
   keyCooldowns.delete(route.keyId);
   return 0;
 }
-function parseToolCalls(provider: ProviderName, payload: Record<string, any>): ModelToolCall[] {
+function parseToolCalls(provider: ProviderName, payload: Record<string, any>, tools?: ModelToolDefinition[]): ModelToolCall[] {
   if (provider === "gemini") {
     const parts = payload.candidates?.[0]?.content?.parts ?? [];
     return parts.flatMap((part: any) => {
       const call = part?.functionCall;
       if (!call || typeof call.name !== "string" || !call.args || typeof call.args !== "object" || Array.isArray(call.args)) return [];
-      return [{ id: crypto.randomUUID(), name: call.name, arguments: call.args as Record<string, unknown> }];
+      return [{ id: crypto.randomUUID(), name: internalToolName(call.name, tools), arguments: call.args as Record<string, unknown> }];
     }).slice(0, 8);
   }
   const calls = payload.choices?.[0]?.message?.tool_calls ?? [];
@@ -235,7 +246,7 @@ function parseToolCalls(provider: ProviderName, payload: Record<string, any>): M
     try {
       const args = JSON.parse(call.function.arguments ?? "{}");
       return args && typeof args === "object" && !Array.isArray(args)
-        ? [{ id: call.id, name: call.function.name, arguments: args as Record<string, unknown> }]
+        ? [{ id: call.id, name: internalToolName(call.function.name, tools), arguments: args as Record<string, unknown> }]
         : [];
     } catch { return []; }
   });
@@ -251,7 +262,7 @@ function geminiToolProviderMessage(payload: Record<string, any>, calls: ModelToo
   }
   for (let index = 0; index < functionParts.length; index += 1) {
     const call = functionParts[index].functionCall;
-    if (call?.name !== calls[index].name || !call.args || typeof call.args !== "object" || Array.isArray(call.args)
+    if (call?.name !== providerToolName(calls[index].name) || !call.args || typeof call.args !== "object" || Array.isArray(call.args)
       || JSON.stringify(call.args) !== JSON.stringify(calls[index].arguments)) {
       throw new Error("gemini_tool_call_history_invalid");
     }
@@ -297,7 +308,7 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       }
       const payload = await response.json() as Record<string, any>;
       const content = parseContent(route.provider, payload);
-      const toolCalls = parseToolCalls(route.provider, payload);
+      const toolCalls = parseToolCalls(route.provider, payload, normalizedInput.tools);
       if (!content && !toolCalls.length) {
         await setCooldown(env, route, 10_000);
         failures.push({ provider: route.provider, key_name: route.keyName, reason: "empty_model_response", retry_after_ms: 10_000 });
