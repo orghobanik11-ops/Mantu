@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 type RouteContext = { params: Promise<{ path: string[] }> };
 
 async function proxy(request: Request, context: RouteContext) {
-  const upstreamBase = process.env.NEON_AUTH_UPSTREAM_URL;
+  const upstreamBase = process.env.NEON_AUTH_UPSTREAM_URL ?? process.env.NEXT_PUBLIC_NEON_AUTH_URL;
   if (!upstreamBase) return Response.json({ error: "auth_proxy_not_configured" }, { status: 503 });
 
   const { path } = await context.params;
