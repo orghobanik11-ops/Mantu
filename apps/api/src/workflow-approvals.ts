@@ -262,12 +262,31 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
   const note = input.note?.trim() || null;
   await expireWorkflowApprovals(sql, 1, { approvalId: input.approvalId, ownerUserId: input.ownerUserId });
   const rows = await sql`
-    with candidate as materialized (
-      select id, owner_user_id, workflow_run_id, task_id
-      from public.workflow_approvals
-      where id = ${input.approvalId}::uuid and owner_user_id = ${input.ownerUserId}::uuid
-        and status = 'pending' and expires_at > now()
-      for update
+    with stale as (
+      update public.workflow_approvals a
+      set status = 'cancelled', decision_note = 'Workflow is no longer active',
+          decided_at = now(), updated_at = now()
+      where a.id = ${input.approvalId}::uuid and a.owner_user_id = ${input.ownerUserId}::uuid
+        and a.status = 'pending'
+        and not exists (
+          select 1 from public.workflow_runs w
+          inner join public.agent_tasks t on t.workflow_run_id = w.id
+          where w.id = a.workflow_run_id and w.user_id = a.owner_user_id
+            and t.id = a.task_id and w.status in ('queued','running')
+            and w.deadline_at > now() and t.status = 'waiting_approval'
+        )
+      returning a.id
+    ), candidate as materialized (
+      select a.id, a.owner_user_id, a.workflow_run_id, a.task_id
+      from public.workflow_approvals a
+      inner join public.workflow_runs w on w.id = a.workflow_run_id and w.user_id = a.owner_user_id
+      inner join public.agent_tasks t on t.id = a.task_id and t.workflow_run_id = a.workflow_run_id
+      where a.id = ${input.approvalId}::uuid and a.owner_user_id = ${input.ownerUserId}::uuid
+        and a.status = 'pending' and a.expires_at > now()
+        and w.status in ('queued','running') and w.deadline_at > now()
+        and t.status = 'waiting_approval'
+        and not exists (select 1 from stale)
+      for update of w, t, a
     ), updated as (
       update public.workflow_approvals a
       set status = ${input.decision}, decision_note = ${note},
