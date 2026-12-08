@@ -90,11 +90,12 @@ export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
     ), inserted as (
       insert into public.workflow_approvals (
         owner_user_id, workflow_run_id, task_id, requester_agent_id,
-        tool_id, risk, action_summary, action_digest, idempotency_key, expires_at
+        tool_id, risk, action_summary, action_payload, action_digest, idempotency_key, expires_at
       )
       select e.owner_user_id, e.workflow_run_id, e.task_id,
         ${input.requesterAgentId ?? null}::uuid, ${input.toolId}, ${input.risk},
-        ${input.actionSummary.trim()}, ${actionDigest}, ${input.idempotencyKey},
+        ${input.actionSummary.trim()}, ${JSON.stringify(input.actionPayload)}::jsonb,
+        ${actionDigest}, ${input.idempotencyKey},
         now() + (${ttlMs}::text || ' milliseconds')::interval
       from eligible e
       on conflict (owner_user_id, idempotency_key) do nothing
