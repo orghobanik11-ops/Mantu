@@ -17,7 +17,7 @@ function fakeSql(rows: unknown[] = []) {
 
 describe("atomic specialist agent capacity assignment", () => {
   it("locks an eligible agent, reserves one slot, and creates a capacity-reserved task", async () => {
-    const { sql, calls } = fakeSql([{ id: task, agent_id: agent, capacity_reserved: true }]);
+    const { sql, calls } = fakeSql([{ id: task, agent_id: agent, capacity_reserved: true, assignment_status: "reserved" }]);
     const result = await createQueuedAgentTask(sql as any, {
       ownerUserId: owner,
       workflowRunId: workflow,
@@ -30,7 +30,7 @@ describe("atomic specialist agent capacity assignment", () => {
       maxAttempts: 3,
     });
 
-    expect(result).toEqual({ taskId: task, agentId: agent, capacityReserved: true });
+    expect(result).toEqual({ taskId: task, agentId: agent, capacityReserved: true, assignmentStatus: "reserved" });
     expect(calls).toHaveLength(1);
     expect(calls[0].query).toContain("agent.active_task_count < case");
     expect(calls[0].query).toContain("manifest,maxConcurrentTasks");
@@ -46,7 +46,7 @@ describe("atomic specialist agent capacity assignment", () => {
   });
 
   it("creates an unassigned task when no eligible capacity slot exists", async () => {
-    const { sql, calls } = fakeSql([{ id: task, agent_id: null, capacity_reserved: false }]);
+    const { sql, calls } = fakeSql([{ id: task, agent_id: null, capacity_reserved: false, assignment_status: "capacity_exhausted_or_locked" }]);
     await createQueuedAgentTask(sql as any, {
       ownerUserId: owner,
       workflowRunId: workflow,
@@ -59,6 +59,7 @@ describe("atomic specialist agent capacity assignment", () => {
     });
     expect(calls[0].query).toContain("select null::uuid, false");
     expect(calls[0].query).toContain("selected.capacity_reserved");
+    expect(calls[0].query).toContain("capacity_exhausted_or_locked");
   });
 
   it("rejects invalid identities and oversized task payloads before SQL", async () => {
