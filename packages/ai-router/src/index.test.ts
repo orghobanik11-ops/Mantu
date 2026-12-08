@@ -178,7 +178,7 @@ describe("cross-provider tool calling", () => {
   it("parses OpenAI-compatible function calls and serializes tool history", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
       id: "tool-call-request",
-      choices: [{ message: { content: null, tool_calls: [{ id: "call-memory-1", type: "function", function: { name: "memory.search", arguments: '{"query":"photosynthesis"}' } }] } }],
+      choices: [{ message: { content: null, tool_calls: [{ id: "call-memory-1", type: "function", function: { name: "mantu_memory_search", arguments: '{"query":"photosynthesis"}' } }] } }],
       usage: { prompt_tokens: 15, completion_tokens: 4 },
     }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -187,7 +187,7 @@ describe("cross-provider tool calling", () => {
     });
     expect(result.tool_calls).toEqual([{ id: "call-memory-1", name: "memory.search", arguments: { query: "photosynthesis" } }]);
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
-    expect(body.tools[0].function.name).toBe("memory.search");
+    expect(body.tools[0].function.name).toBe("mantu_memory_search");
     expect(body.tool_choice).toBe("auto");
 
     const followupFetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
@@ -199,13 +199,13 @@ describe("cross-provider tool calling", () => {
       messages: [
         { role: "system", content: "Use tools safely" },
         { role: "user", content: "Find my notes" },
-        { role: "assistant", content: "", tool_calls: result.tool_calls, provider_message: { parts: [{ functionCall: { name: "memory.search", args: { query: "photosynthesis" } }, thoughtSignature: "gemini-signature-must-not-leak" }] } },
+        { role: "assistant", content: "", tool_calls: result.tool_calls, provider_message: { parts: [{ functionCall: { name: "mantu_memory_search", args: { query: "photosynthesis" } }, thoughtSignature: "gemini-signature-must-not-leak" }] } },
         { role: "tool", tool_call_id: "call-memory-1", name: "memory.search", content: '{"matches":[]}' },
       ], tools,
     });
     const followupBody = JSON.parse(followupFetch.mock.calls[0][1].body as string);
     expect(followupBody.messages[2].tool_calls[0].function.arguments).toBe('{"query":"photosynthesis"}');
-    expect(followupBody.messages[3]).toMatchObject({ role: "tool", tool_call_id: "call-memory-1", name: "memory.search" });
+    expect(followupBody.messages[3]).toMatchObject({ role: "tool", tool_call_id: "call-memory-1", name: "mantu_memory_search" });
     expect(followupBody.messages[2]).not.toHaveProperty("provider_message");
   });
 
@@ -226,8 +226,8 @@ describe("cross-provider tool calling", () => {
             { id: "gem-call-2", name: "memory.search", arguments: { query: "chemistry" } },
           ],
           provider_message: { parts: [
-            { functionCall: { name: "memory.search", args: { query: "biology" } }, thoughtSignature: "sig-a" },
-            { functionCall: { name: "memory.search", args: { query: "chemistry" } }, thoughtSignature: "sig-b" },
+            { functionCall: { name: "mantu_memory_search", args: { query: "biology" } }, thoughtSignature: "sig-a" },
+            { functionCall: { name: "mantu_memory_search", args: { query: "chemistry" } }, thoughtSignature: "sig-b" },
           ] },
         },
         { role: "tool", tool_call_id: "gem-call-1", name: "memory.search", content: '{"matches":[{"topic":"biology"}]}' },
@@ -239,11 +239,11 @@ describe("cross-provider tool calling", () => {
     expect(body.contents[1].parts).toHaveLength(2);
     expect(body.contents[2]).toMatchObject({ role: "user" });
     expect(body.contents[2].parts).toHaveLength(2);
-    expect(body.contents[2].parts.map((part: any) => part.functionResponse.name)).toEqual(["memory.search", "memory.search"]);
+    expect(body.contents[2].parts.map((part: any) => part.functionResponse.name)).toEqual(["mantu_memory_search", "mantu_memory_search"]);
   });
 
   it("parses Gemini function calls and sends function declarations", async () => {
-    const geminiMessage = { role: "model", parts: [{ functionCall: { name: "memory.search", args: { query: "biology" } }, thoughtSignature: "preserve-this-signature" }] };
+    const geminiMessage = { role: "model", parts: [{ functionCall: { name: "mantu_memory_search", args: { query: "biology" } }, thoughtSignature: "preserve-this-signature" }] };
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
       candidates: [{ content: geminiMessage }],
       usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2 },
@@ -255,7 +255,7 @@ describe("cross-provider tool calling", () => {
     expect(result.tool_calls[0]).toMatchObject({ name: "memory.search", arguments: { query: "biology" } });
     expect(result.provider_message).toEqual(geminiMessage);
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
-    expect(body.tools[0].functionDeclarations[0].name).toBe("memory.search");
+    expect(body.tools[0].functionDeclarations[0].name).toBe("mantu_memory_search");
 
     const followupFetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
       candidates: [{ content: { parts: [{ text: "Found the biology note." }] } }],
@@ -273,7 +273,7 @@ describe("cross-provider tool calling", () => {
     });
     const followupBody = JSON.parse(followupFetch.mock.calls[0][1].body as string);
     expect(followupBody.contents[1]).toEqual(geminiMessage);
-    expect(followupBody.contents[2].parts[0].functionResponse.name).toBe("memory.search");
+    expect(followupBody.contents[2].parts[0].functionResponse.name).toBe("mantu_memory_search");
   });
 });
 
