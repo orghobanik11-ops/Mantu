@@ -24,6 +24,6 @@ echo "Neon function bundle ready: $OUT_DIR/function.zip ($(wc -c < "$OUT_DIR/fun
 
 if [[ "${2:-}" == "--emit-base64" ]]; then
   echo MANTU_BUNDLE_START
-  base64 -w0 "$OUT_DIR/function.zip" | fold -w 3000 | sed 's/^/MANTU_BUNDLE_CHUNK:/'
+  base64 -w0 "$OUT_DIR/function.zip" | fold -w 2500 | sed 's/^/MANTU_BUNDLE_CHUNK:/'
   echo MANTU_BUNDLE_END
 fi
