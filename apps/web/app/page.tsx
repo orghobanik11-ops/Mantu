@@ -13,19 +13,19 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
  async function refreshChats(){
   try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
    const response=await fetch('/api/chat',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
-   if(response.ok){const data=await response.json();setChats(data.conversations??[]);}
+   if(response.ok){const data:any=await response.json();setChats(data.conversations??[]);}
   }catch{}
  }
  async function refreshWorkflows(){
   try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
    const response=await fetch('/api/workflows',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
-   if(response.ok){const data=await response.json();setWorkflows(data.workflows??[]);}
+   if(response.ok){const data:any=await response.json();setWorkflows(data.workflows??[]);}
   }catch{}
  }
  async function refreshMemories(){
   try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
    const response=await fetch('/api/memories',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
-   if(response.ok){const data=await response.json();setMemories(data.memories??[]);}
+   if(response.ok){const data:any=await response.json();setMemories(data.memories??[]);}
   }catch{}
  }
  async function saveMemory(){
@@ -33,7 +33,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
   setSavingMemory(true);setMemoryError(null);
   try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)throw new Error('Your session expired. Please sign in again.');
    const response=await fetch(editingMemoryId?`/api/memories/${editingMemoryId}`:'/api/memories',{method:editingMemoryId?'PATCH':'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({content,category:memoryCategory,source:'user',importance:0.7})});
-   const data=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not save memory');
+   const data:any=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not save memory');
    setMemoryDraft('');setEditingMemoryId(null);setMemoryCategory('general');await refreshMemories();
   }catch(error){setMemoryError(error instanceof Error?error.message:'Could not save memory');}
   finally{setSavingMemory(false);}
@@ -43,14 +43,14 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
   setMemoryError(null);
   try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)throw new Error('Your session expired. Please sign in again.');
    const response=await fetch(`/api/memories/${id}`,{method:'DELETE',headers:{authorization:`Bearer ${token}`},cache:'no-store'});
-   const data=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not delete memory');
+   const data:any=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not delete memory');
    setMemories(items=>items.filter(memory=>memory.id!==id));if(editingMemoryId===id){setEditingMemoryId(null);setMemoryDraft('');setMemoryCategory('general');}
   }catch(error){setMemoryError(error instanceof Error?error.message:'Could not delete memory');}
  }
  async function refreshFiles(){
   try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
    const response=await fetch('/api/files',{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
-   if(response.ok){const data=await response.json();setFiles(data.files??[]);}
+   if(response.ok){const data:any=await response.json();setFiles(data.files??[]);}
   }catch{}
  }
  async function uploadSelectedFile(event:any){
@@ -64,7 +64,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
    if(!token)throw new Error('Your session expired. Please sign in again.');
    const form=new FormData();form.append('file',file);
    const response=await fetch('/api/files',{method:'POST',headers:{authorization:`Bearer ${token}`},body:form});
-   const data=await response.json();if(!response.ok)throw new Error(data.error||'File upload failed');
+   const data:any=await response.json();if(!response.ok)throw new Error(data.error||'File upload failed');
    await refreshFiles();setShowFiles(true);
   }catch(error){setFileError(error instanceof Error?error.message:'File upload failed');}
   finally{setUploadingFile(false);}
@@ -73,7 +73,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
   try{
    const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)throw new Error('Please sign in again.');
    const response=await fetch(`/api/files/${id}/download`,{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
-   const data=await response.json();if(!response.ok)throw new Error(data.error||'Download failed');
+   const data:any=await response.json();if(!response.ok)throw new Error(data.error||'Download failed');
    const link=document.createElement('a');link.href=data.download_url;link.download=data.file?.file_name||'download';link.rel='noopener';document.body.appendChild(link);link.click();link.remove();
   }catch(error){setFileError(error instanceof Error?error.message:'Download failed');}
  }
@@ -92,7 +92,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
     const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
     const response=await fetch(`/api/tasks/${activeTaskId}`,{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
     if(!response.ok)return;
-    const data=await response.json();const task=data.task;refreshWorkflows();
+    const data:any=await response.json();const task=data.task;refreshWorkflows();
     if(task?.task_status==='completed'||task?.task_status==='failed'){
      setActiveTaskId(null);refreshWorkflows();
      if(task.conversation_id)openConversation(task.conversation_id);
@@ -108,7 +108,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
    const auth=await authClient.token() as any;const token=auth?.data?.token;
    if(!token)throw new Error('Your session expired. Please sign in again.');
    const response=await fetch('/api/providers/verify',{method:'POST',headers:{authorization:`Bearer ${token}`},cache:'no-store'});
-   const data=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Provider verification failed');
+   const data:any=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Provider verification failed');
    setProviderCheck(data);
   }catch(error){setProviderCheck({error:error instanceof Error?error.message:'Provider verification failed'});}
   finally{setCheckingProviders(false);}
@@ -120,7 +120,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
    const auth=await authClient.token() as any;const token=auth?.data?.token;
    if(!token)throw new Error('Your session expired. Please sign in again.');
    const response=await fetch('/api/tasks',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({prompt:v,conversation_id:conversationId??undefined,priority:'normal'})});
-   const data=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not queue task');
+   const data:any=await response.json();if(!response.ok)throw new Error(data.detail||data.error||'Could not queue task');
    setConversationId(data.conversation_id);setActiveTaskId(data.task_id);
    setMessages(p=>[...p.slice(0,-1),{role:'assistant',content:`Task queued successfully. Workflow: ${data.workflow_run_id}. I’ll update this conversation when it finishes.`}]);
    refreshChats();refreshWorkflows();
@@ -130,7 +130,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
  async function openConversation(id:string){
   try{const auth=await authClient.token() as any;const token=auth?.data?.token;if(!token)return;
    const response=await fetch(`/api/conversations/${id}/messages`,{headers:{authorization:`Bearer ${token}`},cache:'no-store'});
-   const data=await response.json();if(!response.ok)throw new Error(data.error??'Could not load conversation');
+   const data:any=await response.json();if(!response.ok)throw new Error(data.error??'Could not load conversation');
    setConversationId(id);setMessages((data.messages??[]).filter((m:any)=>m.role==='user'||m.role==='assistant').map((m:any)=>({role:m.role,content:m.content})));
   }catch(error){setToast(true);}
  }
@@ -142,7 +142,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
   if(!token)throw new Error('Your session expired. Please sign in again.');
   const provider=model==='Gemini'?'gemini':model.startsWith('Grok')?'xai':model==='OpenRouter'?'openrouter':undefined;
   const response=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({message:v,conversation_id:conversationId??undefined,provider})});
-  const data=await response.json();
+  const data:any=await response.json();
   if(!response.ok)throw new Error(data.detail||data.error||'The AI request failed.');
   setConversationId(data.conversation_id);
   setMessages(p=>[...p,{role:'assistant',content:data.message.content}]);refreshChats();
