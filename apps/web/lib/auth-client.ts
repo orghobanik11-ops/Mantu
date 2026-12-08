@@ -59,14 +59,14 @@ export type AuthSessionUser = {
   [key: string]: unknown;
 };
 
-export async function getAuthSession(): Promise<{ user: AuthSessionUser | null }> {
+export async function getAuthSession(options: { processOAuthVerifier?: boolean } = {}): Promise<{ user: AuthSessionUser | null }> {
   if (typeof window === "undefined") return { user: null };
 
   // Neon Auth's browser SDK exchanges its verifier on return from a social
   // provider. Run that one-time callback handling before reading our same-origin
   // session endpoint, which keeps SSR independent of browser-only SDK globals.
   const oauthVerifier = new URLSearchParams(window.location.search).get("neon_auth_session_verifier");
-  if (oauthVerifier) {
+  if (options.processOAuthVerifier !== false && oauthVerifier) {
     const client = await getBrowserAuthClient();
     await client.getSession();
   }
@@ -128,6 +128,6 @@ export async function signOutFromMantu(): Promise<void> {
     const detail = payload?.message || payload?.error?.message || payload?.error;
     throw new Error(detail || ("Sign out failed (HTTP " + response.status + ")."));
   }
-  const session = await getAuthSession();
+  const session = await getAuthSession({ processOAuthVerifier: false });
   if (session.user) throw new Error("The server still recognizes this session. Please retry sign out.");
 }
