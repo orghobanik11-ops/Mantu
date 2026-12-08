@@ -92,7 +92,7 @@ describe("durable workflow approvals", () => {
 
   it("records the owner's decision and audit event in one statement", async () => {
     const { sql, calls } = fakeSql(query => query.includes("with expired as")
-      ? [{ id: approval, status: "approved", action_digest: "b".repeat(64), decided_at: "2026-12-08T12:00:00.000Z" }]
+      ? [{ id: approval, workflow_run_id: workflow, task_id: task, status: "approved", action_digest: "b".repeat(64), decided_at: "2026-12-08T12:00:00.000Z" }]
       : []);
     const result = await decideWorkflowApproval(sql as any, {
       approvalId: approval, ownerUserId: owner, decision: "approved", note: "Verified target and scope",
