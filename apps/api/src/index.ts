@@ -17,7 +17,7 @@ import type { DynamicWorkerLoader } from "./sandbox.js";
 import { decideWorkflowApproval, expireWorkflowApprovals, listWorkflowApprovals } from "./workflow-approvals.js";
 import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
 import { expireOverdueWorkflowRuns, recordWorkflowTokenUsage, recoverExpiredTaskLeases } from "./workflow-execution.js";
-import { completeWorkflowHandoff, createWorkflowHandoff, markWorkflowHandoffDispatched, recoverWorkflowHandoffDeliveries } from "./workflow-handoffs.js";
+import { completeWorkflowHandoff, createWorkflowHandoff, expireWorkflowHandoffs, markWorkflowHandoffDispatched, recoverWorkflowHandoffDeliveries } from "./workflow-handoffs.js";
 
 type Env = {
   [key: string]: unknown;
@@ -1862,6 +1862,7 @@ export default {
         const { sql } = createDatabase(env.DATABASE_URL);
         try {
           await expireWorkflowApprovals(sql);
+          await expireWorkflowHandoffs(sql);
           await expireOverdueWorkflowRuns(sql);
           await recoverExpiredTaskLeases(sql);
         } catch { /* retry expiry and lease recovery on the next scheduler tick */ }
