@@ -51,6 +51,7 @@ describe("provider environment isolation", () => {
       GEMINI_API_KEY1: "gemini-key",
       GROK_API_KEY1: "grok-key",
       OPEN_ROUTER_KEY1: "openrouter-key",
+      OPENROUTER_API_KEY1: "openrouter-api-key",
       XAI_API_ENABLED: "false",
       KEY_HEALTH: keyHealth,
     } as any);
@@ -58,6 +59,7 @@ describe("provider environment isolation", () => {
       GEMINI_API_KEY1: "gemini-key",
       GROK_API_KEY1: "grok-key",
       OPEN_ROUTER_KEY1: "openrouter-key",
+      OPENROUTER_API_KEY1: "openrouter-api-key",
       XAI_API_ENABLED: "false",
       KEY_HEALTH: keyHealth,
     });
@@ -201,7 +203,7 @@ describe("Platform Queue terminal-state fencing", () => {
 });
 
 describe("Platform Queue dead-letter terminal fencing", () => {
-  it("fails a workflow only when the dead-letter transition actually fails an active task", async () => {
+  it.each(["mantu-tasks-dlq", "mantu-staging-tasks-dlq"])("fails a workflow only when the dead-letter transition actually fails an active task (%s)", async (queueName) => {
     const queries: string[] = [];
     const sql = vi.fn(async (strings: TemplateStringsArray) => {
       queries.push(strings.join(" "));
@@ -211,7 +213,7 @@ describe("Platform Queue dead-letter terminal fencing", () => {
     const ack = vi.fn();
     const retry = vi.fn();
     await worker.queue({
-      queue: "mantu-tasks-dlq",
+      queue: queueName,
       messages: [{
         body: {
           workflow_run_id: "11111111-1111-4111-8111-111111111111",
