@@ -103,3 +103,6 @@ retry_delay = 60
 [[env.staging.kv_namespaces]]
 binding = "KEY_HEALTH"
 id = "46fb644df8044823b1063d6f2e320dfd"
+
+[[env.staging.worker_loaders]]
+binding = "LOADER"
