@@ -130,23 +130,34 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
       order by t.lease_expires_at asc, t.id
       limit ${batchSize}
       for update of t, w skip locked
+    ), exhausted_workflows as materialized (
+      select distinct c.workflow_run_id
+      from candidate c
+      where not (
+        c.retry_count < c.max_attempts and c.deadline_at > now()
+        and c.workflow_deadline_at > now() and c.tokens_used < c.max_total_tokens
+      )
     ), transitioned as (
       update public.agent_tasks t
       set status = case
+            when exhausted.workflow_run_id is not null then 'failed'
             when t.retry_count < t.max_attempts and t.deadline_at > now()
               and c.workflow_deadline_at > now() and c.tokens_used < c.max_total_tokens
             then 'queued' else 'failed' end,
           error_report = case
+            when exhausted.workflow_run_id is not null then 'Workflow stopped because a worker lease exhausted retry/deadline/budget limits'
             when t.retry_count < t.max_attempts and t.deadline_at > now()
               and c.workflow_deadline_at > now() and c.tokens_used < c.max_total_tokens
             then 'Worker lease expired; retry scheduled'
             else 'Worker lease expired after retry/deadline/budget limit' end,
           lease_token = null, lease_expires_at = null,
           completed_at = case
+            when exhausted.workflow_run_id is not null then now()
             when t.retry_count < t.max_attempts and t.deadline_at > now()
               and c.workflow_deadline_at > now() and c.tokens_used < c.max_total_tokens
             then null else now() end
       from candidate c
+      left join exhausted_workflows exhausted on exhausted.workflow_run_id = c.workflow_run_id
       where t.id = c.id and t.status in ('running','reviewing')
         and t.lease_expires_at <= now()
       returning t.id as task_id, t.workflow_run_id, c.user_id,
@@ -178,6 +189,7 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
           completed_at = now(), lease_token = null, lease_expires_at = null
       from failed_runs f
       where t.workflow_run_id = f.id and t.status not in ('completed','failed','cancelled')
+        and not exists (select 1 from transitioned tr where tr.task_id = t.id)
       returning t.id
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
