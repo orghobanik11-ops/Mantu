@@ -105,7 +105,7 @@ export async function retryWorkflowDeadLetter(
       where not exists (
           select 1 from public.task_dependencies dependency_link
           inner join public.agent_tasks dependency on dependency.id = dependency_link.depends_on_task_id
-          where dependency_link.task_id = task.id and dependency.status <> 'completed'
+          where dependency_link.task_id = reset.id and dependency.status <> 'completed'
         )
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
