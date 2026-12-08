@@ -1,0 +1,228 @@
+import type { ModelToolCall, ModelToolDefinition } from "@mantu/ai-router";
+import {
+  authorizeAgentTool,
+  validateAgentManifest,
+  validateToolPermissionPolicy,
+  type ToolPermissionPolicy,
+  type ToolRisk,
+} from "@mantu/orchestrator";
+import { createWorkflowApproval } from "./workflow-approvals.js";
+import { createWorkflowHandoff, markWorkflowHandoffDispatched } from "./workflow-handoffs.js";
+import { createDatabase } from "@mantu/db";
+
+type ToolSql = ReturnType<typeof createDatabase>["sql"];
+type ToolQueue = { send(body: unknown, options?: { contentType?: "json" }): Promise<unknown> };
+
+type RuntimeToolDefinition = ModelToolDefinition & { risk: ToolRisk };
+
+const TOOL_CATALOG: RuntimeToolDefinition[] = [
+  {
+    name: "memory.search",
+    description: "Search the authenticated owner's saved memories. Use this to recall relevant project facts or preferences.",
+    risk: "safe",
+    parameters: {
+      type: "object",
+      properties: { query: { type: "string", minLength: 2, maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 8 } },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "memory.save",
+    description: "Save a concise, useful memory for the authenticated owner. Never save secrets or credentials.",
+    risk: "moderate",
+    parameters: {
+      type: "object",
+      properties: {
+        category: { type: "string", enum: ["general", "preference", "project", "study", "goal"] },
+        content: { type: "string", minLength: 3, maxLength: 2000 },
+        importance: { type: "number", minimum: 0.1, maximum: 1 },
+      },
+      required: ["category", "content"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "workflow.handoff",
+    description: "Delegate a focused subtask to another enabled specialist agent and resume this task with its result.",
+    risk: "moderate",
+    parameters: {
+      type: "object",
+      properties: {
+        target_agent_type: { type: "string", pattern: "^[a-z][a-z0-9_]{1,63}$" },
+        prompt: { type: "string", minLength: 5, maxLength: 4000 },
+        context: { type: "object" },
+      },
+      required: ["target_agent_type", "prompt"],
+      additionalProperties: false,
+    },
+  },
+];
+
+const DEFAULT_TOOL_IDS = ["memory.search", "memory.save", "workflow.handoff"];
+
+function asObject(value: unknown): Record<string, unknown> {
+  if (typeof value === "string") {
+    try { const parsed = JSON.parse(value); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}; }
+    catch { return {}; }
+  }
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+export function workflowToolPolicy(agentConfig: unknown, agentType: string): ToolPermissionPolicy {
+  const config = asObject(agentConfig);
+  const manifestValue = config.manifest ?? config.agentManifest;
+  let manifestTools: string[] | null = null;
+  if (manifestValue) {
+    validateAgentManifest(manifestValue);
+    manifestTools = (manifestValue as { allowedTools: string[] }).allowedTools;
+  }
+  const policyValue = config.toolPolicy ?? config.tool_policy;
+  let policy: ToolPermissionPolicy;
+  if (policyValue) {
+    validateToolPermissionPolicy(policyValue);
+    policy = policyValue as ToolPermissionPolicy;
+  } else {
+    policy = {
+      allowedTools: manifestTools ?? (agentType === "reviewer" ? ["memory.search"] : DEFAULT_TOOL_IDS),
+      maxRisk: "moderate",
+    };
+  }
+  if (manifestTools) policy = { ...policy, allowedTools: policy.allowedTools.filter(tool => manifestTools!.includes(tool)) };
+  validateToolPermissionPolicy(policy);
+  return policy;
+}
+
+export function availableWorkflowTools(agentConfig: unknown, agentType: string): ModelToolDefinition[] {
+  try {
+    const policy = workflowToolPolicy(agentConfig, agentType);
+    return TOOL_CATALOG.filter(tool => authorizeAgentTool(policy, tool.name, tool.risk).allowed)
+      .map(({ name, description, parameters }) => ({ name, description, parameters }));
+  } catch {
+    return [];
+  }
+}
+
+function validArgs(call: ModelToolCall, toolName: string): Record<string, unknown> {
+  if (!call.arguments || typeof call.arguments !== "object" || Array.isArray(call.arguments)) {
+    throw new Error("workflow_tool_arguments_invalid");
+  }
+  const args = call.arguments as Record<string, unknown>;
+  if (toolName === "memory.search" && (typeof args.query !== "string" || args.query.trim().length < 2 || args.query.length > 200
+    || (args.limit !== undefined && (!Number.isInteger(args.limit) || Number(args.limit) < 1 || Number(args.limit) > 8)))) {
+    throw new Error("memory_search_arguments_invalid");
+  }
+  if (toolName === "memory.save" && (
+    !["general", "preference", "project", "study", "goal"].includes(String(args.category))
+    || typeof args.content !== "string" || args.content.trim().length < 3 || args.content.length > 2000
+    || (args.importance !== undefined && (typeof args.importance !== "number" || args.importance < 0.1 || args.importance > 1))
+    || /(?:api[_-]?key|password|secret|token)\s*[:=]/i.test(String(args.content))
+  )) throw new Error("memory_save_arguments_invalid");
+  if (toolName === "workflow.handoff" && (
+    typeof args.target_agent_type !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(args.target_agent_type)
+    || typeof args.prompt !== "string" || args.prompt.trim().length < 5 || args.prompt.length > 4000
+    || (args.context !== undefined && (!args.context || typeof args.context !== "object" || Array.isArray(args.context)))
+  )) throw new Error("workflow_handoff_arguments_invalid");
+  return args;
+}
+
+export type WorkflowToolContext = {
+  sql: ToolSql;
+  ownerUserId: string;
+  workflowRunId: string;
+  taskId: string;
+  leaseToken: string;
+  agentType: string;
+  agentConfig: unknown;
+  queue: ToolQueue;
+};
+
+export type WorkflowToolResult = { content: string; pause: boolean; reason?: "approval" | "handoff" };
+
+export async function executeWorkflowToolCall(
+  context: WorkflowToolContext,
+  call: ModelToolCall,
+): Promise<WorkflowToolResult> {
+  const definition = TOOL_CATALOG.find(tool => tool.name === call.name);
+  if (!definition) return { content: JSON.stringify({ error: "tool_not_registered" }), pause: false };
+  let policy: ToolPermissionPolicy;
+  try { policy = workflowToolPolicy(context.agentConfig, context.agentType); }
+  catch { return { content: JSON.stringify({ error: "tool_policy_invalid" }), pause: false }; }
+  const decision = authorizeAgentTool(policy, definition.name, definition.risk);
+  if (!decision.allowed) return { content: JSON.stringify({ error: decision.reason }), pause: false };
+  let args: Record<string, unknown>;
+  try { args = validArgs(call, definition.name); }
+  catch (error) { return { content: JSON.stringify({ error: error instanceof Error ? error.message : "tool_arguments_invalid" }), pause: false }; }
+
+  if (decision.requiresApproval) {
+    const summary = definition.name === "memory.save"
+      ? `Save a memory in category ${String(args.category)}`
+      : definition.name === "workflow.handoff"
+        ? `Delegate a task to specialist ${String(args.target_agent_type)}`
+        : `Execute ${definition.name}`;
+    const approval = await createWorkflowApproval(context.sql, {
+      ownerUserId: context.ownerUserId, workflowRunId: context.workflowRunId, taskId: context.taskId,
+      toolId: definition.name, risk: definition.risk as "moderate" | "high" | "critical",
+      actionSummary: summary, actionPayload: args,
+      idempotencyKey: `toolcall:${call.id}`,
+      ttlMs: 10 * 60_000,
+    });
+    if (approval.status !== "approved") {
+      return {
+        content: JSON.stringify({ status: approval.status, approval_id: approval.id, message: "Waiting for owner approval." }),
+        pause: approval.status === "pending",
+        reason: "approval",
+      };
+    }
+  }
+
+  if (definition.name === "memory.search") {
+    const query = String(args.query).trim().replace(/[\\%_]/g, "\\$&");
+    const limit = Number(args.limit ?? 5);
+    const rows = await context.sql`
+      select id, category, content, importance, source, created_at
+      from public.memories
+      where user_id = ${context.ownerUserId}::uuid and content ilike ${"%" + query + "%"} escape '\\'
+      order by importance desc, created_at desc
+      limit ${limit}
+    `;
+    return { content: JSON.stringify({ matches: rows }), pause: false };
+  }
+
+  if (definition.name === "memory.save") {
+    const rows = await context.sql`
+      insert into public.memories (user_id, category, content, source, importance)
+      values (
+        ${context.ownerUserId}::uuid, ${String(args.category)}, ${String(args.content).trim()},
+        'assistant', ${Number(args.importance ?? 0.7)}
+      )
+      returning id, category, importance, created_at
+    `;
+    return { content: JSON.stringify({ saved: true, memory: rows[0] ?? null }), pause: false };
+  }
+
+  if (definition.name === "workflow.handoff") {
+    const handoff = await createWorkflowHandoff(context.sql, {
+      ownerUserId: context.ownerUserId, workflowRunId: context.workflowRunId,
+      sourceTaskId: context.taskId, sourceLeaseToken: context.leaseToken,
+      sourceAgentType: context.agentType, targetAgentType: String(args.target_agent_type),
+      idempotencyKey: `toolcall:${call.id}`,
+      payload: { prompt: String(args.prompt), ...(args.context ? { context: args.context } : {}) },
+    });
+    try {
+      await context.queue.send({ workflow_run_id: context.workflowRunId, task_id: handoff.targetTaskId }, { contentType: "json" });
+      await markWorkflowHandoffDispatched(context.sql, {
+        ownerUserId: context.ownerUserId, handoffId: handoff.id, delivery: "target",
+      });
+    } catch {
+      // Scheduled handoff delivery recovery retries the target queue message.
+    }
+    return {
+      content: JSON.stringify({ status: "handoff_started", handoff_id: handoff.id, target_task_id: handoff.targetTaskId }),
+      pause: true,
+      reason: "handoff",
+    };
+  }
+
+  return { content: JSON.stringify({ error: "tool_not_implemented" }), pause: false };
+}
