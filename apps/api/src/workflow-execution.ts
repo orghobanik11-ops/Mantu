@@ -105,7 +105,8 @@ export async function recordWorkflowTokenUsage(sql: ExecutionSql, input: TokenUs
       (select count(*)::int from task_usage) as lease_valid,
       (select count(*)::int from budget_update) as accepted,
       (select count(*)::int from budget_failed) as failed
-  `;  const row = rows[0] ?? {};
+  `;
+  const row = rows[0] ?? {};
   return {
     leaseValid: Number(row.lease_valid ?? 0) > 0,
     accepted: Number(row.accepted ?? 0) > 0,
