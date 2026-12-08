@@ -300,7 +300,9 @@ export default {
         for (const agentType of specialistTypes) {
           const specialistAgent = await sql`
             select id from public.agents
-            where user_id is null and agent_type = ${agentType} and enabled = true
+            where (user_id is null or user_id = ${userId}::uuid)
+              and agent_type = ${agentType} and enabled = true
+            order by (user_id is not null) desc
             limit 1
           `;
           const specialistTask = await sql`
@@ -320,7 +322,9 @@ export default {
         }
         const masterAgent = await sql`
           select id from public.agents
-          where user_id is null and agent_type = 'master_brain' and enabled = true
+          where (user_id is null or user_id = ${userId}::uuid)
+            and agent_type = 'master_brain' and enabled = true
+          order by (user_id is not null) desc
           limit 1
         `;
         const taskRows = await sql`
@@ -347,7 +351,9 @@ export default {
         if (profile.requiresReview) {
           const reviewerAgent = await sql`
             select id from public.agents
-            where user_id is null and agent_type = 'reviewer' and enabled = true
+            where (user_id is null or user_id = ${userId}::uuid)
+              and agent_type = 'reviewer' and enabled = true
+            order by (user_id is not null) desc
             limit 1
           `;
           const reviewerTaskRows = await sql`
