@@ -178,6 +178,22 @@ describe("agent assignment and execution budgets", () => {
     expect(assignAgent(registry, { capabilities: ["coding"] }, { code_builder: { activeTasks: 2 } }))
       .toMatchObject({ assigned: true, agent: { id: "backup_builder" } });
   });
+  it("balances equal-priority agents by queue load and oldest assignment", () => {
+    const registry = new AgentRegistry();
+    registry.register(builder);
+    registry.register({ ...builder, id: "backup_builder", priority: 50, maxConcurrentTasks: 4 });
+    expect(assignAgent(registry, { capabilities: ["coding"] }, {
+      code_builder: { activeTasks: 1, lastAssignedAt: 200 },
+      backup_builder: { activeTasks: 2, lastAssignedAt: 100 },
+    })).toMatchObject({ assigned: true, agent: { id: "backup_builder" } });
+    expect(assignAgent(registry, { capabilities: ["coding"] }, {
+      code_builder: { activeTasks: 1, lastAssignedAt: 100 },
+      backup_builder: { activeTasks: 0, lastAssignedAt: 200 },
+    })).toMatchObject({ assigned: true, agent: { id: "backup_builder" } });
+    expect(() => assignAgent(registry, { capabilities: ["coding"] }, {
+      code_builder: { activeTasks: 0, lastAssignedAt: -1 },
+    })).toThrow(/agent_load_invalid/);
+  });
   it("returns stable reasons when no capable agent or all are busy", () => {
     const registry = new AgentRegistry();
     registry.register(builder);
