@@ -1590,6 +1590,7 @@ export default {
             with task_completed as (
               update public.agent_tasks as task
               set status = 'completed',
+                  input = coalesce(input, '{}'::jsonb) - '_approved_tool_action' - '_approved_tool_history',
                   output = ${JSON.stringify({ content: specialistResult.content, provider: specialistResult.provider, model: specialistResult.model, input_tokens: specialistResult.usage.input_tokens, output_tokens: specialistResult.usage.output_tokens, fallback_count: specialistResult.fallback_count })}::jsonb,
                   completed_at = now(), error_report = null,
                   lease_token = null, lease_expires_at = null
@@ -1868,6 +1869,7 @@ export default {
           with task_completed as (
             update public.agent_tasks as task
             set status = 'completed',
+                input = coalesce(input, '{}'::jsonb) - '_approved_tool_action' - '_approved_tool_history',
                 output = ${JSON.stringify({ content: draftContent, final_content: finalContent, provider: finalProvider, model: finalModel, input_tokens: inputTokens, output_tokens: outputTokens })}::jsonb,
                 completed_at = now(), error_report = null,
                 lease_token = null, lease_expires_at = null
