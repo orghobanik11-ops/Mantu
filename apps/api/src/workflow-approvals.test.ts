@@ -56,7 +56,7 @@ describe("durable workflow approvals", () => {
   it("uses a stable action digest when object key order changes", async () => {
     const digests: unknown[] = [];
     const { sql } = fakeSql((_query, values) => {
-      digests.push(values.find(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)));
+      if (_query.includes("insert into public.workflow_approvals")) digests.push(values.find(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)));
       return [{ id: approval, status: "pending", action_digest: digests.at(-1), expires_at: "2026-12-08T12:00:00.000Z" }];
     });
     const base = {
