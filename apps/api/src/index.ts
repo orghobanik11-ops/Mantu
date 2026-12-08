@@ -720,7 +720,7 @@ export default {
         const users = await sql`select id from public.app_users where auth_subject = ${identity.subject} limit 1`;
         if (!users.length) return json({ workflows: [] });
         const workflows = await sql`
-          select w.id, w.conversation_id, w.title, w.status, w.priority, w.plan, w.created_at, w.started_at, w.completed_at,
+          select w.id, w.conversation_id, w.title, w.status, w.priority, w.plan, w.result, w.created_at, w.started_at, w.completed_at,
                  w.deadline_at, w.max_attempts, w.max_total_tokens, w.tokens_used,
                  count(t.id)::int as task_count,
                  count(t.id) filter (where t.status = 'completed')::int as completed_tasks,
