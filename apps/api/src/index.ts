@@ -1381,21 +1381,29 @@ export default {
         }
         if (batch.queue.endsWith("-dlq")) {
           const failedWorkflow = await sql`
-            with failed_tasks as (
+            with dead_letter_target as (
               update public.agent_tasks
               set status = 'failed',
                   error_report = coalesce(error_report, 'Moved to dead-letter queue after retry limit'),
                   completed_at = now(), lease_token = null, lease_expires_at = null
-              where workflow_run_id = ${workflow_run_id}::uuid
+              where id = ${task_id}::uuid and workflow_run_id = ${workflow_run_id}::uuid
                 and status not in ('completed', 'failed', 'cancelled')
-              returning workflow_run_id
+              returning id, workflow_run_id
             ), failed_workflow as (
               update public.workflow_runs
               set status = 'failed', completed_at = coalesce(completed_at, now())
               where id = ${workflow_run_id}::uuid
                 and status in ('queued', 'running', 'failed')
-                and (status = 'failed' or exists (select 1 from failed_tasks))
+                and (status = 'failed' or exists (select 1 from dead_letter_target))
               returning id, user_id
+            ), cancelled_tasks as (
+              update public.agent_tasks task
+              set status = 'cancelled', error_report = 'Workflow stopped after another task entered the dead-letter queue',
+                  completed_at = now(), lease_token = null, lease_expires_at = null
+              from failed_workflow workflow
+              where task.workflow_run_id = workflow.id and task.id <> ${task_id}::uuid
+                and task.status not in ('completed','failed','cancelled')
+              returning task.id
             ), cancelled_approvals as (
               update public.workflow_approvals approval
               set status = 'cancelled', decision_note = 'Workflow moved to dead-letter queue',
@@ -1414,15 +1422,16 @@ export default {
             ), audit as (
               insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
               select workflow.user_id, 'system', 'workflow.dead_lettered', 'workflow_run', workflow.id::text,
-                jsonb_build_object('failed_task_count', (select count(*) from failed_tasks),
+                jsonb_build_object('failed_task_id', ${task_id},
+                  'cancelled_task_count', (select count(*) from cancelled_tasks),
                   'cancelled_approval_count', (select count(*) from cancelled_approvals),
                   'failed_handoff_count', (select count(*) from failed_handoffs))
               from failed_workflow workflow
-              where exists (select 1 from failed_tasks)
+              where exists (select 1 from dead_letter_target)
               returning id
             )
             select id, user_id from failed_workflow
-          `;
+          `;     `;
           if (failedWorkflow.length) {
             try {
               await recordWorkflowEvent(sql, {
