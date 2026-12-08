@@ -1,10 +1,10 @@
-import { authApiHandler } from "@neon/auth/next/server";
+import { createNeonAuth } from "@neon/auth/next/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type RouteContext = { params: Promise<{ path: string[] }> };
-type AuthHandlers = ReturnType<typeof authApiHandler>;
+type AuthHandlers = ReturnType<ReturnType<typeof createNeonAuth>["handler"]>;
 
 let handlers: AuthHandlers | undefined;
 
@@ -18,10 +18,11 @@ function getAuthHandlers(): AuthHandlers {
     throw new Error("NEON_AUTH_COOKIE_SECRET must be configured with at least 32 characters.");
   }
 
-  handlers = authApiHandler({
+  const auth = createNeonAuth({
     baseUrl,
     cookies: { secret: cookieSecret },
   });
+  handlers = auth.handler();
   return handlers;
 }
 
