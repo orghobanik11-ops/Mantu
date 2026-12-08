@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { chat, providerStatus, verifyProviderKeys, type ProviderName, type ChatMessage, type RouterEnv } from "@mantu/ai-router";
 import { checkDatabase, createDatabase } from "@mantu/db";
-import { assessTask, createMasterWorkflowBlueprint, masterBrainSystemPrompt } from "@mantu/orchestrator";
+import { assessTask, createMasterWorkflowBlueprint, masterBrainSystemPrompt, validateAgentManifest, validateToolPermissionPolicy, type ToolPermissionPolicy } from "@mantu/orchestrator";
 import { handleLearningRequest } from "./learning.js";
 import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
@@ -601,6 +601,92 @@ export default {
         `;
         return json({ workflows });
       } catch (error) { return json({ error: "workflow_list_failed", detail: safeError(error) }, 502); }
+    }
+
+    if (url.pathname === "/agents" && request.method === "POST") {
+      const identity = await authenticatedUser(request, env);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      let body: { manifest?: unknown; toolPolicy?: unknown; systemPrompt?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      try {
+        validateAgentManifest(body.manifest);
+        const toolPolicy = body.toolPolicy ?? { allowedTools: [], deniedTools: [], approvalRequiredTools: [], maxRisk: "safe" };
+        validateToolPermissionPolicy(toolPolicy);
+        const manifest = body.manifest;
+        if ((toolPolicy as ToolPermissionPolicy).allowedTools.some(tool => !manifest.allowedTools.includes(tool))) {
+          return json({ error: "tool_policy_exceeds_agent_manifest" }, 400);
+        }
+        if (body.systemPrompt !== undefined && (typeof body.systemPrompt !== "string" || body.systemPrompt.length > 6000
+          || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(body.systemPrompt))) {
+          return json({ error: "invalid_agent_system_prompt" }, 400);
+        }
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set updated_at = now() returning id
+        `;
+        const config = JSON.stringify({ manifest, toolPolicy });
+        const agents = await sql`
+          insert into public.agents (user_id, name, agent_type, description, system_prompt, enabled, config)
+          values (${users[0].id}::uuid, ${manifest.displayName}, ${manifest.id}, ${manifest.description},
+            ${typeof body.systemPrompt === "string" ? body.systemPrompt : null}, ${manifest.availability === "enabled"}, ${config}::jsonb)
+          returning id, name, agent_type, description, enabled, config, created_at, updated_at
+        `;
+        return json({ agent: agents[0] }, 201);
+      } catch (error) {
+        if (error && typeof error === "object" && "code" in error && (error as { code?: string }).code === "23505") {
+          return json({ error: "agent_role_already_registered" }, 409);
+        }
+        return json({ error: "agent_registration_failed", detail: safeError(error) }, 400);
+      }
+    }
+
+    const agentUpdateMatch = url.pathname.match(/^\/agents\/([0-9a-f-]{36})$/i);
+    if (agentUpdateMatch && request.method === "PATCH") {
+      const identity = await authenticatedUser(request, env);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!UUID_RE.test(agentUpdateMatch[1])) return json({ error: "invalid_agent_id" }, 400);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      let body: { manifest?: unknown; toolPolicy?: unknown; systemPrompt?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      try {
+        validateAgentManifest(body.manifest);
+        const toolPolicy = body.toolPolicy ?? { allowedTools: [], deniedTools: [], approvalRequiredTools: [], maxRisk: "safe" };
+        validateToolPermissionPolicy(toolPolicy);
+        const manifest = body.manifest;
+        if ((toolPolicy as ToolPermissionPolicy).allowedTools.some(tool => !manifest.allowedTools.includes(tool))) {
+          return json({ error: "tool_policy_exceeds_agent_manifest" }, 400);
+        }
+        if (body.systemPrompt !== undefined && (typeof body.systemPrompt !== "string" || body.systemPrompt.length > 6000
+          || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(body.systemPrompt))) {
+          return json({ error: "invalid_agent_system_prompt" }, 400);
+        }
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set updated_at = now() returning id
+        `;
+        const agents = await sql`
+          update public.agents
+          set name = ${manifest.displayName}, agent_type = ${manifest.id}, description = ${manifest.description},
+              system_prompt = ${typeof body.systemPrompt === "string" ? body.systemPrompt : null},
+              enabled = ${manifest.availability === "enabled"},
+              config = ${JSON.stringify({ manifest, toolPolicy })}::jsonb, updated_at = now()
+          where id = ${agentUpdateMatch[1]}::uuid and user_id = ${users[0].id}::uuid
+          returning id, name, agent_type, description, enabled, config, created_at, updated_at
+        `;
+        return agents.length ? json({ agent: agents[0] }) : json({ error: "agent_not_found" }, 404);
+      } catch (error) {
+        if (error && typeof error === "object" && "code" in error && (error as { code?: string }).code === "23505") {
+          return json({ error: "agent_role_already_registered" }, 409);
+        }
+        return json({ error: "agent_update_failed", detail: safeError(error) }, 400);
+      }
     }
 
     if (url.pathname === "/agents" && request.method === "GET") {
