@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  completeWorkflowHandoff,
+  createWorkflowHandoff,
+  expireWorkflowHandoffs,
+  markWorkflowHandoffDispatched,
+  recoverWorkflowHandoffDeliveries,
+} from "./workflow-handoffs.js";
+
+const owner = "33333333-3333-4333-8333-333333333333";
+const workflow = "55555555-5555-4555-8555-555555555555";
+const sourceTask = "77777777-7777-4777-8777-777777777777";
+const targetTask = "88888888-8888-4888-8888-888888888888";
+const lease = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const handoffRow = "99999999-9999-4999-8999-999999999999";
+
+function fakeSql(handler: (query: string, values: unknown[]) => unknown[] = () => []) {
+  const calls: Array<{ query: string; values: unknown[] }> = [];
+  const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    calls.push({ query: strings.join(" "), values });
+    return handler(strings.join(" "), values);
+  });
+  return { sql, calls };
+}
+
+describe("typed durable agent handoffs", () => {
+  it("creates an owner-scoped handoff only from a live source lease to an enabled target role", async () => {
+    const { sql, calls } = fakeSql(() => [{
+      id: handoffRow, target_task_id: targetTask, status: "pending", expires_at: "2026-12-08T12:05:00.000Z",
+    }]);
+    const result = await createWorkflowHandoff(sql as any, {
+      ownerUserId: owner, workflowRunId: workflow, sourceTaskId: sourceTask,
+      sourceLeaseToken: lease, sourceAgentType: "researcher", targetAgentType: "builder",
+      idempotencyKey: "handoff:researcher:builder:01",
+      payload: { prompt: "Implement the verified API endpoint", context: { issue: "typed handoff" } },
+    });
+    expect(result).toMatchObject({ id: handoffRow, targetTaskId: targetTask, status: "pending" });
+    expect(calls[0].query).toContain("s.lease_token");
+    expect(calls[0].query).toContain("s.lease_expires_at > now()");
+    expect(calls[0].query).toContain("a.enabled = true");
+    expect(calls[0].query).toContain("a.user_id is null or a.user_id = e.owner_user_id");
+    expect(calls[0].query).toContain("status = 'waiting_handoff'");
+    expect(calls[0].query).toContain("on conflict (owner_user_id, idempotency_key)");
+    expect(calls[0].values).toContain(owner);
+    expect(calls[0].values).toContain(workflow);
+    expect(calls[0].values).toContain(sourceTask);
+  });
+
+  it("rejects self-handoffs, invalid payloads, and unsafe TTLs before SQL", async () => {
+    const { sql } = fakeSql();
+    const base = {
+      ownerUserId: owner, workflowRunId: workflow, sourceTaskId: sourceTask,
+      sourceLeaseToken: lease, sourceAgentType: "researcher", targetAgentType: "builder",
+      idempotencyKey: "handoff:researcher:builder:01", payload: { prompt: "Do the next step" },
+    };
+    await expect(createWorkflowHandoff(sql as any, { ...base, targetAgentType: "researcher" })).rejects.toThrow("workflow_handoff_invalid");
+    await expect(createWorkflowHandoff(sql as any, { ...base, payload: { prompt: "" } })).rejects.toThrow("workflow_handoff_invalid");
+    await expect(createWorkflowHandoff(sql as any, { ...base, ttlMs: 1 })).rejects.toThrow("workflow_handoff_ttl_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("completes a target task and resumes only its suspended source task", async () => {
+    const { sql, calls } = fakeSql(() => [{ handoff_id: handoffRow, source_task_id: sourceTask, workflow_run_id: workflow }]);
+    const result = await completeWorkflowHandoff(sql as any, {
+      ownerUserId: owner, workflowRunId: workflow, targetTaskId: targetTask,
+      handoffId: "handoff:researcher:builder:01",
+      result: { content: "Implementation notes", provider: "gemini", model: "flash" },
+    });
+    expect(result).toEqual({ handoffId: handoffRow, sourceTaskId: sourceTask, workflowRunId: workflow });
+    expect(calls[0].query).toContain("target.status = 'completed'");
+    expect(calls[0].query).toContain("source.status = 'waiting_handoff'");
+    expect(calls[0].query).toContain("jsonb_set");
+    expect(calls[0].query).toContain("status = 'queued'");
+    expect(calls[0].query).toContain("agent.handoff");
+  });
+
+  it("marks target/source deliveries independently and owner-scopes updates", async () => {
+    const { sql, calls } = fakeSql();
+    await markWorkflowHandoffDispatched(sql as any, { ownerUserId: owner, handoffId: handoffRow, delivery: "target" });
+    await markWorkflowHandoffDispatched(sql as any, { ownerUserId: owner, handoffId: handoffRow, delivery: "source" });
+    expect(calls).toHaveLength(2);
+    expect(calls[0].query).toContain("target_dispatched_at");
+    expect(calls[1].query).toContain("source_dispatched_at");
+    expect(calls.every(call => call.query.includes("owner_user_id"))).toBe(true);
+  });
+
+  it("recovers only pending target and completed source deliveries", async () => {
+    const { sql, calls } = fakeSql(() => []);
+    await recoverWorkflowHandoffDeliveries(sql as any, 25);
+    expect(calls[0].query).toContain("target_dispatched_at is null");
+    expect(calls[0].query).toContain("source_dispatched_at is null");
+    expect(calls[0].query).toContain("h.status = 'completed'");
+    expect(calls[0].query).toContain("workflow_runs");
+  });
+
+  it("expires stalled handoffs with audit and failure events", async () => {
+    const { sql, calls } = fakeSql(() => [{ expired_count: 1 }]);
+    const count = await expireWorkflowHandoffs(sql as any, 20);
+    expect(count).toBe(1);
+    expect(calls[0].query).toContain("h.expires_at <= now()");
+    expect(calls[0].query).toContain("set status = 'expired'");
+    expect(calls[0].query).toContain("set status = 'failed'");
+    expect(calls[0].query).toContain("workflow.handoff_expired");
+    expect(calls[0].query).toContain("agent.handoff");
+  });
+});
