@@ -8,7 +8,7 @@ on:
   push:
     branches: [main, "architecture/two-brain-foundation", "phase-1/**", "phase-2/**"]
   pull_request:
-    branches: [main, "architecture/two-brain-foundation"]
+    branches: [main, "architecture/two-brain-foundation", "phase-1/**", "phase-2/**"]
 
 jobs:
   test:
