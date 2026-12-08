@@ -831,7 +831,7 @@ describe("Core Platform request orchestration", () => {
         return [{ id: taskIds[role], agent_id: agentIds[role], capacity_reserved: true, assignment_status: "reserved" }];
       }
       if (query.includes("insert into public.workflow_events")) {
-        assignmentEvents.push({ eventType: String(values[4]), payload: JSON.parse(String(values[6])) });
+        assignmentEvents.push({ eventType: String(values[3]), payload: JSON.parse(String(values[5])) });
       }
       return [];
     });
