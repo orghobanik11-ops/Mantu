@@ -87,8 +87,8 @@ max_batch_size = 1
 max_batch_timeout = 0
 max_retries = 3
 dead_letter_queue = "mantu-staging-tasks-dlq"
-max_concurrency = 2
-retry_delay = 30
+max_concurrency = 1
+retry_delay = 60
 
 [[env.staging.queues.consumers]]
 queue = "mantu-staging-tasks-dlq"
