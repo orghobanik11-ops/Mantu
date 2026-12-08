@@ -5,3 +5,10 @@ Uses Neon's serverless HTTP driver for Cloudflare/edge request workloads. Use po
 `DATABASE_URL` must be provided as a server-side secret. Never expose it to client bundles or logs.
 
 The current Neon database schema is provisioned and verified separately. This package provides the runtime connection factory and a minimal connectivity probe; it does not run schema mutations at startup.
+
+## Schema migrations
+
+Versioned SQL migrations live in `packages/db/migrations/`. Apply them explicitly to a Neon branch using an administrative migration connection; the application runtime never mutates schema at startup.
+
+- `0002_workflow_approvals.sql` creates owner-scoped approval requests bound to an immutable action digest and an idempotency key.
+- Apply and verify on the staging branch first. Production migration requires a separate reviewed release and explicit owner approval.
