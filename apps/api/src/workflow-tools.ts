@@ -229,23 +229,42 @@ export async function executeWorkflowToolCall(
   }
 
   if (definition.name === "memory.save") {
-    let rows = await context.sql`
-      insert into public.memories (user_id, category, content, source, importance, source_idempotency_key)
-      values (
-        ${context.ownerUserId}::uuid, ${String(args.category)}, ${String(args.content).trim()},
-        'assistant', ${Number(args.importance ?? 0.7)}, ${idempotencyKey}
+    const rows = await context.sql`
+      with eligible as materialized (
+        select task.id
+        from public.agent_tasks task
+        inner join public.workflow_runs workflow on workflow.id = task.workflow_run_id
+        where task.id = ${context.taskId}::uuid
+          and task.workflow_run_id = ${context.workflowRunId}::uuid
+          and task.lease_token = ${context.leaseToken}::uuid
+          and task.lease_expires_at > now()
+          and task.status in ('running','reviewing')
+          and workflow.user_id = ${context.ownerUserId}::uuid
+          and workflow.status = 'running'
+          and workflow.deadline_at > now()
+        for update of task, workflow
+      ), inserted as (
+        insert into public.memories (user_id, category, content, source, importance, source_idempotency_key)
+        select
+          ${context.ownerUserId}::uuid, ${String(args.category)}, ${String(args.content).trim()},
+          'assistant', ${Number(args.importance ?? 0.7)}, ${idempotencyKey}
+        where exists (select 1 from eligible)
+        on conflict (user_id, source_idempotency_key) where source_idempotency_key is not null do nothing
+        returning id, category, importance, created_at
+      ), exact_retry as (
+        select id, category, importance, created_at
+        from public.memories
+        where user_id = ${context.ownerUserId}::uuid
+          and source_idempotency_key = ${idempotencyKey}
+          and exists (select 1 from eligible)
       )
-      on conflict (user_id, source_idempotency_key) where source_idempotency_key is not null do nothing
-      returning id, category, importance, created_at
+      select id, category, importance, created_at from inserted
+      union all
+      select id, category, importance, created_at from exact_retry
+      limit 1
     `;
-    if (!rows.length) {
-      rows = await context.sql`
-        select id, category, importance, created_at from public.memories
-        where user_id = ${context.ownerUserId}::uuid and source_idempotency_key = ${idempotencyKey}
-        limit 1
-      `;
-    }
-    return { content: JSON.stringify({ saved: rows.length > 0, memory: rows[0] ?? null }), pause: false };
+    if (!rows.length) throw new Error("workflow_tool_task_lease_lost");
+    return { content: JSON.stringify({ saved: true, memory: rows[0] }), pause: false };
   }
 
   if (definition.name === "workflow.handoff") {
