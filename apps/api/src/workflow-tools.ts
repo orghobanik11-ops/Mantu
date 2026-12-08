@@ -61,6 +61,20 @@ const TOOL_CATALOG: RuntimeToolDefinition[] = [
 
 const DEFAULT_TOOL_IDS = ["memory.search", "memory.save", "workflow.handoff"];
 
+function canonicalToolArgs(value: unknown): string {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "number" && Number.isFinite(value)) return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalToolArgs).join(",")}]`;
+  if (!value || typeof value !== "object") throw new Error("workflow_tool_arguments_invalid");
+  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalToolArgs(item)}`).join(",")}}`;
+}
+async function toolIdempotencyKey(taskId: string, toolId: string, args: Record<string, unknown>) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalToolArgs(args)));
+  const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+  return `toolcall:${taskId}:${hash}`;
+}
+
 function asObject(value: unknown): Record<string, unknown> {
   if (typeof value === "string") {
     try { const parsed = JSON.parse(value); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}; }
@@ -153,6 +167,7 @@ export async function executeWorkflowToolCall(
   let args: Record<string, unknown>;
   try { args = validArgs(call, definition.name); }
   catch (error) { return { content: JSON.stringify({ error: error instanceof Error ? error.message : "tool_arguments_invalid" }), pause: false }; }
+  const idempotencyKey = await toolIdempotencyKey(context.taskId, definition.name, args);
 
   if (decision.requiresApproval) {
     const summary = definition.name === "memory.save"
@@ -164,7 +179,7 @@ export async function executeWorkflowToolCall(
       ownerUserId: context.ownerUserId, workflowRunId: context.workflowRunId, taskId: context.taskId,
       toolId: definition.name, risk: definition.risk as "moderate" | "high" | "critical",
       actionSummary: summary, actionPayload: args,
-      idempotencyKey: `toolcall:${call.id}`,
+      idempotencyKey,
       ttlMs: 10 * 60_000,
     });
     if (approval.status !== "approved") {
@@ -190,15 +205,23 @@ export async function executeWorkflowToolCall(
   }
 
   if (definition.name === "memory.save") {
-    const rows = await context.sql`
-      insert into public.memories (user_id, category, content, source, importance)
+    let rows = await context.sql`
+      insert into public.memories (user_id, category, content, source, importance, source_idempotency_key)
       values (
         ${context.ownerUserId}::uuid, ${String(args.category)}, ${String(args.content).trim()},
-        'assistant', ${Number(args.importance ?? 0.7)}
+        'assistant', ${Number(args.importance ?? 0.7)}, ${idempotencyKey}
       )
+      on conflict (user_id, source_idempotency_key) where source_idempotency_key is not null do nothing
       returning id, category, importance, created_at
     `;
-    return { content: JSON.stringify({ saved: true, memory: rows[0] ?? null }), pause: false };
+    if (!rows.length) {
+      rows = await context.sql`
+        select id, category, importance, created_at from public.memories
+        where user_id = ${context.ownerUserId}::uuid and source_idempotency_key = ${idempotencyKey}
+        limit 1
+      `;
+    }
+    return { content: JSON.stringify({ saved: rows.length > 0, memory: rows[0] ?? null }), pause: false };
   }
 
   if (definition.name === "workflow.handoff") {
