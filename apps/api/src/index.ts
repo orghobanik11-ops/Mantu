@@ -497,7 +497,6 @@ export default {
         `;
         const userId = users[0]?.id as string;
         if (!userId) throw new Error("user_record_unavailable");
-        usageUserId = userId;
         if (request.method === "DELETE") {
           const deleted = await sql`
             delete from public.memories
@@ -647,6 +646,7 @@ export default {
         `;
         const userId = users[0]?.id as string;
         if (!userId) throw new Error("user_record_unavailable");
+        usageUserId = userId;
 
         let conversationId: string;
         if (typeof body.conversation_id === "string") {
