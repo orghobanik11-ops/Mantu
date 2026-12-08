@@ -130,6 +130,51 @@ export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
   };
 }
 
+/** Expires overdue approvals, fails their suspended task, and stops the affected workflow. */
+export async function expireWorkflowApprovals(sql: ApprovalSql, batchSize = 100) {
+  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 500) throw new Error('approval_expiry_batch_invalid');
+  const rows = await sql`
+    with candidate as materialized (
+      select id, owner_user_id, workflow_run_id, task_id
+      from public.workflow_approvals
+      where status = 'pending' and expires_at <= now()
+      order by expires_at asc, id
+      limit ${batchSize}
+      for update skip locked
+    ), expired as (
+      update public.workflow_approvals a
+      set status = 'expired', decision_note = 'Approval expired', decided_at = now(), updated_at = now()
+      from candidate c where a.id = c.id and a.owner_user_id = c.owner_user_id
+      returning a.id, a.owner_user_id, a.workflow_run_id, a.task_id
+    ), failed_tasks as (
+      update public.agent_tasks t
+      set status = 'failed', error_report = 'Owner approval expired', completed_at = now()
+      from expired e where t.id = e.task_id and t.workflow_run_id = e.workflow_run_id
+        and t.status = 'waiting_approval'
+      returning t.id, t.workflow_run_id, e.owner_user_id, e.id as approval_id
+    ), cancelled_tasks as (
+      update public.agent_tasks t
+      set status = 'cancelled', error_report = 'Workflow stopped after approval expired', completed_at = now()
+      from failed_tasks f where t.workflow_run_id = f.workflow_run_id and t.id <> f.id
+        and t.status in ('queued','waiting_approval')
+      returning t.id
+    ), stopped_runs as (
+      update public.workflow_runs w set status = 'failed', completed_at = now()
+      from failed_tasks f where w.id = f.workflow_run_id and w.user_id = f.owner_user_id
+        and w.status in ('queued','running')
+      returning w.id
+    ), audit as (
+      insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
+      select f.owner_user_id, 'system', 'workflow_approval.expired', 'workflow_approval', f.approval_id::text,
+        jsonb_build_object('workflow_run_id', f.workflow_run_id, 'task_id', f.id)
+      from failed_tasks f inner join stopped_runs r on r.id = f.workflow_run_id
+      returning id
+    )
+    select count(*)::int as expired_count from expired
+  `;
+  return Number(rows[0]?.expired_count ?? 0);
+}
+
 /** Lists only the authenticated owner's approval requests and expires overdue requests. */
 export async function listWorkflowApprovals(sql: ApprovalSql, ownerUserId: string) {
   if (!UUID_RE.test(ownerUserId)) throw new Error("approval_owner_invalid");
