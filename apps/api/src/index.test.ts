@@ -240,7 +240,7 @@ describe("Platform Queue terminal-state fencing", () => {
     expect(retry).toHaveBeenCalledWith({ delaySeconds: 30 });
     const claim = queries.find((query) => query.includes("with candidate as")) ?? "";
     expect(claim).toContain("w.status in ('queued', 'running')");
-    const taskRecovery = queries.find((query) => query.includes("update public.agent_tasks set status = 'queued'")) ?? "";
+    const taskRecovery = queries.find((query) => query.includes("exhausted_workflows as materialized")) ?? "";
     expect(taskRecovery).toContain("status in ('running', 'reviewing')");
     expect(queries.some((query) => query.includes("update public.workflow_runs set status = 'queued'"))).toBe(false);
   });
@@ -287,6 +287,7 @@ describe("Platform Queue dead-letter terminal fencing", () => {
 });
 
 describe("Platform Queue completion fencing", () => {
+  beforeEach(() => vi.clearAllMocks());
   it("commits the final task, workflow, message, and audit only through an active-state transition", async () => {
     const taskId = "22222222-2222-4222-8222-222222222222";
     const workflowId = "11111111-1111-4111-8111-111111111111";
@@ -340,8 +341,8 @@ describe("Platform Queue completion fencing", () => {
     expect(finalization).toContain("insert into public.audit_logs");
     expect(ack).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
-    const modelRequest = vi.mocked(chat).mock.calls[0]?.[1] as any;
-    expect(modelRequest.messages[0].content).toContain("Owner-specific master instructions.");
+    const modelRequest = vi.mocked(chat).mock.calls.map(call => call[1] as any).find(input => input.messages?.some((message: any) => typeof message.content === "string" && message.content.includes("Owner-specific master instructions.")));
+    expect(modelRequest?.messages[0].content).toContain("Owner-specific master instructions.");
   });
 });
 
