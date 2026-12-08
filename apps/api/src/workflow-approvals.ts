@@ -134,7 +134,7 @@ export async function listWorkflowApprovals(sql: ApprovalSql, ownerUserId: strin
   `;
   return sql`
     select id, workflow_run_id, task_id, tool_id, risk, action_summary,
-      action_digest, status, decision_note, expires_at, created_at, decided_at
+      status, decision_note, expires_at, created_at, decided_at
     from public.workflow_approvals
     where owner_user_id = ${ownerUserId}::uuid
     order by created_at desc
