@@ -496,10 +496,13 @@ export default {
           on conflict (auth_subject) do update set updated_at = now() returning id
         `;
         const source = await sql`
-          select coalesce(input->>'role','master_brain') as agent_type, lease_token
-          from public.agent_tasks
-          where id = ${body.source_task_id}::uuid and workflow_run_id = ${workflowHandoffMatch[1]}::uuid
-            and status in ('running','reviewing') and lease_token is not null and lease_expires_at > now()
+          select coalesce(task.input->>'role','master_brain') as agent_type, task.lease_token
+          from public.agent_tasks task
+          inner join public.workflow_runs workflow on workflow.id = task.workflow_run_id
+            and workflow.user_id = ${users[0].id}::uuid
+          where task.id = ${body.source_task_id}::uuid and task.workflow_run_id = ${workflowHandoffMatch[1]}::uuid
+            and workflow.status in ('queued','running') and workflow.deadline_at > now()
+            and task.status in ('running','reviewing') and task.lease_token is not null and task.lease_expires_at > now()
           limit 1
         `;
         if (!source.length) return json({ error: "source_task_not_active" }, 409);
