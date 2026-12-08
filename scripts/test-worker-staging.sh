@@ -48,3 +48,11 @@ expect_status POST /tasks '{"prompt":"unauthenticated smoke test"}' 401
 expect_status GET /conversations "" 401
 
 echo "MANTU_STAGING_AUTH_GUARDS_OK routes=5"
+
+WEB_URL="https://mantu-web.orghobanik11.workers.dev"
+for route in / /engineering /learning /learning/chat; do
+  status="$(curl -sS -o "$TMP_DIR/web.html" -w '%{http_code}' "$WEB_URL$route")"
+  [[ "$status" == "200" ]] || { echo "MANTU_WEB_SMOKE_FAILED route=$route status=$status"; head -c 1000 "$TMP_DIR/web.html"; exit 1; }
+done
+grep -qi "mantu" "$TMP_DIR/web.html"
+echo "MANTU_WEB_STAGING_SMOKE_OK routes=4"
