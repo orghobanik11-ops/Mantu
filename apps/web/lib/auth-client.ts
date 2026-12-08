@@ -1,33 +1,56 @@
-import { createAuthClient } from "@neon/auth";
 import type { BetterAuthVanillaAdapterInstance } from "@neon/auth/vanilla/adapters";
 import type { VanillaBetterAuthClient } from "@neon/auth/types";
 
 type BrowserAuthClient = VanillaBetterAuthClient;
 
-let browserAuthClient: BrowserAuthClient | undefined;
+let browserAuthClientPromise: Promise<BrowserAuthClient> | undefined;
 
-function getBrowserAuthClient(): BrowserAuthClient {
+function getBrowserAuthClient(): Promise<BrowserAuthClient> {
   if (typeof window === "undefined") {
-    throw new Error("Neon Auth is only available in the browser.");
+    return Promise.reject(new Error("Neon Auth is only available in the browser."));
   }
-  if (!browserAuthClient) {
+  if (!browserAuthClientPromise) {
     const authUrl = new URL("/api/auth", window.location.origin).toString();
-    browserAuthClient = createAuthClient<BetterAuthVanillaAdapterInstance>(authUrl);
+    // The Neon Auth SDK has browser-only module initialization (crypto UUID
+    // generation and BroadcastChannel setup). Keep the runtime import inside
+    // this browser-only function so Cloudflare Worker SSR never evaluates it.
+    browserAuthClientPromise = import("@neon/auth").then(({ createAuthClient }) =>
+      createAuthClient<BetterAuthVanillaAdapterInstance>(authUrl),
+    );
   }
-  return browserAuthClient;
+  return browserAuthClientPromise;
 }
 
-// Keep Neon Auth construction out of the Worker module's global scope.
-// The SDK initializes browser capabilities when createAuthClient runs, and
-// doing that during SSR can invoke async I/O or randomness before a request
-// handler exists. The proxy resolves the real client only on browser access.
-export const authClient = new Proxy({} as BrowserAuthClient, {
-  get(_target, property) {
-    const client = getBrowserAuthClient();
-    const value = Reflect.get(client, property, client);
-    return typeof value === "function" ? value.bind(client) : value;
-  },
-});
+function createLazyAuthProxy(path: PropertyKey[] = []): any {
+  return new Proxy(function lazyAuthMethod() {}, {
+    get(_target, property) {
+      if (property === "then") return undefined;
+      if (property === Symbol.toStringTag) return "NeonAuthClient";
+      return createLazyAuthProxy([...path, property]);
+    },
+    apply(_target, _thisArg, args) {
+      return getBrowserAuthClient().then((client) => {
+        let value: any = client;
+        let parent: any = client;
+        for (const property of path) {
+          parent = value;
+          value = value?.[property as keyof typeof value];
+        }
+        if (typeof value !== "function") {
+          if (value === undefined) {
+            throw new Error(`Neon Auth client method ${path.map(String).join(".")} is unavailable.`);
+          }
+          return value;
+        }
+        return value.apply(parent, args);
+      });
+    },
+  });
+}
+
+// Every auth method is invoked asynchronously, so a deep lazy proxy lets the
+// browser import the SDK on first use without evaluating it in Worker SSR.
+export const authClient = createLazyAuthProxy() as BrowserAuthClient;
 
 type JwtClientResult = {
   data?: { token?: string } | null;
@@ -37,13 +60,10 @@ type JwtClientResult = {
 export async function getApiToken(): Promise<string | undefined> {
   if (typeof window === "undefined") return undefined;
 
-  // Neon Auth includes Better Auth's JWT client plugin at runtime. Its plugin
-  // action is currently omitted by the SDK's exported client type, so isolate
-  // the cast here instead of spreading unsafe casts across the UI.
+  // The JWT plugin action is omitted by the SDK's exported client type.
   const client = authClient as unknown as {
-    token?: () => Promise<JwtClientResult>;
+    token: () => Promise<JwtClientResult>;
   };
-  if (typeof client.token !== "function") return undefined;
   const result = await client.token();
   if (result.error) throw new Error(result.error.message || "Could not obtain an authenticated API token.");
   return typeof result.data?.token === "string" ? result.data.token : undefined;
