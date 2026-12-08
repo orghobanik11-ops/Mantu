@@ -51,11 +51,23 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
     setSubmitting(true);
     setError("");
     try {
-      const result: any = await authClient.signIn.social({
-        provider: "google",
-        callbackURL: window.location.origin,
+      // Neon Managed Auth exposes Better Auth's /sign-in/social endpoint.
+      // The SDK's social helper currently targets /sign-in/social/apply on this
+      // proxy and receives 404, so start the standard redirect flow directly.
+      const response = await fetch("/api/auth/sign-in/social", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          provider: "google",
+          callbackURL: window.location.origin,
+        }),
       });
-      if (result?.error) throw new Error(result.error.message || "Google sign-in failed");
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.url) {
+        throw new Error(result?.message || result?.error || "Google sign-in could not be started");
+      }
+      window.location.assign(result.url);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google sign-in failed");
       setSubmitting(false);
