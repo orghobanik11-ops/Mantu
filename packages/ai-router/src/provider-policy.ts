@@ -25,10 +25,19 @@ export type ModelRequestPolicy = {
   maxTotalChars?: number;
   maxOutputTokens?: number;
 };
+export type ModelToolDefinition = { name: string; description: string; parameters: Record<string, unknown> };
+export type ModelToolCall = { id: string; name: string; arguments: Record<string, unknown> };
 export type NormalizedModelRequest = {
   provider?: CatalogProviderId;
   model?: string;
-  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
+  messages: Array<{
+    role: "system" | "user" | "assistant" | "tool";
+    content: string;
+    name?: string;
+    tool_call_id?: string;
+    tool_calls?: ModelToolCall[];
+  }>;
+  tools?: ModelToolDefinition[];
   temperature?: number;
   max_tokens?: number;
   policyVersion: string;
@@ -58,7 +67,7 @@ export const DEFAULT_PROVIDER_CATALOG: ProviderCatalog = {
 
 const PROVIDERS = new Set<CatalogProviderId>(["gemini", "xai", "openrouter"]);
 const CAPABILITIES = new Set<ModelCapability>(["chat", "structured_output", "tool_calling", "vision", "embeddings"]);
-const ROLES = new Set(["system", "user", "assistant"]);
+const ROLES = new Set(["system", "user", "assistant", "tool"]);
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
 function boundedInteger(value: unknown, minimum: number, maximum: number): value is number {
@@ -139,7 +148,34 @@ export function normalizeModelRequest(
       item.content.length > maxMessageChars || CONTROL.test(item.content)) throw new Error("model_message_invalid");
     totalChars += item.content.length;
     if (item.role === "user") hasUser = true;
-    return { role: item.role as "system" | "user" | "assistant", content: item.content };
+    const normalized: NormalizedModelRequest["messages"][number] = {
+      role: item.role as "system" | "user" | "assistant" | "tool",
+      content: item.content,
+    };
+    if (item.role === "tool") {
+      if (typeof item.name !== "string" || !/^[a-z][a-z0-9_.-]{1,63}$/.test(item.name)
+        || typeof item.tool_call_id !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(item.tool_call_id)) {
+        throw new Error("model_tool_result_invalid");
+      }
+      normalized.name = item.name;
+      normalized.tool_call_id = item.tool_call_id;
+    }
+    if (item.tool_calls !== undefined) {
+      if (item.role !== "assistant" || !Array.isArray(item.tool_calls) || item.tool_calls.length < 1 || item.tool_calls.length > 8) {
+        throw new Error("model_tool_calls_invalid");
+      }
+      normalized.tool_calls = item.tool_calls.map((call: unknown) => {
+        if (!call || typeof call !== "object" || Array.isArray(call)) throw new Error("model_tool_call_invalid");
+        const row = call as Record<string, unknown>;
+        if (typeof row.id !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(row.id)
+          || typeof row.name !== "string" || !/^[a-z][a-z0-9_.-]{1,63}$/.test(row.name)
+          || !row.arguments || typeof row.arguments !== "object" || Array.isArray(row.arguments)) {
+          throw new Error("model_tool_call_invalid");
+        }
+        return { id: row.id, name: row.name, arguments: row.arguments as Record<string, unknown> };
+      });
+    }
+    return normalized;
   });
   let nonSystemSeen = false;
   for (const message of messages) {
@@ -164,10 +200,30 @@ export function normalizeModelRequest(
     throw new Error("model_temperature_invalid");
   }
   if (value.max_tokens !== undefined && !boundedInteger(value.max_tokens, 1, maxOutputTokens)) throw new Error("model_output_limit_invalid");
+  let tools: ModelToolDefinition[] | undefined;
+  if (value.tools !== undefined) {
+    if (!Array.isArray(value.tools) || value.tools.length > 16) throw new Error("model_tools_invalid");
+    const names = new Set<string>();
+    tools = value.tools.map((tool: unknown) => {
+      if (!tool || typeof tool !== "object" || Array.isArray(tool)) throw new Error("model_tool_invalid");
+      const row = tool as Record<string, unknown>;
+      if (typeof row.name !== "string" || !/^[a-z][a-z0-9_.-]{1,63}$/.test(row.name)
+        || names.has(row.name) || typeof row.description !== "string" || !row.description.trim()
+        || row.description.length > 1000 || !row.parameters || typeof row.parameters !== "object"
+        || Array.isArray(row.parameters) || (row.parameters as Record<string, unknown>).type !== "object") {
+        throw new Error("model_tool_invalid");
+      }
+      names.add(row.name);
+      const serialized = JSON.stringify(row.parameters);
+      if (new TextEncoder().encode(serialized).byteLength > 12 * 1024) throw new Error("model_tool_schema_too_large");
+      return { name: row.name, description: row.description, parameters: row.parameters as Record<string, unknown> };
+    });
+  }
   return {
     ...(provider !== undefined ? { provider: provider as CatalogProviderId } : {}),
     ...(model !== undefined ? { model: model as string } : {}),
     messages,
+    ...(tools ? { tools } : {}),
     ...(value.temperature !== undefined ? { temperature: value.temperature as number } : {}),
     ...(value.max_tokens !== undefined ? { max_tokens: value.max_tokens as number } : {}),
     policyVersion: policy.version,
