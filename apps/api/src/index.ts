@@ -291,10 +291,18 @@ export default {
         const profile = blueprint.profile;
         const specialistTypes = blueprint.specialistTypes;
         const plan = blueprint.plan;
+        const maxTotalTokens = profile.complexity === "high" ? 40000 : profile.complexity === "medium" ? 20000 : 10000;
+        const deadlineMinutes = profile.complexity === "high" ? 30 : profile.complexity === "medium" ? 20 : 10;
         const workflowRows = await sql`
-          insert into public.workflow_runs (user_id, conversation_id, title, status, priority, plan)
-          values (${userId}::uuid, ${conversationId}::uuid, ${body.prompt.trim().slice(0, 120)}, 'queued', ${priority}, ${JSON.stringify(plan)}::jsonb)
-          returning id
+          insert into public.workflow_runs (
+            user_id, conversation_id, title, status, priority, plan, deadline_at, max_attempts, max_total_tokens
+          )
+          values (
+            ${userId}::uuid, ${conversationId}::uuid, ${body.prompt.trim().slice(0, 120)},
+            'queued', ${priority}, ${JSON.stringify(plan)}::jsonb,
+            now() + (${deadlineMinutes}::text || ' minutes')::interval, 3, ${maxTotalTokens}
+          )
+          returning id, deadline_at
         `;
         const workflowId = workflowRows[0].id as string;
         const specialistTasks: Array<{ id: string; agent_type: string }> = [];
@@ -307,7 +315,9 @@ export default {
             limit 1
           `;
           const specialistTask = await sql`
-            insert into public.agent_tasks (workflow_run_id, agent_id, task_name, task_description, input, status, priority)
+            insert into public.agent_tasks (
+              workflow_run_id, agent_id, task_name, task_description, input, status, priority, deadline_at, max_attempts
+            )
             values (
               ${workflowId}::uuid,
               ${specialistAgent[0]?.id ?? null}::uuid,
@@ -315,7 +325,7 @@ export default {
               ${`Produce focused, actionable findings for: ${body.prompt.trim().slice(0, 400)}`},
               ${JSON.stringify({ role: agentType, prompt: body.prompt.trim(), category: profile.category, complexity: profile.complexity })}::jsonb,
               'queued',
-              ${priority}
+              ${priority}, ${workflowRows[0].deadline_at}, 3
             )
             returning id
           `;
@@ -329,7 +339,9 @@ export default {
           limit 1
         `;
         const taskRows = await sql`
-          insert into public.agent_tasks (workflow_run_id, agent_id, task_name, task_description, input, status, priority)
+          insert into public.agent_tasks (
+            workflow_run_id, agent_id, task_name, task_description, input, status, priority, deadline_at, max_attempts
+          )
           values (
             ${workflowId}::uuid,
             ${masterAgent[0]?.id ?? null}::uuid,
@@ -337,7 +349,7 @@ export default {
             ${body.prompt.trim().slice(0, 500)},
             ${JSON.stringify({ prompt: body.prompt.trim(), category: profile.category, complexity: profile.complexity })}::jsonb,
             'queued',
-            ${priority}
+            ${priority}, ${workflowRows[0].deadline_at}, 3
           )
           returning id
         `;
@@ -358,7 +370,9 @@ export default {
             limit 1
           `;
           const reviewerTaskRows = await sql`
-            insert into public.agent_tasks (workflow_run_id, agent_id, task_name, task_description, input, status, priority)
+            insert into public.agent_tasks (
+              workflow_run_id, agent_id, task_name, task_description, input, status, priority, deadline_at, max_attempts
+            )
             values (
               ${workflowId}::uuid,
               ${reviewerAgent[0]?.id ?? null}::uuid,
@@ -366,7 +380,7 @@ export default {
               'Independently validate the Master Brain result against the user's request.',
               ${JSON.stringify({ role: "reviewer", prompt: body.prompt.trim() })}::jsonb,
               'queued',
-              ${priority}
+              ${priority}, ${workflowRows[0].deadline_at}, 3
             )
             returning id
           `;
