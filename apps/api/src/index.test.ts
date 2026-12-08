@@ -819,6 +819,71 @@ describe("Core Platform request orchestration", () => {
 
 });
 
+describe("Owner-scoped workflow dead-letter API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("lists only the authenticated owner's failed tasks", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const failedTask = {
+      task_id: "77777777-7777-4777-8777-777777777777",
+      workflow_run_id: "55555555-5555-4555-8555-555555555555",
+      agent_role: "researcher", task_name: "Research sources", failure_reason: "retry limit reached",
+      retryable: true,
+    };
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" "); queries.push(query);
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("from public.agent_tasks task") && query.includes("task.status = 'failed'")) return [failedTask];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/dead-letters", {
+      headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(200);
+    expect((await response.json() as any).dead_letters[0]).toEqual(failedTask);
+    expect(queries[1]).toContain("workflow.user_id");
+    expect(queries[1]).toContain("task.status = 'failed'");
+  });
+
+  it("retries a recoverable workflow and dispatches dependency-ready tasks", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const taskId = "77777777-7777-4777-8777-777777777777";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("with eligible as materialized") && query.includes("manual_retry_count")) {
+        return [{ workflow_run_id: workflowId, task_id: taskId, reviewer_task_id: null }];
+      }
+      return [];
+    });
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/dead-letters/"+taskId+"/retry", {
+      method: "POST", headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: queue } as any);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ workflow_run_id: workflowId, requeued_task_count: 1, dispatch_pending: false });
+    expect(queue.send).toHaveBeenCalledWith({ workflow_run_id: workflowId, task_id: taskId }, { contentType: "json" });
+  });
+
+  it("does not retry tasks outside the owner's recoverable dead-letter set", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => strings.join(" ").includes("insert into public.app_users") ? [{ id: ownerId }] : []);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/dead-letters/77777777-7777-4777-8777-777777777777/retry", {
+      method: "POST", headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: { send: vi.fn() } } as any);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "dead_letter_not_retryable" });
+  });
+});
+
 describe("Owner-scoped workflow cancellation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
