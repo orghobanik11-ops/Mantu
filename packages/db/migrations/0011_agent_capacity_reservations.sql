@@ -72,3 +72,5 @@ drop trigger if exists agent_tasks_active_capacity on public.agent_tasks;
 create trigger agent_tasks_active_capacity
 before insert or update or delete on public.agent_tasks
 for each row execute function public.maintain_agent_active_task_count();
+
+revoke all on function public.maintain_agent_active_task_count() from public;
