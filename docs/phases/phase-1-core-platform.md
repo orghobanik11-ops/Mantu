@@ -1,6 +1,6 @@
 # Phase 1 — Core Mantu Platform
 
-**Status: IN PROGRESS — API staging health checks pass; 129/129 Phase 1 tests and the latest Next.js/vinext build validations pass. Sign-out and SDK-managed JWT fixes are committed. Authenticated end-to-end journeys remain for owner acceptance testing.**
+**Status: READY FOR OWNER ACCEPTANCE TESTING — 129/129 Phase 1 tests, API/Web typechecks, Next.js production build, and vinext build pass. API and Web are deployed to isolated staging; public-route and auth-proxy smoke tests pass. Authenticated user journeys remain for owner acceptance testing.**
 
 Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master and other later systems may be present in the shared repository, but the Platform must remain usable without depending on Learning Master availability.
 
@@ -33,7 +33,7 @@ Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master a
 - Conversation history returns the newest 200 owner-scoped messages in chronological order. Local web defaults target isolated staging Neon Auth and Mantu API endpoints, avoiding accidental production use.
 - Recovery regression tests verify scheduled recovery re-enqueues only never-claimed stale tasks whose dependencies are complete, preserves Reviewer handoff, and does not fail the cron event when Queue sends fail.
 - GitHub Actions failed before hosted-runner allocation on repeated attempts (runner_id=0, no runner name or steps); one rerun also failed before steps. Cloudflare API build/test/deploy evidence is green for the API Worker, but GitHub Actions itself is not passing.
-- **Web staging Worker currently has version 16** (`be10a1eb-ab9b-4cba-beea-3e28e8e4026f`) at 100% traffic, with the expected ASSETS, MANTU_API_URL, NEON_AUTH_UPSTREAM_URL, and secret cookie binding. Its exact source commit has not been independently confirmed. Build-only validation `14aaaf81-659e-4eb6-a40c-17f4ad62bb9d` passed both Next.js production build and vinext build with a no-deploy echo command. A second build-only validation for the latest auth code, `080897da-36e8-48cf-8848-bdab1874bbc3` on commit `2d0a210fb890f3d516140ecc11eb3cd921365619`, also passed both Next.js production build (including TypeScript checks) and vinext build. Both validations used a no-deploy echo command.
+- **Final Web staging deployment succeeded:** build `0d4e3572-997a-4467-a720-aee31f34b32d`, source commit `bbe6c09783b49b2662ce7d354e1f9c9c2a9a6403`, Worker version `466cfa49-1ee7-4c62-b5f7-afe0bc64364d` (version 19, 100% traffic). Next.js production build, vinext build, web TypeScript check, and 129/129 Phase 1 tests all passed before deployment. Post-deploy smoke reported `MANTU_WEB_STAGING_SMOKE_OK routes=4`, `MANTU_AUTH_SAME_ORIGIN_PROXY_OK`, and `MANTU_WEB_AUTH_PROXY_GUARDS_OK routes=6`.
 - `/api/auth/get-session` returns HTTP 200 with `null` for a signed-out visitor; protected `/api/chat` returns the expected HTTP 401 without a session. Browser API-token retrieval now uses the SDK-managed `getSession().data.session.access_token` instead of parsing the separate `/token` endpoint. The auth proxy uses Neon’s framework-neutral `handleAuthProxyRequest`, preserving cookie handling and avoiding invalid forwarded-host headers. A staging-only `NEON_AUTH_COOKIE_SECRET` is configured as a Worker secret; its value is not stored in the repository.
 - The Neon Auth SDK is dynamically imported only in the browser because its module has browser-only global initialization; server-side session restore and JWT retrieval use same-origin auth endpoints. A regression test verifies the SDK is not loaded during Worker SSR.
 - The `mantu-web-staging` build trigger is configured to run Next.js production build plus vinext build, then deploy with the existing `npm run deploy:vinext --workspace @mantu/web` script. The trigger is temporarily held to `phase-1-release-ready` while implementation is finalized, preventing repeated automatic deployments. The existing `mantu-web` production Worker was not intentionally changed.
@@ -45,10 +45,10 @@ Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master a
 
 ## Remaining acceptance blockers
 
-1. Re-run a browser smoke test against the latest deployed login UI, then complete authenticated email/password sign-up/sign-in, Google consent/callback, sign-out, and session restore. The previous signed-out login screen passed desktop and mobile viewport smoke checks.
+1. Complete authenticated email/password sign-up/sign-in, Google consent/callback, sign-out, and session restore against the newly deployed staging UI.
 2. Complete authenticated staging E2E for chat/history, task enqueue-to-completion, queue retry/restart recovery, deployed Memory CRUD, provider key verification/fallback, and application Worker-to-file-function proxy.
 3. Complete Google OAuth consent/callback on staging. The supported Neon endpoint and Google authorization redirect have been verified, but the final deployed button and return callback still need an authenticated Google account interaction. Staging uses Neon's shared Google development credentials; production must use a dedicated Google OAuth client ID and secret.
-4. GitHub Actions runner allocation remains an external CI infrastructure issue. The isolated Cloudflare web build/typecheck/deploy and 121-test Phase 1 suite pass; staging API deploy/readiness pass.
+4. GitHub Actions runner allocation remains an external CI infrastructure issue (runner_id=0, no steps). Cloudflare Build provides the successful Phase 1 test/build/deploy evidence.
 
 ## Safety boundary
 
