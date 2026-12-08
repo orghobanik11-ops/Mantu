@@ -48,7 +48,7 @@ describe("durable workflow approvals", () => {
     expect(calls[0].query).toContain("action_payload");
     expect(calls[0].values).toContain(JSON.stringify({ repository: "orghobanik11-ops/demo", force: false }));
     expect(calls[0].query).toContain("set status = 'waiting_approval'");
-    expect(calls[0].values).toContain(owner);
+    expect(decisionQuery.values).toContain(owner);
     expect(calls[0].values).toContain(workflow);
     expect(calls[0].values).toContain(task);
   });
@@ -102,7 +102,7 @@ describe("durable workflow approvals", () => {
   });
 
   it("records the owner's decision and audit event in one statement", async () => {
-    const { sql, calls } = fakeSql(query => query.includes("with expired as")
+    const { sql, calls } = fakeSql(query => query.includes("task_transition")
       ? [{ id: approval, workflow_run_id: workflow, task_id: task, status: "approved", action_digest: "b".repeat(64), decided_at: "2026-12-08T12:00:00.000Z" }]
       : []);
     const result = await decideWorkflowApproval(sql as any, {
@@ -111,16 +111,17 @@ describe("durable workflow approvals", () => {
     expect(result).toEqual({
       found: true, status: "approved", actionDigest: "b".repeat(64), decidedAt: "2026-12-08T12:00:00.000Z", workflowRunId: workflow, taskId: task,
     });
-    expect(calls[0].query).toContain("owner_user_id");
-    expect(calls[0].query).toContain("expires_at > now()");
-    expect(calls[0].query).toContain("insert into public.audit_logs");
+    const decisionQuery = calls.find(call => call.query.includes("task_transition"))!;
+    expect(decisionQuery.query).toContain("owner_user_id");
+    expect(decisionQuery.query).toContain("expires_at > now()");
+    expect(decisionQuery.query).toContain("insert into public.audit_logs");
     expect(calls[0].query).toContain("workflow_approval.approved");
-    expect(calls[0].query).toContain("task_transition");
-    expect(calls[0].query).toContain("status = 'waiting_approval'");
-    expect(calls[0].query).toContain("then 'queued' else 'failed'");
-    expect(calls[0].query).toContain("cancelled_approvals");
-    expect(calls[0].query).toContain("lease_token = null");
-    expect(calls[0].query).toContain("t.status not in ('completed','failed','cancelled')");
+    expect(decisionQuery.query).toContain("task_transition");
+    expect(decisionQuery.query).toContain("status = 'waiting_approval'");
+    expect(decisionQuery.query).toContain("then 'queued' else 'failed'");
+    expect(decisionQuery.query).toContain("cancelled_approvals");
+    expect(decisionQuery.query).toContain("lease_token = null");
+    expect(decisionQuery.query).toContain("t.status not in ('completed','failed','cancelled')");
     expect(calls[0].values).toContain(owner);
   });
 
@@ -130,8 +131,8 @@ describe("durable workflow approvals", () => {
       approvalId: approval, ownerUserId: owner, decision: "rejected",
     });
     expect(result).toEqual({ found: false, status: "not_found" });
-    expect(calls[0].query).toContain("owner_user_id");
     expect(calls[1].query).toContain("owner_user_id");
+    expect(calls[2].query).toContain("owner_user_id");
   });
 
   it("expires approvals in bounded batches and fails suspended tasks", async () => {
