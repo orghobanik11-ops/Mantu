@@ -98,13 +98,12 @@ async function authenticatedUser(request: Request, env: Env) {
 export function safeError(error: unknown) {
   const message = error instanceof Error ? error.message : "unknown_error";
   return message
-    .replace(/\\b(authorization)\\s*[:=]\\s*bearer\\s+[^\\s,;]+/gi, "$1=[redacted]")
-    .replace(/\\b(bearer)\\s+[^\\s,;]+/gi, "$1 [redacted]")
-    .replace(/\\b((?:x-[a-z0-9-]*api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|database_url))\\s*[:=]\\s*["']?[^,\\s"']+/gi, "$1=[redacted]")
-    .replace(/\\b(postgres(?:ql)?:\\/\\/)[^@\\s]+@/gi, "$1[redacted]@")
+    .replace(/\b(authorization)\s*[:=]\s*bearer\s+[^\s,;]+/gi, "$1=[redacted]")
+    .replace(/\b(bearer)\s+[^\s,;]+/gi, "$1 [redacted]")
+    .replace(/\b((?:x-[a-z0-9-]*api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|database_url))\s*[:=]\s*["']?[^,\s"']+/gi, "$1=[redacted]")
+    .replace(/\b(postgres(?:ql)?:\/\/)[^@\s]+@/gi, "$1[redacted]@")
     .slice(0, 240);
 }
-
 function specialistSystemPrompt(role: string, profile: ReturnType<typeof assessTask>) {
   const prompts: Record<string, string> = {
     researcher: "You are Mantu's Research Agent. Identify relevant facts, evidence needs, assumptions, and unknowns. Do not invent web access, sources, or verification. Return concise, actionable findings and clearly label uncertainty.",
