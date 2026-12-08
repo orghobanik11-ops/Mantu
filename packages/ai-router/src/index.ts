@@ -54,24 +54,37 @@ function parseToolResult(content: string): Record<string, unknown> {
 }
 function geminiContents(messages: ChatMessage[]) {
   const system = messages.filter(m => m.role === "system").map(m => m.content).join("\n\n");
-  const contents = messages.filter(m => m.role !== "system").map(m => {
-    if (m.role === "tool") {
-      return { role: "user", parts: [{ functionResponse: { name: m.name, response: parseToolResult(m.content) } }] };
+  const contents: Array<{ role: string; parts: unknown[] }> = [];
+  let pendingFunctionResponses: unknown[] = [];
+  const flushFunctionResponses = () => {
+    if (!pendingFunctionResponses.length) return;
+    contents.push({ role: "user", parts: pendingFunctionResponses });
+    pendingFunctionResponses = [];
+  };
+
+  for (const message of messages.filter(item => item.role !== "system")) {
+    if (message.role === "tool") {
+      pendingFunctionResponses.push({
+        functionResponse: { name: message.name, response: parseToolResult(message.content) },
+      });
+      continue;
     }
-    if (m.role === "assistant" && m.provider_message && Array.isArray(m.provider_message.parts)) {
-      return { role: "model", parts: m.provider_message.parts };
-    }
-    if (m.role === "assistant" && m.tool_calls?.length) {
-      return {
+    flushFunctionResponses();
+    if (message.role === "assistant" && message.provider_message && Array.isArray(message.provider_message.parts)) {
+      contents.push({ role: "model", parts: message.provider_message.parts });
+    } else if (message.role === "assistant" && message.tool_calls?.length) {
+      contents.push({
         role: "model",
         parts: [
-          ...(m.content ? [{ text: m.content }] : []),
-          ...m.tool_calls.map(call => ({ functionCall: { name: call.name, args: call.arguments } })),
+          ...(message.content ? [{ text: message.content }] : []),
+          ...message.tool_calls.map(call => ({ functionCall: { name: call.name, args: call.arguments } })),
         ],
-      };
+      });
+    } else {
+      contents.push({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.content }] });
     }
-    return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] };
-  });
+  }
+  flushFunctionResponses();
   return system ? { contents, systemInstruction: { parts: [{ text: system }] } } : { contents };
 }
 async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: number): Promise<Response> {
