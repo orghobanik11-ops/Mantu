@@ -13,7 +13,6 @@ import { engineeringDispatchGateStatus, isEngineeringDispatchAllowed } from "./e
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
-import type { DynamicWorkerLoader } from "./sandbox.js";
 import { decideWorkflowApproval, expireWorkflowApprovals, listWorkflowApprovals } from "./workflow-approvals.js";
 import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
 import { expireOverdueWorkflowRuns, recordWorkflowTokenUsage, recoverExpiredTaskLeases } from "./workflow-execution.js";
@@ -26,7 +25,6 @@ import { createQueuedAgentTask } from "./workflow-agent-assignment.js";
 type Env = {
   [key: string]: unknown;
   DATABASE_URL?: string;
-  LOADER?: DynamicWorkerLoader;
   LEARNING_DATABASE_URL?: string;
   NEON_FILES_FUNCTION_URL?: string;
   MANTU_DIAGNOSTIC_TOKEN?: string;
