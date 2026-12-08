@@ -241,7 +241,7 @@ export async function expireWorkflowApprovals(
 /** Lists only the authenticated owner's approval requests and expires overdue requests. */
 export async function listWorkflowApprovals(sql: ApprovalSql, ownerUserId: string) {
   if (!UUID_RE.test(ownerUserId)) throw new Error("approval_owner_invalid");
-  await expireWorkflowApprovals(sql, 100);
+  await expireWorkflowApprovals(sql, 100, ownerUserId);
   return sql`
     select id, workflow_run_id, task_id, tool_id, risk, action_summary, action_payload,
       status, decision_note, expires_at, created_at, decided_at
