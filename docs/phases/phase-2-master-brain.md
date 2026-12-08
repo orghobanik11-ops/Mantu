@@ -146,3 +146,19 @@ Tool execution integration added after the initial progress entry:
 - `workflow.handoff` suspends the source task, dispatches the target specialist, and resumes the source with the handoff result through the existing durable handoff recovery path.
 - Reviewer defaults remain read-only (`memory.search`); moderate-risk tools are not exposed unless an agent's validated policy explicitly allows them, and approval remains required.
 - Added bounded-loop regression tests and included them, plus provider tool-calling tests, in `test:phase2`. Execution results are pending.
+
+
+Agent tool loop and reviewer contract added:
+
+- `workflow-agent-loop.ts` now wires a bounded model → tool → model cycle into the platform Queue consumer for specialist, Master Brain, and Reviewer agents.
+- Tool schemas are exposed only after manifest/policy checks and every invocation is checked again. Reviewer agents are enforced read-only even if an owner manifest requests a moderate-risk tool.
+- Safe memory search runs without approval. All moderate-risk catalog actions (`memory.save` and `workflow.handoff`) require owner approval, even when a custom policy omits an approval flag.
+- Model token usage is recorded against the live task lease before executing tools, so a tool that pauses for approval or handoff cannot bypass budget accounting.
+- Approval resume reruns the task against a deterministic task/tool/arguments key; the approved action can proceed without creating a duplicate approval or memory record.
+- Reviewer output now has a bounded structured decision (`approved`, `revised`, `needs_attention`, or `unstructured`), final answer, concerns, and unverified claims. Specialist task references are retained in workflow result metadata and the workspace shows review outcomes, concerns, and unverified claims.
+- Added unit tests for bounded tool-loop behavior, reviewer read-only policy, moderate-risk approval requirements, and structured reviewer parsing. The blocking Phase 2 test command includes these suites plus provider tool-calling tests.
+
+Verification remains blocked, not passed:
+
+- The latest GitHub Actions run for this branch failed before any job step started; both the test job and runner probe have no steps or runner allocation. This is hosted-runner provisioning evidence, not a test failure and not a passing test result.
+- The tool loop and structured review have not yet been executed in staging. The required end-to-end approval-resume and handoff-resume flow remains unverified.
