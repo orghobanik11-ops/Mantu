@@ -37,6 +37,23 @@ jobs:
             echo "::error::Missing Mantu_Api_Token or CLOUDFLARE_API_TOKEN repository secret."
             exit 1
           fi
+      - name: Verify production web auth cookie secret exists
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 8bce093018af0f96b547eccf476d7214
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/mantu-web/secrets" -o web-secrets.json
+          node -e '
+            const data = require("./web-secrets.json");
+            if (!data.success) throw new Error("Could not inspect production web Worker secrets");
+            if (!(data.result || []).some(secret => secret.name === "NEON_AUTH_COOKIE_SECRET")) {
+              throw new Error("NEON_AUTH_COOKIE_SECRET is missing from mantu-web; production deploy is blocked before any Worker changes.");
+            }
+            console.log("Production web auth cookie secret is present.");
+          '
       - name: Deploy production API Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.CLOUDFLARE_API_TOKEN }}
