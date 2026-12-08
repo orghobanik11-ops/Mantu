@@ -477,6 +477,52 @@ export default {
       }
     }
 
+    const memoryMatch = url.pathname.match(/^\\/memories\\/([0-9a-f-]{36})$/i);
+    if (memoryMatch && (request.method === "PATCH" || request.method === "DELETE")) {
+      const identity = await authenticatedUser(request);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!UUID_RE.test(memoryMatch[1])) return json({ error: "invalid_memory_id" }, 400);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set updated_at = now()
+          returning id
+        `;
+        const userId = users[0]?.id as string;
+        if (!userId) throw new Error("user_record_unavailable");
+        if (request.method === "DELETE") {
+          const deleted = await sql`
+            delete from public.memories
+            where id = ${memoryMatch[1]}::uuid and user_id = ${userId}::uuid
+            returning id
+          `;
+          return deleted.length ? json({ deleted: true, id: deleted[0].id }) : json({ error: "memory_not_found" }, 404);
+        }
+        let body: { content?: unknown; category?: unknown; importance?: unknown; source?: unknown };
+        try { body = await request.json() as typeof body; }
+        catch { return json({ error: "invalid_json" }, 400); }
+        if (typeof body.content !== "string" || !body.content.trim() || body.content.length > 4000) {
+          return json({ error: "memory_must_be_1_to_4000_characters" }, 400);
+        }
+        const category = typeof body.category === "string" && /^[a-z0-9_-]{1,40}$/i.test(body.category) ? body.category : "general";
+        const importance = typeof body.importance === "number" && Number.isFinite(body.importance) ? Math.max(0, Math.min(1, body.importance)) : 0.5;
+        const source = typeof body.source === "string" ? body.source.slice(0, 120) : "user";
+        const updated = await sql`
+          update public.memories
+          set category = ${category}, content = ${body.content.trim()}, source = ${source},
+              importance = ${importance}, updated_at = now()
+          where id = ${memoryMatch[1]}::uuid and user_id = ${userId}::uuid
+          returning id, category, content, source, importance, created_at, updated_at
+        `;
+        return updated.length ? json({ memory: updated[0] }) : json({ error: "memory_not_found" }, 404);
+      } catch (error) {
+        return json({ error: "memory_operation_failed", detail: safeError(error) }, 502);
+      }
+    }
+
     if (url.pathname === "/memories" && (request.method === "GET" || request.method === "POST")) {
       const identity = await authenticatedUser(request);
       if (!identity) return json({ error: "unauthorized" }, 401);
