@@ -62,7 +62,7 @@ export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { acc
     (source.publisher === undefined || (typeof source.publisher === "string" && source.publisher.length <= 200 && !/[\u0000-\u001f\u007f]/.test(source.publisher))) &&
     (source.license === undefined || (typeof source.license === "string" && source.license.length <= 200 && !/[\u0000-\u001f\u007f]/.test(source.license))) &&
     (source.contentHash === undefined || (typeof source.contentHash === "string" && /^[a-f0-9]{64}$/i.test(source.contentHash))) &&
-    (source.uri === undefined || (typeof source.uri === "string" && isSafeHttpsUri(source.uri)));
+    (source.uri === undefined || (typeof source.uri === "string" && isSafeHttpsUri(source.uri))));
   if (validSources.length !== sources.length || validSources.some(source => !source.title.trim() || !source.retrievedAt.trim() || !Number.isFinite(Date.parse(source.retrievedAt))) ||
       new Set(validSources.map(source => source.id.trim().toLowerCase())).size !== validSources.length) {
     reasons.push("incomplete_source_metadata");
