@@ -26,11 +26,11 @@ describe("provider catalog contracts", () => {
 
   it("normalizes bounded user messages and preserves the policy version", () => {
     const request = normalizeModelRequest({
-      provider: "gemini", model: "gemini-2.5-flash",
+      provider: "gemini", model: "gemini-3.5-flash-lite",
       messages: [{ role: "system", content: "Be accurate." }, { role: "user", content: "Hello" }],
       temperature: 0.2, max_tokens: 128,
     }, { version: "policy-3", allowedProviders: ["gemini", "openrouter"] });
-    expect(request).toMatchObject({ provider: "gemini", model: "gemini-2.5-flash", policyVersion: "policy-3", max_tokens: 128 });
+    expect(request).toMatchObject({ provider: "gemini", model: "gemini-3.5-flash-lite", policyVersion: "policy-3", max_tokens: 128 });
   });
 
   it("rejects missing user messages, malformed roles, controls and oversized input", () => {
@@ -61,7 +61,7 @@ describe("provider catalog contracts", () => {
 
   it("resolves only non-deprecated models matching provider, model and capabilities", () => {
     const request = normalizeModelRequest({
-      provider: "gemini", model: "gemini-2.5-flash", messages: [{ role: "user", content: "hi" }],
+      provider: "gemini", model: "gemini-3.5-flash-lite", messages: [{ role: "user", content: "hi" }],
     }, { version: "1" });
     expect(resolveCatalogModel(DEFAULT_PROVIDER_CATALOG, request).provider).toBe("gemini");
     expect(() => resolveCatalogModel(DEFAULT_PROVIDER_CATALOG, { ...request, model: "unknown-model" })).toThrow("requested_model_unavailable_or_incompatible");
