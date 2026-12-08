@@ -1389,7 +1389,7 @@ export default {
             ), audit as (
               insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
               select workflow.user_id, 'system', 'workflow.dead_lettered', 'workflow_run', workflow.id::text,
-                jsonb_build_object('failed_task_id', ${task_id},
+                jsonb_build_object('failed_task_id', ${task_id}::uuid,
                   'cancelled_task_count', (select count(*) from cancelled_tasks),
                   'cancelled_approval_count', (select count(*) from cancelled_approvals),
                   'failed_handoff_count', (select count(*) from failed_handoffs))
