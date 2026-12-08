@@ -9,7 +9,7 @@ import { propagateEngineeringDependencyFailures } from "./engineering-dependency
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
 import { decideWorkflowApproval, listWorkflowApprovals } from "./workflow-approvals.js";
-import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
+import { listWorkflowEvents } from "./workflow-events.js";
 
 vi.mock("jose", () => ({ createRemoteJWKSet: vi.fn(() => ({})), jwtVerify: vi.fn() }));
 
