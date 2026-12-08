@@ -1395,7 +1395,7 @@ export default {
               where id = ${workflow_run_id}::uuid
                 and status in ('queued', 'running', 'failed')
                 and (status = 'failed' or exists (select 1 from dead_letter_target))
-              returning id, user_id
+              returning id, user_id, manual_retry_count
             ), cancelled_tasks as (
               update public.agent_tasks task
               set status = 'cancelled', error_report = 'Workflow stopped after another task entered the dead-letter queue',
@@ -1430,7 +1430,7 @@ export default {
               where exists (select 1 from dead_letter_target)
               returning id
             )
-            select id, user_id from failed_workflow
+            select id, user_id, manual_retry_count from failed_workflow
           `;
           if (failedWorkflow.length) {
             try {
@@ -1438,12 +1438,12 @@ export default {
                 ownerUserId: String(failedWorkflow[0].user_id), workflowRunId: workflow_run_id,
                 taskId: task_id, eventType: "task.failed",
                 message: "Task moved to dead-letter queue after retry limit",
-                idempotencyKey: `task.failed:${task_id}:dead-letter`,
+                idempotencyKey: `task.failed:${task_id}:dead-letter:${failedWorkflow[0].manual_retry_count}`,
               });
               await recordWorkflowEvent(sql, {
                 ownerUserId: String(failedWorkflow[0].user_id), workflowRunId: workflow_run_id,
                 eventType: "workflow.failed", message: "Workflow failed after retry limit",
-                idempotencyKey: `workflow.failed:${workflow_run_id}:dead-letter`,
+                idempotencyKey: `workflow.failed:${workflow_run_id}:dead-letter:${failedWorkflow[0].manual_retry_count}`,
               });
             } catch { /* Dead-letter state is authoritative. */ }
           }
