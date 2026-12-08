@@ -20,6 +20,7 @@ export type RunWorkflowAgentInput = {
   toolContext: WorkflowToolContext;
   invokeModel: ModelInvoker;
   recordUsage: (usage: { inputTokens: number; outputTokens: number }) => Promise<boolean>;
+  executeToolCall?: typeof executeWorkflowToolCall;
   maxToolRounds?: number;
 };
 
@@ -50,10 +51,9 @@ export async function runWorkflowAgent(input: RunWorkflowAgentInput): Promise<Wo
     outputTokens: result.usage.output_tokens,
   });
 
-  let last: WorkflowAgentModelResult | null = null;
+  const executeToolCall = input.executeToolCall ?? executeWorkflowToolCall;
   for (let round = 0; round < maxToolRounds; round += 1) {
     const result = await input.invokeModel(history, tools.length ? tools : undefined);
-    last = result;
     addUsage(usage, result);
     if (!(await persistUsage(result))) {
       return { ...result, usage: { ...result.usage, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens }, fallback_count: usage.fallback_count, paused: true, pauseReason: "lease_lost" };
@@ -65,7 +65,7 @@ export async function runWorkflowAgent(input: RunWorkflowAgentInput): Promise<Wo
 
     history.push({ role: "assistant", content: result.content, tool_calls: calls });
     for (const call of calls) {
-      const toolResult = await executeWorkflowToolCall(input.toolContext, call);
+      const toolResult = await executeToolCall(input.toolContext, call);
       history.push({
         role: "tool",
         name: call.name,
@@ -87,7 +87,6 @@ export async function runWorkflowAgent(input: RunWorkflowAgentInput): Promise<Wo
 
   // One final no-tools turn prevents an unbounded or repeated tool-call loop.
   const final = await input.invokeModel(history, undefined);
-  last = final;
   addUsage(usage, final);
   if (!(await persistUsage(final))) {
     return { ...final, usage: { ...final.usage, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens }, fallback_count: usage.fallback_count, paused: true, pauseReason: "lease_lost" };
