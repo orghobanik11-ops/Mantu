@@ -942,7 +942,7 @@ describe("Approval dispatch recovery", () => {
     vi.mocked(createDatabase).mockReturnValue({ sql } as any);
     await worker.scheduled({} as any, { DATABASE_URL: "postgres://test", TASK_QUEUE: queue } as any);
     expect(queue.send).toHaveBeenCalledWith({ workflow_run_id: workflowId, task_id: taskId }, { contentType: "json" });
-    expect(sql).toHaveBeenCalledWith(expect.anything(), expect.anything());
+    expect(sql.mock.calls.some(([strings]) => strings.join(" ").includes("update public.workflow_approvals"))).toBe(true);
   });
 });
 
