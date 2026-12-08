@@ -74,7 +74,7 @@ function canonicalToolArgs(value: unknown, depth = 0): string {
   if (entries.length > 100) throw new Error("workflow_tool_arguments_too_large");
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalToolArgs(item, depth + 1)}`).join(",")}}`;
 }
-async function toolIdempotencyKey(taskId: string, toolId: string, args: Record<string, unknown>) {
+export async function workflowToolIdempotencyKey(taskId: string, toolId: string, args: Record<string, unknown>) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalToolArgs({ toolId, args })));
   const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
   return `toolcall:${taskId}:${hash}`;
@@ -190,7 +190,7 @@ export async function executeWorkflowToolCall(
   let args: Record<string, unknown>;
   try { args = validArgs(call, definition.name); }
   catch (error) { return { content: JSON.stringify({ error: error instanceof Error ? error.message : "tool_arguments_invalid" }), pause: false }; }
-  const idempotencyKey = await toolIdempotencyKey(context.taskId, definition.name, args);
+  const idempotencyKey = await workflowToolIdempotencyKey(context.taskId, definition.name, args);
 
   if (workflowToolApprovalRequired(context.agentConfig, context.agentType, definition.name)) {
     const summary = definition.name === "memory.save"
@@ -252,7 +252,7 @@ export async function executeWorkflowToolCall(
       ownerUserId: context.ownerUserId, workflowRunId: context.workflowRunId,
       sourceTaskId: context.taskId, sourceLeaseToken: context.leaseToken,
       sourceAgentType: context.agentType, targetAgentType: String(args.target_agent_type),
-      idempotencyKey: `toolcall:${call.id}`,
+      idempotencyKey,
       payload: { prompt: String(args.prompt), ...(args.context ? { context: args.context } : {}) },
     });
     try {
