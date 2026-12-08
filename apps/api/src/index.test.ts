@@ -269,13 +269,16 @@ describe("Platform Queue dead-letter terminal fencing", () => {
     } as any, { DATABASE_URL: "postgres://test" } as any);
 
     expect(queries).toHaveLength(1);
-    expect(queries[0]).toContain("with failed_tasks as");
+    expect(queries[0]).toContain("with dead_letter_target as");
     expect(queries[0]).toContain("lease_token = null");
     expect(queries[0]).toContain("update public.workflow_approvals");
+    expect(queries[0]).toContain("where id =");
+    expect(queries[0]).toContain("update public.agent_tasks task");
+    expect(queries[0]).toContain("task.id <>");
     expect(queries[0]).toContain("update public.workflow_handoffs");
     expect(queries[0]).toContain("workflow.dead_lettered");
     expect(queries[0]).toContain("returning workflow_run_id");
-    expect(queries[0]).toContain("exists (select 1 from failed_tasks)");
+    expect(queries[0]).toContain("exists (select 1 from dead_letter_target)");
     expect(queries[0]).toContain("status in ('queued', 'running', 'failed')");
     expect(ack).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
