@@ -172,3 +172,10 @@ Provider tool-call compatibility hardening:
 - Regression tests cover Gemini thought-signature round trips and OpenAI metadata isolation.
 
 Implementation references reviewed (patterns only; no code copied): Google Cloud's Gemini function-calling guide; Google Cloud Tech's YouTube tool-calling loop walkthrough; OpenWOP and Conductor durable workflow patterns; MELRA's approval and execution-policy boundary.
+
+
+Approval transparency:
+
+- The owner approval API now returns the exact immutable action payload only within the authenticated owner's approval list. The workspace exposes it in an expandable review section before the owner approves or rejects.
+- Rejected or expired approval results stop the tool loop immediately; they do not trigger another model turn that might continue the denied action.
+- Memory-save validation rejects common API key, bearer, password, secret, token, GitHub, Slack, and JWT credential patterns.
