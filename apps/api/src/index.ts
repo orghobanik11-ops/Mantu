@@ -100,7 +100,7 @@ export function safeError(error: unknown) {
   return message
     .replace(/\b(authorization)\s*[:=]\s*bearer\s+[^\s,;]+/gi, "$1=[redacted]")
     .replace(/\b(bearer)\s+[^\s,;]+/gi, "$1 [redacted]")
-    .replace(/\b((?:x-[a-z0-9-]*api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|database_url))\s*[:=]\s*["']?[^,\s"']+/gi, "$1=[redacted]")
+    .replace(/\b((?:[a-z0-9_-]*api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|database_url))\s*[:=]\s*["']?[^,\s"']+/gi, "$1=[redacted]")
     .replace(/\b(postgres(?:ql)?:\/\/)[^@\s]+@/gi, "$1[redacted]@")
     .slice(0, 240);
 }
