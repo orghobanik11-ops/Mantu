@@ -169,6 +169,60 @@ describe("Mantu eleven-key provider routing", () => {
   });
 });
 
+describe("cross-provider tool calling", () => {
+  const tools = [{
+    name: "memory.search", description: "Search the authenticated owner memory store",
+    parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false },
+  }];
+
+  it("parses OpenAI-compatible function calls and serializes tool history", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      id: "tool-call-request",
+      choices: [{ message: { content: null, tool_calls: [{ id: "call-memory-1", type: "function", function: { name: "memory.search", arguments: '{"query":"photosynthesis"}' } }] } }],
+      usage: { prompt_tokens: 15, completion_tokens: 4 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ OPEN_ROUTER_KEY1: "tool-test-key" }, {
+      messages: [{ role: "system", content: "Use tools safely" }, { role: "user", content: "Find my notes" }], tools,
+    });
+    expect(result.tool_calls).toEqual([{ id: "call-memory-1", name: "memory.search", arguments: { query: "photosynthesis" } }]);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.tools[0].function.name).toBe("memory.search");
+    expect(body.tool_choice).toBe("auto");
+
+    const followupFetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: { content: "Found two notes." } }],
+      usage: { prompt_tokens: 20, completion_tokens: 6 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", followupFetch);
+    await chat({ OPEN_ROUTER_KEY1: "tool-test-key" }, {
+      messages: [
+        { role: "system", content: "Use tools safely" },
+        { role: "user", content: "Find my notes" },
+        { role: "assistant", content: "", tool_calls: result.tool_calls },
+        { role: "tool", tool_call_id: "call-memory-1", name: "memory.search", content: '{"matches":[]}' },
+      ], tools,
+    });
+    const followupBody = JSON.parse(followupFetch.mock.calls[0][1].body as string);
+    expect(followupBody.messages[2].tool_calls[0].function.arguments).toBe('{"query":"photosynthesis"}');
+    expect(followupBody.messages[3]).toMatchObject({ role: "tool", tool_call_id: "call-memory-1", name: "memory.search" });
+  });
+
+  it("parses Gemini function calls and sends function declarations", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ functionCall: { name: "memory.search", args: { query: "biology" } } }] } }],
+      usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ GEMINI_API_KEY1: "gemini-tool-key" }, {
+      provider: "gemini", messages: [{ role: "user", content: "Search memory" }], tools,
+    });
+    expect(result.tool_calls[0]).toMatchObject({ name: "memory.search", arguments: { query: "biology" } });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.tools[0].functionDeclarations[0].name).toBe("memory.search");
+  });
+});
+
 describe("runtime request admission", () => {
   it("rejects malformed requests before any provider request is sent", async () => {
     const fetchMock = vi.fn();
