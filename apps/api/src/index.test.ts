@@ -295,7 +295,7 @@ describe("Mantu Worker readiness", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("reports ready only when both Neon databases, both Queue bindings, KV, and Neon Object Storage are connected", async () => {
+  it("reports Platform and Learning Master readiness independently when all services are connected", async () => {
     const env = {
       DATABASE_URL: "postgres://private-value",
       LEARNING_DATABASE_URL: "postgres://learning-private-value",
@@ -312,6 +312,8 @@ describe("Mantu Worker readiness", () => {
 
     expect(response.status).toBe(200);
     expect(body.status).toBe("ready");
+    expect(body.platform_status).toBe("ready");
+    expect(body.learning_status).toBe("ready");
     expect(body.database).toBe("connected");
     expect(body.file_storage).toBe("connected");
     expect(body.learning_database).toBe("connected");
@@ -369,9 +371,35 @@ describe("Mantu Worker readiness", () => {
     };
     const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any);
     const body = await response.json() as any;
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(200);
+    expect(body.status).toBe("ready");
+    expect(body.platform_status).toBe("ready");
+    expect(body.learning_status).toBe("not_ready");
     expect(body.learning_database).toBe("not_configured");
     expect(body.bindings.learning_database).toBe("not_configured");
+  });
+
+  it("keeps the Platform ready when the separate Learning Master database is unavailable", async () => {
+    vi.mocked(checkDatabase)
+      .mockResolvedValueOnce({ database: "mantu", role: "mantu_app" } as any)
+      .mockRejectedValueOnce(new Error("learning database unavailable"));
+    const env = {
+      DATABASE_URL: "postgres://private-value",
+      LEARNING_DATABASE_URL: "postgres://learning-private-value",
+      NEON_FILES_FUNCTION_URL: "https://files.test/",
+      TASK_QUEUE: { send: vi.fn() },
+      LEARNING_QUEUE: { send: vi.fn() },
+      KEY_HEALTH: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
+    };
+    const response = await worker.fetch(new Request("https://mantu.test/ready"), env as any);
+    const body = await response.json() as any;
+
+    expect(response.status).toBe(200);
+    expect(body.status).toBe("ready");
+    expect(body.platform_status).toBe("ready");
+    expect(body.learning_status).toBe("not_ready");
+    expect(body.database).toBe("connected");
+    expect(body.learning_database).toBe("unavailable");
   });
 
   it("returns not_ready when the Neon connection check fails", async () => {
