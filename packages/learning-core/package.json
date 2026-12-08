@@ -6,7 +6,7 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "npx --yes --package typescript@5.9.3 tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
     "typescript": "^5.9.3"
