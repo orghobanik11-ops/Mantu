@@ -143,6 +143,13 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
       where t.workflow_run_id = w.id and t.status = 'failed'
         and w.status in ('queued','running')
       returning w.id, w.user_id
+    ), failed_handoffs as (
+      update public.workflow_handoffs h
+      set status = 'failed', completed_at = now()
+      from transitioned t
+      where h.target_task_id = t.task_id and t.status = 'failed'
+        and h.status in ('pending','dispatched')
+      returning h.id
     ), cancelled_tasks as (
       update public.agent_tasks t
       set status = 'cancelled', error_report = 'Workflow stopped after a task lease was exhausted',
@@ -218,6 +225,12 @@ export async function expireOverdueWorkflowRuns(sql: ExecutionSql, batchSize = 5
       from failed_runs f
       where t.workflow_run_id = f.id and t.status not in ('completed','failed','cancelled')
       returning t.id, t.workflow_run_id
+    ), failed_handoffs as (
+      update public.workflow_handoffs h
+      set status = 'failed', completed_at = now()
+      from failed_tasks t
+      where h.target_task_id = t.id and h.status in ('pending','dispatched')
+      returning h.id
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
       select f.user_id, 'system', 'workflow.execution_limit_exceeded', 'workflow_run', f.id::text,
