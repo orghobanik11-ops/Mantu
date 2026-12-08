@@ -69,6 +69,32 @@ describe("runWorkflowAgent", () => {
     expect(invokeModel).toHaveBeenCalledTimes(1);
   });
 
+  it("replays an approved tool call and then completes the agent response", async () => {
+    const toolCall = { id: "call-00000007", name: "memory.save", arguments: { category: "project", content: "Remember the project milestone" } };
+    const firstModel = vi.fn().mockResolvedValue(base({ content: "", tool_calls: [toolCall] }));
+    const pendingExecutor = vi.fn(async () => ({ content: '{"status":"pending"}', pause: true, reason: "approval" as const }));
+    const firstRun = await runWorkflowAgent({
+      messages: [{ role: "user", content: "Save the project milestone" }], agentType: "researcher",
+      agentConfig: {}, toolContext: context, invokeModel: firstModel,
+      recordUsage: vi.fn(async () => true), executeToolCall: pendingExecutor,
+    });
+    expect(firstRun.paused).toBe(true);
+
+    const resumedModel = vi.fn()
+      .mockResolvedValueOnce(base({ content: "", tool_calls: [toolCall] }))
+      .mockResolvedValueOnce(base({ content: "The milestone has been saved." }));
+    const approvedExecutor = vi.fn(async () => ({ content: '{"saved":true}', pause: false }));
+    const resumedRun = await runWorkflowAgent({
+      messages: [{ role: "user", content: "Save the project milestone" }], agentType: "researcher",
+      agentConfig: {}, toolContext: context, invokeModel: resumedModel,
+      recordUsage: vi.fn(async () => true), executeToolCall: approvedExecutor,
+    });
+    expect(resumedRun.paused).toBe(false);
+    expect(resumedRun.content).toBe("The milestone has been saved.");
+    expect(approvedExecutor).toHaveBeenCalledTimes(1);
+    expect(approvedExecutor.mock.calls[0][1]).toEqual(toolCall);
+  });
+
   it("does not execute tools after losing the task lease", async () => {
     const invokeModel = vi.fn().mockResolvedValue(base());
     const recordUsage = vi.fn(async () => false);
