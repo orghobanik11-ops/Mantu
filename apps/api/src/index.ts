@@ -1293,7 +1293,7 @@ export default {
               and w.deadline_at > now() and t.deadline_at > now()
               and t.retry_count < t.max_attempts
               and w.tokens_used < w.max_total_tokens
-              and t.status in ('queued', 'reviewing')
+              and (t.status = 'queued' or (t.status = 'reviewing' and t.lease_expires_at <= now()))
             for update of t skip locked
           )
           update public.agent_tasks as t
@@ -1363,6 +1363,7 @@ export default {
                 and workflow.id = ${workflow_run_id}::uuid
                 and workflow.status in ('queued', 'running') and task.status = 'running'
                 and task.lease_token = ${leaseToken}::uuid
+                and task.lease_expires_at > now()
               returning task.id
             `;
             if (!completed.length) {
@@ -1525,6 +1526,7 @@ export default {
               and workflow.id = ${workflow_run_id}::uuid
               and workflow.status in ('queued', 'running') and task.status = 'running'
               and task.lease_token = ${leaseToken}::uuid
+              and task.lease_expires_at > now()
             returning task.id
           `;
           if (!draftSaved.length) {
@@ -1700,13 +1702,14 @@ export default {
             inner join public.workflow_runs workflow on workflow.id = task.workflow_run_id
             where task.id = ${task_id}::uuid limit 1
           `;
-          if (current[0]?.status !== "reviewing" && current[0]?.status !== "completed" && current[0]?.lease_token) {
+          if (current[0]?.status !== "completed" && current[0]?.lease_token) {
             const retrying = await sql`
               update public.agent_tasks
               set status = 'queued', error_report = ${safeError(error)},
                   lease_token = null, lease_expires_at = null
               where id = ${task_id}::uuid and status in ('running', 'reviewing')
                 and lease_token = ${current[0].lease_token}::uuid
+                and lease_expires_at > now()
                 and exists (
                   select 1 from public.workflow_runs
                   where id = ${workflow_run_id}::uuid and status in ('queued','running') and deadline_at > now()
@@ -1737,6 +1740,7 @@ export default {
                     lease_token = null, lease_expires_at = null
                 where id = ${reviewer_task_id}::uuid and status in ('running','reviewing')
                   and lease_token = ${reviewerLease[0].lease_token}::uuid
+                  and lease_expires_at > now()
               `;
             }
           }
