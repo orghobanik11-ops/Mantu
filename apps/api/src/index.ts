@@ -663,10 +663,18 @@ export default {
             where t.workflow_run_id = r.id
               and t.status not in ('completed','failed','cancelled')
             returning t.id
+          ), handoff_cancellation as (
+            update public.workflow_handoffs h
+            set status = 'failed', completed_at = now()
+            from owned_run r
+            where h.workflow_run_id = r.id and h.owner_user_id = r.user_id
+              and h.status in ('pending','dispatched')
+            returning h.id
           ), audit as (
             insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
             select r.user_id, 'user', 'workflow.cancelled', 'workflow_run', r.id::text,
-              jsonb_build_object('cancelled_task_count', (select count(*) from cancelled_tasks))
+              jsonb_build_object('cancelled_task_count', (select count(*) from cancelled_tasks),
+                'cancelled_handoff_count', (select count(*) from handoff_cancellation))
             from owned_run r
             returning id
           ), updated as (
