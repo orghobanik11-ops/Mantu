@@ -756,7 +756,6 @@ describe("Core Platform request orchestration", () => {
     const ownerId = "33333333-3333-4333-8333-333333333333";
     const conversationId = "44444444-4444-4444-8444-444444444444";
     const workflowId = "55555555-5555-4555-8555-555555555555";
-    const agentId = "66666666-6666-4666-8666-666666666666";
     const taskId = "77777777-7777-4777-8777-777777777777";
     const queries: Array<{ query: string; values: unknown[] }> = [];
     const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
