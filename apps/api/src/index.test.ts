@@ -276,7 +276,7 @@ describe("Platform Queue dead-letter terminal fencing", () => {
     expect(queries[0]).toContain("workflow.dead_lettered");
     expect(queries[0]).toContain("returning workflow_run_id");
     expect(queries[0]).toContain("exists (select 1 from failed_tasks)");
-    expect(queries[0]).toContain("status in ('queued', 'running')");
+    expect(queries[0]).toContain("status in ('queued', 'running', 'failed')");
     expect(ack).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
   });
