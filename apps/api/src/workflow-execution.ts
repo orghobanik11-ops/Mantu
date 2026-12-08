@@ -134,14 +134,14 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
       select distinct c.workflow_run_id
       from candidate c
       where not (
-        c.retry_count < c.max_attempts and c.deadline_at > now()
+        c.retry_count < c.max_attempts and c.deadline_at is not null and c.deadline_at > now()
         and c.workflow_deadline_at > now() and c.tokens_used < c.max_total_tokens
       )
     ), transitioned as (
       update public.agent_tasks t
       set status = case
             when exhausted.workflow_run_id is not null then 'failed'
-            when t.retry_count < t.max_attempts and t.deadline_at > now()
+            when t.retry_count < t.max_attempts and t.deadline_at is not null and t.deadline_at > now()
               and c.workflow_deadline_at > now() and c.tokens_used < c.max_total_tokens
             then 'queued' else 'failed' end,
           error_report = case
