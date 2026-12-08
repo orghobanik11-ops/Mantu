@@ -392,6 +392,22 @@ export default {
             eventType: "task.queued", message: "Master Brain synthesis queued",
             payload: { role: "master_brain" }, idempotencyKey: `task.queued:${taskId}`,
           });
+          for (const specialist of specialistTasks) {
+            await recordWorkflowEvent(sql, {
+              ownerUserId: userId, workflowRunId: workflowId, taskId: specialist.id,
+              eventType: "task.queued", message: `${specialist.agent_type.replaceAll("_", " ")} queued`,
+              payload: { role: specialist.agent_type },
+              idempotencyKey: `task.queued:${specialist.id}`,
+            });
+          }
+          if (reviewerTaskId) {
+            await recordWorkflowEvent(sql, {
+              ownerUserId: userId, workflowRunId: workflowId, taskId: reviewerTaskId,
+              eventType: "task.queued", message: "Reviewer validation queued",
+              payload: { role: "reviewer" },
+              idempotencyKey: `task.queued:${reviewerTaskId}`,
+            });
+          }
         } catch { /* Queue/task state is authoritative; event history must not block submission. */ }
         const queueMessages = specialistTasks.length
           ? specialistTasks.map(specialist => ({ workflow_run_id: workflowId, task_id: specialist.id }))
@@ -1284,6 +1300,13 @@ export default {
             payload: { role, attempt: Number(task.retry_count ?? 0) },
             idempotencyKey: `task.started:${task_id}:${String(task.retry_count ?? 0)}`,
           });
+          if (task.previous_status === "queued") {
+            await recordWorkflowEvent(sql, {
+              ownerUserId: String(task.user_id), workflowRunId: workflow_run_id,
+              eventType: "workflow.started", message: "Workflow execution started",
+              idempotencyKey: `workflow.started:${workflow_run_id}`,
+            });
+          }
         } catch { /* Progress telemetry must not prevent the agent from running. */ }
         await sql`
           update public.workflow_runs set status = 'running', started_at = coalesce(started_at, now())
@@ -1576,6 +1599,14 @@ export default {
             payload: { reviewed: Boolean(reviewer_task_id), provider: finalProvider, model: finalModel },
             idempotencyKey: `task.completed:${task_id}`,
           });
+          if (reviewer_task_id) {
+            await recordWorkflowEvent(sql, {
+              ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: reviewer_task_id,
+              eventType: "review.completed", message: "Independent Reviewer completed",
+              payload: { provider: finalProvider, model: finalModel },
+              idempotencyKey: `review.completed:${reviewer_task_id}`,
+            });
+          }
           await recordWorkflowEvent(sql, {
             ownerUserId: String(task.user_id), workflowRunId: workflow_run_id,
             eventType: "workflow.completed", message: "Master Brain workflow completed",
