@@ -101,6 +101,7 @@ describe("typed durable agent handoffs", () => {
     expect(calls[0].query).toContain("source.status = 'waiting_handoff'");
     expect(calls[0].query).toContain("jsonb_set");
     expect(calls[0].query).toContain("status = 'queued'");
+    expect(calls[0].query).toContain("retry_count = greatest(source.retry_count - 1, 0)");
     expect(calls[0].query).toContain("agent.handoff");
   });
 
