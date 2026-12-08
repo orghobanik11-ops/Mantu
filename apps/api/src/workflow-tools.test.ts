@@ -30,7 +30,7 @@ describe("workflow tool policy", () => {
 
   it("scopes memory search to the authenticated owner and escapes LIKE wildcards", async () => {
     const ownerId = "00000000-0000-4000-8000-000000000001";
-    const sql = vi.fn(async () => [{ id: "memory-1", content: "Biology notes", category: "study" }]);
+    const sql = vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => [{ id: "memory-1", content: "Biology notes", category: "study" }]);
     const result = await executeWorkflowToolCall({
       sql: sql as never, ownerUserId: ownerId,
       workflowRunId: "00000000-0000-4000-8000-000000000002",
