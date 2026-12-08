@@ -850,6 +850,10 @@ describe("Owner-scoped workflow cancellation", () => {
     expect(queries[0]).toContain("update public.agent_tasks");
     expect(queries[0]).toContain("insert into public.audit_logs");
     expect(queries[0]).toContain("set status = 'cancelled'");
+    expect(queries[0]).toContain("lease_token = null");
+    expect(queries[0]).toContain("update public.workflow_approvals");
+    expect(queries[0]).toContain("decided_at = now()");
+    expect(queries[0]).toContain("cancelled_approval_count");
   });
 
   it("does not reveal workflows belonging to another owner", async () => {
