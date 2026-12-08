@@ -17,5 +17,8 @@
   "devDependencies": {
     "vitest": "^3.2.4",
     "@neon/config": "^1.14.13"
+  },
+  "overrides": {
+    "minimizer-webpack-plugin": "5.15.0"
   }
 }
