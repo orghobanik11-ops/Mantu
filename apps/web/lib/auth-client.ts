@@ -1,4 +1,5 @@
 import { createAuthClient } from "@neon/auth";
+import type { BetterAuthVanillaAdapterInstance } from "@neon/auth/vanilla/adapters";
 import type { VanillaBetterAuthClient } from "@neon/auth/types";
 
 type BrowserAuthClient = VanillaBetterAuthClient;
@@ -11,7 +12,7 @@ function getBrowserAuthClient(): BrowserAuthClient {
   }
   if (!browserAuthClient) {
     const authUrl = new URL("/api/auth", window.location.origin).toString();
-    browserAuthClient = createAuthClient(authUrl);
+    browserAuthClient = createAuthClient<BetterAuthVanillaAdapterInstance>(authUrl);
   }
   return browserAuthClient;
 }
