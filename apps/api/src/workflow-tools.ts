@@ -61,13 +61,18 @@ const TOOL_CATALOG: RuntimeToolDefinition[] = [
 
 const DEFAULT_TOOL_IDS = ["memory.search", "memory.save", "workflow.handoff"];
 
-function canonicalToolArgs(value: unknown): string {
+function canonicalToolArgs(value: unknown, depth = 0): string {
+  if (depth > 8) throw new Error("workflow_tool_arguments_too_deep");
   if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
   if (typeof value === "number" && Number.isFinite(value)) return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalToolArgs).join(",")}]`;
+  if (Array.isArray(value)) {
+    if (value.length > 100) throw new Error("workflow_tool_arguments_too_large");
+    return `[${value.map(item => canonicalToolArgs(item, depth + 1)).join(",")}]`;
+  }
   if (!value || typeof value !== "object") throw new Error("workflow_tool_arguments_invalid");
   const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
-  return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalToolArgs(item)}`).join(",")}}`;
+  if (entries.length > 100) throw new Error("workflow_tool_arguments_too_large");
+  return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalToolArgs(item, depth + 1)}`).join(",")}}`;
 }
 async function toolIdempotencyKey(taskId: string, toolId: string, args: Record<string, unknown>) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalToolArgs({ toolId, args })));
@@ -112,7 +117,7 @@ export function workflowToolApprovalRequired(agentConfig: unknown, agentType: st
   if (!definition || (agentType === "reviewer" && definition.risk !== "safe")) return false;
   try {
     const decision = authorizeAgentTool(workflowToolPolicy(agentConfig, agentType), definition.name, definition.risk);
-    return decision.allowed && (decision.requiresApproval || definition.risk === "moderate");
+    return decision.allowed && definition.risk !== "safe" && (decision.requiresApproval || definition.risk === "moderate");
   } catch {
     return false;
   }
@@ -133,6 +138,12 @@ function validArgs(call: ModelToolCall, toolName: string): Record<string, unknow
     throw new Error("workflow_tool_arguments_invalid");
   }
   const args = call.arguments as Record<string, unknown>;
+  const allowedKeys: Record<string, string[]> = {
+    "memory.search": ["query", "limit"],
+    "memory.save": ["category", "content", "importance"],
+    "workflow.handoff": ["target_agent_type", "prompt", "context"],
+  };
+  if (Object.keys(args).some(key => !allowedKeys[toolName]?.includes(key))) throw new Error("workflow_tool_arguments_invalid");
   if (toolName === "memory.search" && (typeof args.query !== "string" || args.query.trim().length < 2 || args.query.length > 200
     || (args.limit !== undefined && (!Number.isInteger(args.limit) || Number(args.limit) < 1 || Number(args.limit) > 8)))) {
     throw new Error("memory_search_arguments_invalid");
@@ -181,11 +192,11 @@ export async function executeWorkflowToolCall(
   catch (error) { return { content: JSON.stringify({ error: error instanceof Error ? error.message : "tool_arguments_invalid" }), pause: false }; }
   const idempotencyKey = await toolIdempotencyKey(context.taskId, definition.name, args);
 
-  if (decision.requiresApproval || definition.risk === "moderate") {
+  if (definition.risk !== "safe" && (decision.requiresApproval || definition.risk === "moderate")) {
     const summary = definition.name === "memory.save"
-      ? `Save a memory in category ${String(args.category)}`
+      ? `Save a memory in category ${String(args.category)}: ${String(args.content).slice(0, 850)}${String(args.content).length > 850 ? "…" : ""}`
       : definition.name === "workflow.handoff"
-        ? `Delegate a task to specialist ${String(args.target_agent_type)}`
+        ? `Delegate to ${String(args.target_agent_type)}: ${String(args.prompt).slice(0, 850)}${String(args.prompt).length > 850 ? "…" : ""}`
         : `Execute ${definition.name}`;
     const approval = await createWorkflowApproval(context.sql, {
       ownerUserId: context.ownerUserId, workflowRunId: context.workflowRunId, taskId: context.taskId,
