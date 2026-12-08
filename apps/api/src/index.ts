@@ -477,7 +477,7 @@ export default {
       }
     }
 
-    const memoryMatch = url.pathname.match(/^\\/memories\\/([0-9a-f-]{36})$/i);
+    const memoryMatch = url.pathname.match(/^\/memories\/([0-9a-f-]{36})$/i);
     if (memoryMatch && (request.method === "PATCH" || request.method === "DELETE")) {
       const identity = await authenticatedUser(request);
       if (!identity) return json({ error: "unauthorized" }, 401);
