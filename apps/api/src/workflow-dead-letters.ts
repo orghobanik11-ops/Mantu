@@ -89,7 +89,7 @@ export async function retryWorkflowDeadLetter(
       where task.workflow_run_id = eligible.id
         and task.status in ('failed','cancelled')
         and coalesce(task.deadline_at, eligible.workflow_deadline_at) > now()
-      returning task.id, task.workflow_run_id
+      returning task.id, task.workflow_run_id, task.input
     ), reopened as (
       update public.workflow_runs workflow
       set status = 'queued', completed_at = null, result = null,
@@ -99,12 +99,10 @@ export async function retryWorkflowDeadLetter(
         and exists (select 1 from reset_tasks)
       returning workflow.id, workflow.user_id, workflow.manual_retry_count
     ), ready_tasks as (
-      select task.id, task.workflow_run_id,
-        coalesce(task.input->>'role','master_brain') as role
-      from public.agent_tasks task
-      inner join reset_tasks reset on reset.id = task.id
-      where task.status = 'queued'
-        and not exists (
+      select reset.id, reset.workflow_run_id,
+        coalesce(reset.input->>'role','master_brain') as role
+      from reset_tasks reset
+      where not exists (
           select 1 from public.task_dependencies dependency_link
           inner join public.agent_tasks dependency on dependency.id = dependency_link.depends_on_task_id
           where dependency_link.task_id = task.id and dependency.status <> 'completed'
