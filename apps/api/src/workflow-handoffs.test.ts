@@ -54,6 +54,7 @@ describe("typed durable agent handoffs", () => {
       idempotencyKey: "handoff:researcher:builder:01", payload: { prompt: "Do the next step" },
     };
     await expect(createWorkflowHandoff(sql as any, { ...base, targetAgentType: "researcher" })).rejects.toThrow("workflow_handoff_invalid");
+    await expect(createWorkflowHandoff(sql as any, { ...base, targetAgentType: "master_brain" })).rejects.toThrow("workflow_handoff_invalid");
     await expect(createWorkflowHandoff(sql as any, { ...base, payload: { prompt: "" } })).rejects.toThrow("workflow_handoff_invalid");
     await expect(createWorkflowHandoff(sql as any, { ...base, ttlMs: 1 })).rejects.toThrow("workflow_handoff_ttl_invalid");
     expect(sql).not.toHaveBeenCalled();
