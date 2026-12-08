@@ -174,15 +174,23 @@ export async function expireWorkflowApprovals(sql: ApprovalSql, batchSize = 100)
       returning t.id, t.workflow_run_id, e.owner_user_id, e.id as approval_id
     ), cancelled_tasks as (
       update public.agent_tasks t
-      set status = 'cancelled', error_report = 'Workflow stopped after approval expired', completed_at = now()
+      set status = 'cancelled', error_report = 'Workflow stopped after approval expired',
+          completed_at = now(), lease_token = null, lease_expires_at = null
       from failed_tasks f where t.workflow_run_id = f.workflow_run_id and t.id <> f.id
-        and t.status in ('queued','waiting_approval')
+        and t.status not in ('completed','failed','cancelled')
       returning t.id
     ), stopped_runs as (
       update public.workflow_runs w set status = 'failed', completed_at = now()
       from failed_tasks f where w.id = f.workflow_run_id and w.user_id = f.owner_user_id
         and w.status in ('queued','running')
-      returning w.id
+      returning w.id, w.user_id
+    ), cancelled_approvals as (
+      update public.workflow_approvals a
+      set status = 'cancelled', decision_note = 'Workflow ended after another approval expired',
+          decided_at = now(), updated_at = now()
+      from stopped_runs w where a.workflow_run_id = w.id and a.owner_user_id = w.user_id
+        and a.status = 'pending'
+      returning a.id
     ), failed_handoffs as (
       update public.workflow_handoffs h set status = 'failed', completed_at = now()
       from stopped_runs w where h.workflow_run_id = w.id and h.status in ('pending','dispatched')
@@ -190,7 +198,8 @@ export async function expireWorkflowApprovals(sql: ApprovalSql, batchSize = 100)
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
       select f.owner_user_id, 'system', 'workflow_approval.expired', 'workflow_approval', f.approval_id::text,
-        jsonb_build_object('workflow_run_id', f.workflow_run_id, 'task_id', f.id)
+        jsonb_build_object('workflow_run_id', f.workflow_run_id, 'task_id', f.id,
+          'cancelled_approval_count', (select count(*) from cancelled_approvals))
       from failed_tasks f inner join stopped_runs r on r.id = f.workflow_run_id
       returning id
     ), events as (
@@ -273,15 +282,23 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
       returning t.id, t.workflow_run_id, t.status
     ), cancelled_tasks as (
       update public.agent_tasks t
-      set status = 'cancelled', error_report = 'Workflow stopped after approval rejection', completed_at = now()
+      set status = 'cancelled', error_report = 'Workflow stopped after approval rejection',
+          completed_at = now(), lease_token = null, lease_expires_at = null
       from updated u where u.status = 'rejected' and t.workflow_run_id = u.workflow_run_id
-        and t.id <> u.task_id and t.status in ('queued','waiting_approval')
+        and t.id <> u.task_id and t.status not in ('completed','failed','cancelled')
       returning t.id
     ), stopped_workflows as (
       update public.workflow_runs w set status = 'failed', completed_at = now()
       from updated u where u.status = 'rejected' and w.id = u.workflow_run_id
         and w.user_id = u.owner_user_id and w.status in ('queued','running')
-      returning w.id
+      returning w.id, w.user_id
+    ), cancelled_approvals as (
+      update public.workflow_approvals a
+      set status = 'cancelled', decision_note = 'Workflow ended after another approval was rejected',
+          decided_at = now(), updated_at = now()
+      from stopped_workflows w where a.workflow_run_id = w.id and a.owner_user_id = w.user_id
+        and a.status = 'pending'
+      returning a.id
     ), failed_handoffs as (
       update public.workflow_handoffs h set status = 'failed', completed_at = now()
       from stopped_workflows w where h.workflow_run_id = w.id and h.status in ('pending','dispatched')
@@ -292,7 +309,8 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
         case when u.status = 'approved' then 'workflow_approval.approved' else 'workflow_approval.rejected' end,
         'workflow_approval', u.id::text,
         jsonb_build_object('workflow_run_id', u.workflow_run_id, 'task_id', u.task_id,
-          'action_digest', u.action_digest, 'decision_note', ${note}, 'resumed_task', u.status = 'approved')
+          'action_digest', u.action_digest, 'decision_note', ${note}, 'resumed_task', u.status = 'approved',
+          'cancelled_approval_count', (select count(*) from cancelled_approvals))
       from updated u inner join task_transition t on t.id = u.task_id returning id
     )
     select u.id, u.workflow_run_id, u.task_id, u.status, u.action_digest, u.decided_at
