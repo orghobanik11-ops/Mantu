@@ -18,6 +18,7 @@ import { decideWorkflowApproval, expireWorkflowApprovals, listWorkflowApprovals 
 import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
 import { expireOverdueWorkflowRuns, recordWorkflowTokenUsage, recoverExpiredTaskLeases } from "./workflow-execution.js";
 import { completeWorkflowHandoff, createWorkflowHandoff, expireWorkflowHandoffs, markWorkflowHandoffDispatched, recoverWorkflowHandoffDeliveries } from "./workflow-handoffs.js";
+import { runWorkflowAgent } from "./workflow-agent-loop.js";
 
 type Env = {
   [key: string]: unknown;
@@ -1449,17 +1450,28 @@ export default {
             message.ack();
             continue;
           }
-          const specialistResult = await chat(providerEnv(env), {
+          const specialistResult = await runWorkflowAgent({
             messages: [
               { role: "system", content: [typeof task.agent_system_prompt === "string" ? task.agent_system_prompt.trim() : "", specialistSystemPrompt(role, profile)].filter(Boolean).join("\n\n") },
               { role: "user", content: prompt },
             ],
+            agentType: role,
+            agentConfig: task.agent_config,
+            toolContext: {
+              sql, ownerUserId: String(task.user_id), workflowRunId: workflow_run_id,
+              taskId: task_id, leaseToken, agentType: role, agentConfig: task.agent_config,
+              queue: env.TASK_QUEUE!,
+            },
+            invokeModel: (messages, tools) => chat(providerEnv(env), { messages, ...(tools?.length ? { tools } : {}) }),
+            recordUsage: async usage => {
+              const tracked = await recordWorkflowTokenUsage(sql, {
+                ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: task_id,
+                leaseToken, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+              });
+              return tracked.leaseValid && tracked.accepted;
+            },
           });
-          const specialistUsage = await recordWorkflowTokenUsage(sql, {
-            ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: task_id,
-            leaseToken, inputTokens: specialistResult.usage.input_tokens, outputTokens: specialistResult.usage.output_tokens,
-          });
-          if (!specialistUsage.leaseValid || !specialistUsage.accepted) {
+          if (specialistResult.paused) {
             message.ack();
             continue;
           }
@@ -1605,12 +1617,25 @@ export default {
             { role: "system", content: [typeof task.agent_system_prompt === "string" ? task.agent_system_prompt.trim() : "", masterBrainSystemPrompt(profile)].filter(Boolean).join("\n\n") + memoryContext + specialistContext + "\n\nYou are completing a queued task. Synthesize specialist findings, resolve contradictions, and return the useful finished result, not private reasoning." },
             ...history.reverse().map((row: any) => ({ role: row.role as ChatMessage["role"], content: String(row.content) })),
           ];
-          const masterResult = await chat(providerEnv(env), { messages });
-          const masterUsage = await recordWorkflowTokenUsage(sql, {
-            ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: task_id,
-            leaseToken, inputTokens: masterResult.usage.input_tokens, outputTokens: masterResult.usage.output_tokens,
+          const masterResult = await runWorkflowAgent({
+            messages,
+            agentType: "master_brain",
+            agentConfig: task.agent_config,
+            toolContext: {
+              sql, ownerUserId: String(task.user_id), workflowRunId: workflow_run_id,
+              taskId: task_id, leaseToken, agentType: "master_brain", agentConfig: task.agent_config,
+              queue: env.TASK_QUEUE!,
+            },
+            invokeModel: (agentMessages, tools) => chat(providerEnv(env), { messages: agentMessages, ...(tools?.length ? { tools } : {}) }),
+            recordUsage: async usage => {
+              const tracked = await recordWorkflowTokenUsage(sql, {
+                ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: task_id,
+                leaseToken, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+              });
+              return tracked.leaseValid && tracked.accepted;
+            },
           });
-          if (!masterUsage.leaseValid || !masterUsage.accepted) {
+          if (masterResult.paused) {
             message.ack();
             continue;
           }
@@ -1645,7 +1670,7 @@ export default {
         if (reviewer_task_id) {
           if (!UUID_RE.test(reviewer_task_id)) throw new Error("invalid_reviewer_task_id");
           const reviewerRows = await sql`
-            select reviewer.id, reviewer.status, agent.system_prompt
+            select reviewer.id, reviewer.status, agent.system_prompt, agent.config as agent_config
             from public.agent_tasks reviewer
             left join public.agents agent on agent.id = reviewer.agent_id
               and (agent.user_id is null or agent.user_id = (select user_id from public.workflow_runs where id = ${workflow_run_id}::uuid))
@@ -1675,7 +1700,7 @@ export default {
               continue;
             }
             reviewerLeaseToken = String(reviewerClaim[0].lease_token);
-            const review = await chat(providerEnv(env), {
+            const review = await runWorkflowAgent({
               messages: [
                 {
                   role: "system",
@@ -1683,12 +1708,23 @@ export default {
                 },
                 { role: "user", content: `USER REQUEST:\n${prompt}\n\nMASTER BRAIN DRAFT:\n${draftContent}` },
               ],
+              agentType: "reviewer",
+              agentConfig: reviewerRows[0].agent_config,
+              toolContext: {
+                sql, ownerUserId: String(task.user_id), workflowRunId: workflow_run_id,
+                taskId: reviewer_task_id, leaseToken: reviewerLeaseToken, agentType: "reviewer",
+                agentConfig: reviewerRows[0].agent_config, queue: env.TASK_QUEUE!,
+              },
+              invokeModel: (agentMessages, tools) => chat(providerEnv(env), { messages: agentMessages, ...(tools?.length ? { tools } : {}) }),
+              recordUsage: async usage => {
+                const tracked = await recordWorkflowTokenUsage(sql, {
+                  ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: reviewer_task_id,
+                  leaseToken: reviewerLeaseToken!, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+                });
+                return tracked.leaseValid && tracked.accepted;
+              },
             });
-            const reviewerUsage = await recordWorkflowTokenUsage(sql, {
-              ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: reviewer_task_id,
-              leaseToken: reviewerLeaseToken, inputTokens: review.usage.input_tokens, outputTokens: review.usage.output_tokens,
-            });
-            if (!reviewerUsage.leaseValid || !reviewerUsage.accepted) {
+            if (review.paused) {
               message.ack();
               continue;
             }
