@@ -65,8 +65,6 @@ retry_delay = 60
 [triggers]
 crons = ["*/5 * * * *"]
 
-[[worker_loaders]]
-binding = "LOADER"
 
 [env.staging]
 name = "mantu-staging"
