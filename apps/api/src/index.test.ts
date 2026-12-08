@@ -316,6 +316,7 @@ describe("Platform Queue dispatch recovery", () => {
     expect(sql).toHaveBeenCalledTimes(1);
     const recoveryQuery = sql.mock.calls[0][0].join(" ");
     expect(recoveryQuery).toContain("task.created_at < now() - interval '2 minutes'");
+    expect(recoveryQuery).toContain("task.retry_count = 0");
     expect(recoveryQuery).toContain("dependency.status <> 'completed'");
     expect(queue.send).toHaveBeenNthCalledWith(1,
       { workflow_run_id: workflowId, task_id: specialistId },
