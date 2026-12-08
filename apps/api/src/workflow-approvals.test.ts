@@ -120,6 +120,7 @@ describe("durable workflow approvals", () => {
     expect(decisionQuery.query).toContain("status = 'waiting_approval'");
     expect(decisionQuery.query).toContain("then 'queued' else 'failed'");
     expect(decisionQuery.query).toContain("cancelled_approvals");
+    expect(decisionQuery.query).toContain("a.id <>");
     expect(decisionQuery.query).toContain("lease_token = null");
     expect(decisionQuery.query).toContain("t.status not in ('completed','failed','cancelled')");
     expect(decisionQuery.values).toContain(owner);
@@ -138,6 +139,7 @@ describe("durable workflow approvals", () => {
     expect(calls[0].query).toContain("update public.agent_tasks");
     expect(calls[0].query).toContain("update public.workflow_runs");
     expect(calls[0].query).toContain("cancelled_approvals");
+    expect(calls[0].query).toContain("not exists (select 1 from expired e where e.id = a.id)");
     expect(calls[0].values).toContain(approval);
     expect(calls[0].values).toContain(owner);
     expect(calls[1].query).toContain("expires_at > now()");
