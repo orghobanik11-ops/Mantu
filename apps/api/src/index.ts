@@ -17,6 +17,7 @@ import type { DynamicWorkerLoader } from "./sandbox.js";
 import { decideWorkflowApproval, expireWorkflowApprovals, listWorkflowApprovals } from "./workflow-approvals.js";
 import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
 import { expireOverdueWorkflowRuns, recordWorkflowTokenUsage, recoverExpiredTaskLeases } from "./workflow-execution.js";
+import { completeWorkflowHandoff, markWorkflowHandoffDispatched, recoverWorkflowHandoffDeliveries } from "./workflow-handoffs.js";
 
 type Env = {
   [key: string]: unknown;
@@ -1333,7 +1334,14 @@ export default {
         const task = tasks[0];
         const leaseToken = String(task.lease_token);
         const input = typeof task.input === "string" ? JSON.parse(task.input) : task.input as Record<string, unknown>;
-        const prompt = String(input.prompt ?? "");
+        const basePrompt = String(input.prompt ?? "");
+        const handoffPayload = input.handoff_payload && typeof input.handoff_payload === "object"
+          ? `\n\nHANDOFF CONTEXT:\n${JSON.stringify(input.handoff_payload).slice(0, 12_000)}`
+          : "";
+        const handoffResult = input.handoff_result && typeof input.handoff_result === "object"
+          ? `\n\nAGENT HANDOFF RESULT:\n${JSON.stringify(input.handoff_result).slice(0, 16_000)}`
+          : "";
+        const prompt = basePrompt + handoffPayload + handoffResult;
         const profile = assessTask(prompt);
         const role = typeof input.role === "string" ? input.role : "master_brain";
         try {
@@ -1435,6 +1443,37 @@ export default {
               idempotencyKey: `task.completed:${task_id}`,
             });
           } catch { /* Do not fail completed work because progress telemetry is unavailable. */ }
+          if (typeof input.handoff_id === "string" && typeof input.source_task_id === "string"
+            && UUID_RE.test(input.source_task_id)) {
+            const resumed = await completeWorkflowHandoff(sql, {
+              ownerUserId: String(task.user_id), workflowRunId: workflow_run_id,
+              targetTaskId: task_id, handoffId: input.handoff_id,
+              result: { content: specialistResult.content, provider: specialistResult.provider, model: specialistResult.model },
+            });
+            if (resumed) {
+              try {
+                const reviewerForResume = await sql`
+                  select id from public.agent_tasks
+                  where workflow_run_id = ${workflow_run_id}::uuid
+                    and input->>'role' = 'reviewer'
+                    and status not in ('completed','failed','cancelled')
+                  order by created_at desc limit 1
+                `;
+                await env.TASK_QUEUE.send({
+                  workflow_run_id,
+                  task_id: resumed.sourceTaskId,
+                  ...(reviewerForResume[0]?.id ? { reviewer_task_id: String(reviewerForResume[0].id) } : {}),
+                }, { contentType: "json" });
+                await markWorkflowHandoffDispatched(sql, {
+                  ownerUserId: String(task.user_id), handoffId: resumed.handoffId, delivery: "source",
+                });
+              } catch {
+                // Scheduled handoff recovery retries source delivery.
+              }
+            }
+            message.ack();
+            continue;
+          }
           if (!(await enqueueMasterIfReady(workflow_run_id))) {
             message.retry({ delaySeconds: 30 });
             continue;
