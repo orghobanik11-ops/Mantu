@@ -136,10 +136,10 @@ try {
   }));
   if (!usableKeys.length) throw new Error("No staging AI provider key passed its non-generative authentication check.");
   const prompt = [
-    "This is a focused end-to-end check of Mantu's agent runtime.",
+    "This is a focused check of Mantu's agent runtime.",
     "The Master Brain must use memory.save to save this exact project-scoped note in the authenticated owner's memory: 'Mantu Phase 2 staging E2E test completed its approval and handoff verification.'",
-    "Then the Master Brain must use the handoff tool to delegate a focused security review to the researcher specialist. The researcher must identify three concrete security controls for a personal AI service and return concise evidence-backed findings. The researcher must not delegate further.",
-    "The Master Brain must synthesize the findings, label uncertainty, and the independent Reviewer must validate the final answer. Keep outputs concise and do not invent sources.",
+    "Then the Master Brain must use the handoff tool to delegate a focused security assessment to the researcher specialist. The researcher must identify three concrete security controls for a personal AI service and return concise findings with a brief reason for each. The researcher must not delegate further.",
+    "The Master Brain must synthesize the findings, label uncertainty, and the independent Reviewer must validate the final answer. Keep outputs concise and do not make unsupported claims.",
   ].join(" ");
 
   const created = await api("/tasks", { method: "POST", body: JSON.stringify({ prompt, priority: "normal" }) });
