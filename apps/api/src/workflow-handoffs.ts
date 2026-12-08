@@ -265,7 +265,8 @@ export async function completeWorkflowHandoff(sql: HandoffSql, input: CompleteWo
     ), resumed as (
       update public.agent_tasks source
       set input = jsonb_set(coalesce(source.input, '{}'::jsonb), '{handoff_result}', ${resultJson}::jsonb, true),
-          status = 'queued', error_report = null, completed_at = null,
+          status = 'queued', retry_count = greatest(source.retry_count - 1, 0),
+          error_report = null, completed_at = null,
           lease_token = null, lease_expires_at = null
       from completed h
       where source.id = h.source_task_id and source.workflow_run_id = h.workflow_run_id
