@@ -170,6 +170,27 @@ describe("workflow tool policy", () => {
     expect(result.pause).toBe(true);
     expect(result.reason).toBe("handoff");
   });
+  it("accepts bounded structured object context for an approved specialist handoff", async () => {
+    const queue = { send: vi.fn(async () => undefined) };
+    const context = {
+      sql: {} as never, ownerUserId: "00000000-0000-4000-8000-000000000001",
+      workflowRunId: "00000000-0000-4000-8000-000000000002",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      leaseToken: "00000000-0000-4000-8000-000000000004",
+      agentType: "connector", agentConfig: {}, queue,
+    };
+    const handoffContext = { review_scope: "security controls", application_type: "personal AI web application" };
+    const result = await executeWorkflowToolCall(context, {
+      id: "call-handoff-object", name: "workflow.handoff",
+      arguments: { target_agent_type: "researcher", prompt: "Review three security controls", context: handoffContext },
+    });
+    expect(createWorkflowHandoff).toHaveBeenCalledWith(context.sql, expect.objectContaining({
+      payload: { prompt: "Review three security controls", context: handoffContext },
+    }));
+    expect(result.pause).toBe(true);
+    expect(result.reason).toBe("handoff");
+  });
+
   it("rejects malformed handoff evidence references before approval or persistence", async () => {
     const sql = vi.fn(async () => []);
     const result = await executeWorkflowToolCall({
