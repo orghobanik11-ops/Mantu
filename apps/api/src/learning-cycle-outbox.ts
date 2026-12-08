@@ -128,7 +128,7 @@ export async function dispatchLearningCycleOutbox(input: {
     let event: Record<string, unknown>;
     try { event = parseOutboxEvent(row.event, row); }
     catch {
-      const poisonClient = await pool.connect();
+      const poisonClient = await connectLearningCycleClient(pool);
       try {
         const poisoned = await poisonClient.query(
           `update learning.learning_cycle_outbox
@@ -155,7 +155,7 @@ export async function dispatchLearningCycleOutbox(input: {
     catch { deliveryFailed = true; }
     if (deliveryFailed) {
       const delay = learningCycleOutboxRetryDelay(Number(row.attempts));
-      const failedClient = await pool.connect();
+      const failedClient = await connectLearningCycleClient(pool);
       try {
         const failed = await failedClient.query(
           `update learning.learning_cycle_outbox
@@ -175,7 +175,7 @@ export async function dispatchLearningCycleOutbox(input: {
     // A successful send followed by an acknowledgement/database failure is
     // uncertain: do not mark it as a send failure. Let the lease expire and
     // retry at-least-once; the consumer deduplicates by idempotency_key.
-    const ackClient = await pool.connect();
+    const ackClient = await connectLearningCycleClient(pool);
     try {
       const ack = await ackClient.query(
         `update learning.learning_cycle_outbox
