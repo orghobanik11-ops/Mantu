@@ -896,7 +896,7 @@ export default {
         `;
         const agents = await sql`
           select agent.id, agent.name, agent.agent_type, agent.description, agent.enabled, agent.config,
-            agent.active_task_count,
+            agent.active_task_count, agent.last_assigned_at,
             case
               when agent.config #>> '{manifest,maxConcurrentTasks}' ~ '^([1-9]|[1-9][0-9]|100)
         return json({ agents });
