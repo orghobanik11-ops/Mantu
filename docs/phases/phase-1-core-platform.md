@@ -1,6 +1,6 @@
 # Phase 1 — Core Mantu Platform
 
-**Status: IN PROGRESS — isolated web staging is deployed. The Next.js/vinext build, web typecheck, and 121-test Phase 1 suite pass. The signed-out login screen and auth proxy pass mobile and desktop browser smoke checks; real-mailbox OTP and authenticated workspace E2E remain.**
+**Status: IN PROGRESS — password-only auth configuration and latest auth UI are deployed to isolated staging. The latest Cloudflare build, typecheck, and 121-test Phase 1 suite pass. Google OAuth initiation was tested against Neon and reached Google's sign-in page; actual Google consent/callback and authenticated email/password session E2E remain unverified.**
 
 Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master and other later systems may be present in the shared repository, but the Platform must remain usable without depending on Learning Master availability.
 
@@ -8,7 +8,7 @@ Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master a
 
 | Area | Implementation state | Required evidence before acceptance |
 |---|---|---|
-| Authentication | Neon Auth sign-up, sign-in, email/password sign-up and sign-in without OTP, plus Google OAuth, session restore and sign-out are implemented | Complete email/password sign-up, sign-in, Google OAuth, sign-out, session restore and protected-route smoke tests in isolated staging |
+| Authentication | Neon Auth sign-up, sign-in, email/password sign-up and sign-in without OTP, plus Google OAuth, session restore and sign-out are implemented | Complete email/password sign-up/sign-in, Google OAuth consent/callback, sign-out, authenticated session restore and protected-route smoke tests in isolated staging |
 | Chat and history | Authenticated chat, persisted conversations/messages, history list and conversation restore are implemented | Authenticated end-to-end chat, reload, history and restore tests |
 | Master Brain | Task assessment, bounded specialist planning, reviewer selection and background task APIs are implemented | Queue-backed workflow test from prompt through final persisted response |
 | Provider routing | Gemini/OpenRouter routing, fallback/cooldown controls, key-health tracking and verification endpoint are implemented | Verify configured keys from authenticated staging; confirm real fallback/cooldown behavior |
@@ -23,7 +23,7 @@ Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master a
 
 ## Current verification evidence
 
-- Latest successful web Cloudflare Workers Build: `fa446bf0-fa1a-4541-99a8-addff46b6f4e`, source commit `1a8b0b4f74b59abb58f4770d281cf047ade743d9`. It passed the Next.js production build, vinext SSR/client build, web TypeScript check, and **121 Phase 1 tests across 8 files**, then deployed the frontend to the isolated `mantu-web-staging` Worker.
+- Latest successful web Cloudflare Workers Build for the auth changes: `9b6c0041-4311-4cd9-ab78-7dd3d3cf262c`, source commit `552e5fa11552967bf97b745a8e489eb965eca387`. It passed the Next.js production build, vinext SSR/client build, web TypeScript check, and **121 Phase 1 tests across 8 files**, then deployed the frontend to the isolated `mantu-web-staging` Worker (version `8f716e98-bb63-448c-a94f-1fe5f1dbe03e`). The preceding auth UI build and Google initiation fix build also passed.
 - Latest staging API Worker version: `6abeec73-c7e2-41d7-a38a-b5cb4e95e2ee`. `/health` and `/ready` currently return HTTP 200; `/ready` reports `platform_status=ready`, `database=connected`, `file_storage=connected`, task queue and provider-health KV configured. Learning Master correctly remains `not_ready`/not configured without blocking Platform readiness. Eight unauthenticated route guards returned 401.
 - Cloudflare deployment API independently confirms staging API version `6abeec73-c7e2-41d7-a38a-b5cb4e95e2ee` receives 100% of traffic. The staging Worker has server-side bindings for database, Gemini/OpenRouter secrets, auth JWKS, file-function URL, private task queue, and provider-health KV. Secret values were not read.
 - Cloudflare confirms the staging task queue has the `mantu-staging` Worker as producer and consumer, with a dedicated DLQ consumer; retry settings are configured. Queue message processing still requires an authenticated end-to-end task run.
@@ -37,15 +37,17 @@ Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master a
 - `/api/auth/get-session` returns HTTP 200 with `null` for a signed-out visitor; `/api/auth/token` and `/api/chat` return the expected HTTP 401 without a session. The auth proxy uses Neon’s framework-neutral `handleAuthProxyRequest`, preserving cookie handling and avoiding invalid forwarded-host headers. A staging-only `NEON_AUTH_COOKIE_SECRET` is configured as a Worker secret; its value is not stored in the repository.
 - The Neon Auth SDK is dynamically imported only in the browser because its module has browser-only global initialization; server-side session restore and JWT retrieval use same-origin auth endpoints. A regression test verifies the SDK is not loaded during Worker SSR.
 - A dedicated Cloudflare Workers Build configuration targets the `mantu-web-staging` script. The old `mantu-web` Build configuration has automatic builds disabled and its deploy command remains disabled, preventing accidental updates to the existing Worker. The previous `mantu-web` traffic allocation was not changed by this staging deployment.
-- Full signed-in flows have not yet passed: email/password sign-up and sign-in without OTP, Google OAuth redirect/callback, sign-out, session persistence, authenticated chat/history, Files, Memory, task execution/recovery, provider fallback, and responsive interactions within the authenticated workspace remain unverified.
+- Neon Auth config was re-read: `require_email_verification=false`, sign-up enabled, verification emails disabled, and Google provider configured with Neon's shared development credentials. A browser test found the SDK social helper called `/api/auth/sign-in/social/apply` and received 404. The UI was corrected to call the supported `/api/auth/sign-in/social` endpoint directly. A direct browser request to that endpoint returned HTTP 200 with an authorization URL, and following it reached Google's sign-in page (HTTP 200) with Neon Auth's Google callback URI. OAuth consent and the callback back into Mantu were not completed. The SDK OAuth-verifier exchange was added to session restore and deployed in the latest build.
+- The latest deployed Google-button click could not be re-smoke-tested because Cloudflare Browser Run rate-limited further browser automation. The underlying supported social endpoint and Google authorization redirect were verified before the UI fix; the final deployed button is therefore awaiting a fresh browser smoke test.
+- Full authenticated email/password sign-up/sign-in, authenticated sign-out, and session persistence after reload remain unverified because no dedicated staging test account was available for a complete authenticated browser run. Do not request or record the owner's password. Authenticated chat/history, Files, Memory, task execution/recovery, provider fallback, and responsive interactions within the authenticated workspace also remain unverified.
 - The Dynamic Worker Loader binding is intentionally absent: Cloudflare returned error 10195 indicating Dynamic Workers require a paid plan. Phase 1 core chat/task routes do not depend on that later-phase sandbox capability.
 - Repository-wide later-phase Learning Master/Learning Core tests previously had 17 failures and 966 passes; they are not part of the Phase 1 test command and are not counted as Phase 1 test evidence.
 
 ## Remaining acceptance blockers
 
-1. Complete desktop/mobile browser E2E on the deployed staging web app after sign-in, including email/password sign-up and sign-in without OTP, Google OAuth, session restore, chat/history, Files, Memory, and settings. The signed-out login screen has already been smoke-tested at both viewport sizes.
+1. Re-run a browser smoke test against the latest deployed login UI, then complete authenticated email/password sign-up/sign-in, Google consent/callback, sign-out, and session restore. The previous signed-out login screen passed desktop and mobile viewport smoke checks.
 2. Complete authenticated staging E2E for chat/history, task enqueue-to-completion, queue retry/restart recovery, deployed Memory CRUD, provider key verification/fallback, and application Worker-to-file-function proxy.
-3. Verify Google OAuth end-to-end on staging. Staging uses Neon's shared Google development credentials; production must use a dedicated Google OAuth client ID and secret.
+3. Complete Google OAuth consent/callback on staging. The supported Neon endpoint and Google authorization redirect have been verified, but the final deployed button and return callback still need an authenticated Google account interaction. Staging uses Neon's shared Google development credentials; production must use a dedicated Google OAuth client ID and secret.
 4. GitHub Actions runner allocation remains an external CI infrastructure issue. The isolated Cloudflare web build/typecheck/deploy and 121-test Phase 1 suite pass; staging API deploy/readiness pass.
 
 ## Safety boundary
