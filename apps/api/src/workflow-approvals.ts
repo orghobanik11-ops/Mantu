@@ -234,7 +234,7 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
     )
     select u.id, u.workflow_run_id, u.task_id, u.status, u.action_digest, u.decided_at
     from updated u where exists (select 1 from audit)
-  `;;
+  `;
   if (rows.length) {
     return { found: true as const, status: String(rows[0].status), actionDigest: String(rows[0].action_digest), decidedAt: String(rows[0].decided_at), workflowRunId: String(rows[0].workflow_run_id), taskId: String(rows[0].task_id) };
   }
