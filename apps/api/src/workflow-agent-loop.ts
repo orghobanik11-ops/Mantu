@@ -93,11 +93,11 @@ export async function runWorkflowAgent(input: RunWorkflowAgentInput): Promise<Wo
 
   // One final no-tools turn prevents an unbounded or repeated tool-call loop.
   const final = await input.invokeModel(history, undefined);
-  if (final.tool_calls?.length) throw new Error("workflow_agent_tool_round_limit_exceeded");
   addUsage(usage, final);
   if (!(await persistUsage(final))) {
     return { ...final, usage: { ...final.usage, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens }, fallback_count: usage.fallback_count, paused: true, pauseReason: "lease_lost" };
   }
+  if (final.tool_calls?.length) throw new Error("workflow_agent_tool_round_limit_exceeded");
   return {
     ...final,
     usage: { ...final.usage, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens },
