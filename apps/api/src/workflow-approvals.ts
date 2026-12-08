@@ -297,6 +297,7 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
     ), task_transition as (
       update public.agent_tasks t
       set status = case when u.status = 'approved' then 'queued' else 'failed' end,
+          retry_count = case when u.status = 'approved' then greatest(t.retry_count - 1, 0) else t.retry_count end,
           error_report = case when u.status = 'approved' then null else 'Owner rejected the requested action' end,
           started_at = case when u.status = 'approved' then null else t.started_at end,
           completed_at = case when u.status = 'approved' then null else now() end,
