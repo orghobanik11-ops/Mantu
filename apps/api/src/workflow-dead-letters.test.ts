@@ -44,6 +44,7 @@ describe("workflow dead-letter inspection and recovery", () => {
     expect(calls[0].query).toContain("approval.status in ('pending','rejected','expired','cancelled')");
     expect(calls[0].query).toContain("handoff.status in ('pending','dispatched','failed','expired')");
     expect(calls[0].query).toContain("set status = 'queued', retry_count = 0");
+    expect(calls[0].query).toContain("output = null");
     expect(calls[0].query).toContain("manual_retry_count = workflow.manual_retry_count + 1");
     expect(calls[0].query).toContain("public.task_dependencies");
     expect(calls[0].query).toContain("workflow.dead_letter.retried");
