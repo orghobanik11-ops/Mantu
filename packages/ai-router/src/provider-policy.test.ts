@@ -36,7 +36,7 @@ describe("provider catalog contracts", () => {
   it("rejects missing user messages, malformed roles, controls and oversized input", () => {
     const policy = { version: "1" };
     expect(() => normalizeModelRequest({ messages: [{ role: "system", content: "only system" }] }, policy)).toThrow("model_user_message_required");
-    expect(() => normalizeModelRequest({ messages: [{ role: "tool", content: "x" }] }, policy)).toThrow("model_message_invalid");
+    expect(() => normalizeModelRequest({ messages: [{ role: "developer", content: "x" }] }, policy)).toThrow("model_message_invalid");
     expect(() => normalizeModelRequest({ messages: [{ role: "user", content: "x\u0000" }] }, policy)).toThrow("model_message_invalid");
     expect(() => normalizeModelRequest({ messages: [{ role: "user", content: "x".repeat(32_001) }] }, policy)).toThrow("model_message_invalid");
   });
