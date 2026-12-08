@@ -18,14 +18,17 @@ describe("parseWorkflowReview", () => {
   });
 
   it("parses a valid JSON reviewer contract wrapped in Markdown code fences", () => {
-    const parsed = parseWorkflowReview(```\`\`\`json
-{
-  "decision": "revised",
-  "final_answer": "Corrected answer",
-  "concerns": ["One detail needed clarification"],
-  "unverified_claims": []
-}
-\`\`\```, "draft");
+    const fenced = [
+      "```json",
+      "{",
+      '  "decision": "revised",',
+      '  "final_answer": "Corrected answer",',
+      '  "concerns": ["One detail needed clarification"],',
+      '  "unverified_claims": []',
+      "}",
+      "```",
+    ].join("\n");
+    const parsed = parseWorkflowReview(fenced, "draft");
     expect(parsed).toEqual({
       decision: "revised",
       finalAnswer: "Corrected answer",
