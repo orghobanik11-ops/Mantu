@@ -763,7 +763,7 @@ describe("Core Platform request orchestration", () => {
       queries.push({ query, values });
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
       if (query.includes("insert into public.conversations")) return [{ id: conversationId }];
-      if (query.includes("insert into public.workflow_runs")) return [{ id: workflowId }];
+      if (query.includes("insert into public.workflow_runs")) return [{ id: workflowId, deadline_at: "2026-12-08T18:00:00.000Z" }];
       if (query.includes("insert into public.agent_tasks")) return [{ id: taskId, agent_id: null, capacity_reserved: false, assignment_status: "no_enabled_agent" }];
       return [];
     });
