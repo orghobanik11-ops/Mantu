@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, "architecture/two-brain-foundation", "phase-1/**"]
+    branches: [main, "architecture/two-brain-foundation", "phase-1/**", "phase-2/**"]
   pull_request:
     branches: [main, "architecture/two-brain-foundation"]
 
@@ -41,6 +41,8 @@ jobs:
         run: npm run typecheck --workspace @mantu/learning-core
       - name: Run Phase 1 regression tests
         run: npm run test:phase1
+      - name: Run blocking Phase 2 regression tests
+        run: npm run test:phase2
       - name: Run full suite (later phases, non-blocking)
         run: npm test
         continue-on-error: true
