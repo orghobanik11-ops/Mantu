@@ -70,7 +70,7 @@ function canonicalToolArgs(value: unknown): string {
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalToolArgs(item)}`).join(",")}}`;
 }
 async function toolIdempotencyKey(taskId: string, toolId: string, args: Record<string, unknown>) {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalToolArgs(args)));
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalToolArgs({ toolId, args })));
   const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
   return `toolcall:${taskId}:${hash}`;
 }
