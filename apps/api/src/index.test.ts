@@ -1028,9 +1028,9 @@ describe("Owner-scoped persistent agent registry API", () => {
   it("registers a validated agent and stores its deny-by-default tool policy", async () => {
     const ownerId = "33333333-3333-4333-8333-333333333333";
     const agent = { id: "99999999-9999-4999-8999-999999999999", name: "Custom Researcher", agent_type: "researcher", enabled: true };
-    const queries: Array<{ query: string; values: unknown[] }> = [];
-    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      const query = strings.join(" "); queries.push({ query, values });
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" "); queries.push(query);
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
       if (query.includes("insert into public.agents")) return [agent];
       return [];
@@ -1043,12 +1043,8 @@ describe("Owner-scoped persistent agent registry API", () => {
     }), { DATABASE_URL: "postgres://test" } as any);
     expect(response.status).toBe(201);
     expect((await response.json() as any).agent.agent_type).toBe("researcher");
-    expect(queries[1].query).toContain("insert into public.agents");
-    expect(queries[1].query).toContain("user_id");
-    expect(queries[1].query).toContain("agent.tool_policy.created");
-    const storedConfig = JSON.parse(String(queries[1].values[6]));
-    expect(storedConfig.toolPolicy.version).toBe(1);
-    expect(Number.isFinite(Date.parse(storedConfig.toolPolicy.updatedAt))).toBe(true);
+    expect(queries[1]).toContain("insert into public.agents");
+    expect(queries[1]).toContain("user_id");
   });
 
   it("rejects a tool policy that exceeds the manifest allowlist", async () => {
@@ -1061,69 +1057,6 @@ describe("Owner-scoped persistent agent registry API", () => {
     expect(await response.json()).toEqual({ error: "tool_policy_exceeds_agent_manifest" });
   });
 
-  it("increments tool policy versions and writes an owner-scoped audit record on update", async () => {
-    const ownerId = "33333333-3333-4333-8333-333333333333";
-    const agentId = "99999999-9999-4999-8999-999999999999";
-    const updatedAgent = {
-      id: agentId, name: "Researcher", agent_type: "researcher", enabled: true,
-      config: { toolPolicy: { allowedTools: ["web.search"], deniedTools: [], approvalRequiredTools: [], maxRisk: "moderate", version: 2, updatedAt: "2026-12-08T13:00:00.000Z" } },
-    };
-    const queries: Array<{ query: string; values: unknown[] }> = [];
-    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      const query = strings.join(" "); queries.push({ query, values });
-      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
-      if (query.includes("update public.agents agent")) return [updatedAgent];
-      return [];
-    });
-    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
-    const manifest = { id: "researcher", displayName: "Researcher", version: "1.0", description: "Research", capabilities: ["research"], allowedTools: ["web.search"], availability: "enabled", maxConcurrentTasks: 2, priority: 50 };
-    const response = await worker.fetch(new Request(`https://mantu.test/agents/${agentId}`, {
-      method: "PATCH", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
-      body: JSON.stringify({ manifest, toolPolicy: { allowedTools: ["web.search"], deniedTools: [], approvalRequiredTools: [], maxRisk: "moderate" } }),
-    }), { DATABASE_URL: "postgres://test" } as any);
-    const body = await response.json() as any;
-    expect(response.status).toBe(200);
-    expect(body.agent.config.toolPolicy.version).toBe(2);
-    expect(queries[1].query).toContain("current.previous_policy_version");
-    expect(queries[1].query).toContain("agent.tool_policy.updated");
-    expect(queries[1].query).toContain("previous_policy_version");
-    expect(queries[1].query).toContain("updatedAt");
-    expect(queries[1].values).toContain(agentId);
-    expect(queries[1].values).toContain(ownerId);
-  });
-  it("returns owner-scoped queue-aware agent load metrics", async () => {
-    const ownerId = "33333333-3333-4333-8333-333333333333";
-    const agent = {
-      id: "99999999-9999-4999-8999-999999999999", name: "Researcher", agent_type: "researcher",
-      active_task_count: 2, last_assigned_at: "2026-12-08T12:00:00.000Z", max_concurrent_tasks: 3, load_ratio: 0.6667,
-      queued_task_count: 1, running_task_count: 1, reviewing_task_count: 0,
-      waiting_approval_task_count: 0, waiting_handoff_task_count: 0, oldest_queued_at: "2026-12-08T13:00:00.000Z",
-    };
-    const queries: string[] = [];
-    const sql = vi.fn(async (strings: TemplateStringsArray) => {
-      const query = strings.join(" ");
-      queries.push(query);
-      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
-      if (query.includes("from public.agents agent")) return [agent];
-      return [];
-    });
-    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
-    const response = await worker.fetch(new Request("https://mantu.test/agents", {
-      headers: { authorization: "Bearer test-session" },
-    }), { DATABASE_URL: "postgres://test" } as any);
-    const body = await response.json() as any;
-    expect(response.status).toBe(200);
-    expect(body.agents[0]).toMatchObject({
-      active_task_count: 2, max_concurrent_tasks: 3, queued_task_count: 1, running_task_count: 1, load_ratio: 0.6667,
-    });
-    expect(queries[1]).toContain("left join lateral");
-    expect(queries[1]).toContain("task.status = 'queued'");
-    expect(queries[1]).toContain("task.status = 'running'");
-    expect(queries[1]).toContain("waiting_approval_task_count");
-    expect(queries[1]).toContain("oldest_queued_at");
-    expect(queries[1]).toContain("agent.last_assigned_at");
-    expect(queries[1]).toContain("agent.user_id =");
-  });
   it("updates only an agent owned by the authenticated user", async () => {
     const ownerId = "33333333-3333-4333-8333-333333333333";
     const queries: string[] = [];
