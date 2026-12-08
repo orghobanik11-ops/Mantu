@@ -296,3 +296,66 @@ export async function recoverWorkflowHandoffDeliveries(sql: HandoffSql, limit = 
     limit ${limit}
   `;
 }
+
+
+/** Expires stalled handoffs and fails their suspended source tasks safely. */
+export async function expireWorkflowHandoffs(sql: HandoffSql, limit = 50) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error("workflow_handoff_expiry_limit_invalid");
+  const rows = await sql`
+    with candidate as materialized (
+      select h.id, h.owner_user_id, h.workflow_run_id, h.source_task_id, h.target_task_id
+      from public.workflow_handoffs h
+      inner join public.workflow_runs w on w.id = h.workflow_run_id and w.user_id = h.owner_user_id
+      where h.status in ('pending','dispatched') and h.expires_at <= now()
+        and w.status in ('queued','running')
+      order by h.expires_at asc, h.id
+      limit ${limit}
+      for update of h, w skip locked
+    ), expired as (
+      update public.workflow_handoffs h
+      set status = 'expired', completed_at = now()
+      from candidate c where h.id = c.id
+      returning h.id, h.owner_user_id, h.workflow_run_id, h.source_task_id, h.target_task_id
+    ), failed_runs as (
+      update public.workflow_runs w
+      set status = 'failed', completed_at = now()
+      from expired e where w.id = e.workflow_run_id and w.user_id = e.owner_user_id
+        and w.status in ('queued','running')
+      returning w.id, w.user_id
+    ), failed_tasks as (
+      update public.agent_tasks t
+      set status = 'failed', error_report = 'Agent handoff expired',
+          completed_at = now(), lease_token = null, lease_expires_at = null
+      from expired e
+      where t.id in (e.source_task_id, e.target_task_id)
+        and t.workflow_run_id = e.workflow_run_id
+        and t.status not in ('completed','failed','cancelled')
+      returning t.id, t.workflow_run_id
+    ), cancelled_tasks as (
+      update public.agent_tasks t
+      set status = 'cancelled', error_report = 'Workflow stopped after handoff expiry',
+          completed_at = now(), lease_token = null, lease_expires_at = null
+      from failed_runs f
+      where t.workflow_run_id = f.id and t.status not in ('completed','failed','cancelled')
+      returning t.id
+    ), audit as (
+      insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
+      select e.owner_user_id, 'system', 'workflow.handoff_expired', 'workflow_handoff', e.id::text,
+        jsonb_build_object('source_task_id', e.source_task_id, 'target_task_id', e.target_task_id)
+      from expired e returning id
+    ), events as (
+      insert into public.workflow_events (
+        owner_user_id, workflow_run_id, task_id, event_type, message, payload, idempotency_key
+      )
+      select e.owner_user_id, e.workflow_run_id, e.source_task_id, 'agent.handoff',
+        'Agent handoff expired; workflow stopped',
+        jsonb_build_object('handoff_id', e.id, 'target_task_id', e.target_task_id),
+        'handoff.expired:' || e.id::text
+      from expired e
+      on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
+      returning id
+    )
+    select count(*)::int as expired_count from expired
+  `;
+  return Number(rows[0]?.expired_count ?? 0);
+}
