@@ -96,19 +96,21 @@ export async function getAuthSession(): Promise<{ user: AuthSessionUser | null }
 export async function getApiToken(): Promise<string | undefined> {
   if (typeof window === "undefined") return undefined;
 
-  const response = await fetch("/api/auth/token", {
-    method: "GET",
-    credentials: "include",
-    cache: "no-store",
-    headers: { accept: "application/json" },
-  });
-  if (response.status === 401 || response.status === 403) return undefined;
-  if (!response.ok) {
-    throw new Error(`Could not obtain an authenticated API token (HTTP ${response.status}).`);
+  // Neon Auth's SDK owns JWT retrieval and exposes it on the active session.
+  // Calling the upstream /token route directly bypasses SDK session handling
+  // and can return a non-JSON error body through the proxy.
+  const client = await getBrowserAuthClient();
+  const result: any = await client.getSession();
+  if (result?.error) {
+    throw new Error(result.error.message || "Could not restore the authenticated session.");
   }
-  const payload = await response.json();
-  const token = payload?.token ?? payload?.data?.token;
-  return typeof token === "string" ? token : undefined;
+  const session = result?.data?.session ?? result?.session ?? null;
+  if (!session) return undefined;
+  const token = session.access_token;
+  if (typeof token !== "string" || !token) {
+    throw new Error("Your session is active, but Neon Auth did not provide an API access token. Please refresh and sign in again.");
+  }
+  return token;
 }
 
 export async function signOutFromMantu(): Promise<void> {
