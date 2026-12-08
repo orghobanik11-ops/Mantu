@@ -52,6 +52,10 @@ const TOOL_CATALOG: RuntimeToolDefinition[] = [
         target_agent_type: { type: "string", pattern: "^[a-z][a-z0-9_]{1,63}$" },
         prompt: { type: "string", minLength: 5, maxLength: 4000 },
         context: { type: "object" },
+        evidence_refs: {
+          type: "array", maxItems: 50, uniqueItems: true,
+          items: { type: "string", minLength: 1, maxLength: 200, pattern: "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$" },
+        },
       },
       required: ["target_agent_type", "prompt"],
       additionalProperties: false,
@@ -141,7 +145,7 @@ function validArgs(call: ModelToolCall, toolName: string): Record<string, unknow
   const allowedKeys: Record<string, string[]> = {
     "memory.search": ["query", "limit"],
     "memory.save": ["category", "content", "importance"],
-    "workflow.handoff": ["target_agent_type", "prompt", "context"],
+    "workflow.handoff": ["target_agent_type", "prompt", "context", "evidence_refs"],
   };
   if (Object.keys(args).some(key => !allowedKeys[toolName]?.includes(key))) throw new Error("workflow_tool_arguments_invalid");
   if (toolName === "memory.search" && (typeof args.query !== "string" || args.query.trim().length < 2 || args.query.length > 200
@@ -158,6 +162,9 @@ function validArgs(call: ModelToolCall, toolName: string): Record<string, unknow
     typeof args.target_agent_type !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(args.target_agent_type)
     || typeof args.prompt !== "string" || args.prompt.trim().length < 5 || args.prompt.length > 4000
     || (args.context !== undefined && (!args.context || typeof args.context !== "object" || Array.isArray(args.context)))
+    || (args.evidence_refs !== undefined && (!Array.isArray(args.evidence_refs) || args.evidence_refs.length > 50
+      || args.evidence_refs.some(ref => typeof ref !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(ref))
+      || new Set(args.evidence_refs).size !== args.evidence_refs.length))
   )) throw new Error("workflow_handoff_arguments_invalid");
   return args;
 }
@@ -273,7 +280,7 @@ export async function executeWorkflowToolCall(
       sourceTaskId: context.taskId, sourceLeaseToken: context.leaseToken,
       sourceAgentType: context.agentType, targetAgentType: String(args.target_agent_type),
       idempotencyKey,
-      payload: { prompt: String(args.prompt), ...(args.context ? { context: args.context } : {}) },
+      payload: { prompt: String(args.prompt), ...(args.context ? { context: args.context } : {}), evidence_refs: Array.isArray(args.evidence_refs) ? args.evidence_refs : [] },
     });
     if (handoff.status === "completed") {
       return {
