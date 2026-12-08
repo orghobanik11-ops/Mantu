@@ -19,6 +19,11 @@ type Failure = { provider: ProviderName; key_name: string; status?: number; reas
 // the local map is only a fast cache.
 const keyCooldowns = new Map<string, number>();
 export function resetProviderCooldownCache() { keyCooldowns.clear(); }
+// Free-tier model endpoints have longer tail latency; keep a bounded per-provider
+// timeout while allowing the router enough time to try the next configured provider.
+const PROVIDER_REQUEST_TIMEOUT_MS = 25_000;
+const PROVIDER_REQUEST_DEADLINE_MS = 52_000;
+
 const DEFAULT_MODELS: Record<ProviderName, string> = {
   gemini: "gemini-3.5-flash-lite",
   xai: "grok-4.7",
@@ -280,7 +285,7 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
   if (!routes.length && input.provider === "xai" && env.XAI_API_ENABLED?.toLowerCase() !== "true") throw new Error("xAI API is disabled to prevent unexpected paid usage; enable XAI_API_ENABLED only after confirming API billing or free credits");
   if (!routes.length) throw new Error(input.provider ? `No configured API key for ${input.provider}` : "No AI provider API keys are configured");
   const failures: Failure[] = [];
-  const requestDeadline = Date.now() + 24_000;
+  const requestDeadline = Date.now() + PROVIDER_REQUEST_DEADLINE_MS;
   const cooldowns = await Promise.all(routes.map(async route => ({ route, until: await getCooldownUntil(env, route) })));
   const eligible = cooldowns.filter(item => item.until <= Date.now()).map(item => item.route);
   if (!eligible.length) {
@@ -295,7 +300,7 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       break;
     }
     try {
-      const response = await callCandidate(route, normalizedInput, Math.min(8_000, remainingMs));
+      const response = await callCandidate(route, normalizedInput, Math.min(PROVIDER_REQUEST_TIMEOUT_MS, remainingMs));
       if (!response.ok) {
         const policy = classifyHttp(response);
         const responseBody = await response.text();
