@@ -293,10 +293,15 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
       set status = ${input.decision}, decision_note = ${note},
           decided_by = ${input.ownerUserId}::uuid, decided_at = now(), updated_at = now()
       from candidate c where a.id = c.id and a.owner_user_id = c.owner_user_id
-      returning a.id, a.workflow_run_id, a.task_id, a.owner_user_id, a.status, a.action_digest, a.decided_at
+      returning a.id, a.workflow_run_id, a.task_id, a.owner_user_id, a.status, a.tool_id, a.action_digest, a.action_payload, a.decided_at
     ), task_transition as (
       update public.agent_tasks t
       set status = case when u.status = 'approved' then 'queued' else 'failed' end,
+          input = case when u.status = 'approved' then
+            coalesce(t.input, '{}'::jsonb) || jsonb_build_object('_approved_tool_action',
+              jsonb_build_object('approval_id', u.id, 'tool_id', u.tool_id,
+                'action_digest', u.action_digest, 'action_payload', u.action_payload))
+            else t.input end,
           retry_count = case when u.status = 'approved' then greatest(t.retry_count - 1, 0) else t.retry_count end,
           error_report = case when u.status = 'approved' then null else 'Owner rejected the requested action' end,
           started_at = case when u.status = 'approved' then null else t.started_at end,
