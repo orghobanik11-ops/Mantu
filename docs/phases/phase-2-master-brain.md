@@ -75,6 +75,26 @@ These are implementation foundations. Phase 2 is not accepted until service wiri
 - Broad connector catalogue and advanced voice/media workflows.
 - Production deployment, paid-provider activation and production schema changes.
 
+## Implementation progress (2026-12-08)
+
+Implemented on the Phase 2 branch, pending CI execution and staging acceptance:
+
+- Shared task profiling is isolated in `task-profile.ts`; deterministic workflow graph creation is implemented in `planner.ts`.
+- The authenticated `POST /tasks` path uses the shared planner rather than constructing a second, duplicated plan shape.
+- English/Bengali planner tests cover direct simple execution, complex specialist fan-out, reviewer dependency, and malformed prompt boundaries.
+- Owner-scoped workflow cancellation is available through `POST /workflows/:id/cancel`; pending tasks are cancelled, terminal tasks are preserved, and the action is audited in the same SQL statement.
+- The web workspace exposes a confirmation-gated Cancel action.
+- CI now has a blocking Phase 2 regression command.
+
+Not yet accepted as complete:
+
+- GitHub Actions runs currently fail before any job step starts (`runner_id=0`, empty runner name, zero steps). This is an infrastructure failure; it is not evidence that tests pass.
+- Persistent agent manifests and permission policies, approval request/decision lifecycle, durable general-workflow progress/evidence, and full safe resume/recovery are not yet fully wired.
+- The dedicated Engineering Queue consumer remains fail-closed and must not be enabled until its isolated runner trust boundary is completed.
+- End-to-end staging verification remains outstanding.
+
+No Phase 2 completion gate should be marked complete solely from implementation presence; require executable test and staging evidence.
+
 ## Working rule
 
 Keep each subsystem modular and integration-ready. Aim for 80–95% robust Phase 2 readiness; record deferred polish and cross-phase integration explicitly rather than prematurely declaring 100%. Do not merge or deploy production without owner approval.
