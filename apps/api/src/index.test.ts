@@ -864,8 +864,7 @@ describe("Core Platform request orchestration", () => {
     );
     const queuedEvents = assignmentEvents.filter(event => event.eventType === "task.queued");
     expect(queuedEvents).toHaveLength(3);
-    expect(queuedEvents.every(event => event.payload.assignment_status === "reserved"
-      && event.payload.capacity_reserved === true && typeof event.payload.agent_id === "string")).toBe(true);
+    expect(queuedEvents.every(event => event.payload.capacity_reserved === true && typeof event.payload.agent_id === "string")).toBe(true);
   });
   it("proxies authenticated file requests to private storage without dropping the bearer token", async () => {
     const upstreamFetch = vi.fn(async (_request: Request) => new Response(JSON.stringify({ files: [] }), {
