@@ -1,0 +1,125 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createWorkflowApproval,
+  decideWorkflowApproval,
+  listWorkflowApprovals,
+} from "./workflow-approvals.js";
+
+const owner = "33333333-3333-4333-8333-333333333333";
+const workflow = "55555555-5555-4555-8555-555555555555";
+const task = "77777777-7777-4777-8777-777777777777";
+const approval = "88888888-8888-4888-8888-888888888888";
+
+function fakeSql(handler: (query: string, values: unknown[]) => unknown[] = () => []) {
+  const calls: Array<{ query: string; values: unknown[] }> = [];
+  const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    calls.push({ query: strings.join(" "), values });
+    return handler(strings.join(" "), values);
+  });
+  return { sql, calls };
+}
+
+describe("durable workflow approvals", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it("creates a high-risk approval only for a live task owned by the same user", async () => {
+    const { sql, calls } = fakeSql(() => [{
+      id: approval, status: "pending", action_digest: "a".repeat(64),
+      expires_at: "2026-12-08T12:00:00.000Z",
+    }]);
+    const result = await createWorkflowApproval(sql as any, {
+      ownerUserId: owner, workflowRunId: workflow, taskId: task,
+      toolId: "github.repo.delete", risk: "critical",
+      actionSummary: "Delete the selected repository",
+      actionPayload: { repository: "orghobanik11-ops/demo", force: false },
+      idempotencyKey: "delete-repo-approval-001",
+    });
+    expect(result.id).toBe(approval);
+    expect(result.status).toBe("pending");
+    expect(calls[0].query).toContain("w.user_id");
+    expect(calls[0].query).toContain("w.status = 'running'");
+    expect(calls[0].query).toContain("t.status in ('running','reviewing')");
+    expect(calls[0].query).toContain("on conflict (owner_user_id, idempotency_key) do nothing");
+    expect(calls[0].query).toContain("action_digest");
+    expect(calls[0].values).toContain(owner);
+    expect(calls[0].values).toContain(workflow);
+    expect(calls[0].values).toContain(task);
+  });
+
+  it("uses a stable action digest when object key order changes", async () => {
+    const digests: unknown[] = [];
+    const { sql } = fakeSql((_query, values) => {
+      digests.push(values.find(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)));
+      return [{ id: approval, status: "pending", action_digest: digests.at(-1), expires_at: "2026-12-08T12:00:00.000Z" }];
+    });
+    const base = {
+      ownerUserId: owner, workflowRunId: workflow, taskId: task,
+      toolId: "github.repo.archive", risk: "high" as const,
+      actionSummary: "Archive repository",
+      idempotencyKey: "archive-repo-approval-01",
+    };
+    await createWorkflowApproval(sql as any, { ...base, actionPayload: { repo: "demo", archive: true } });
+    await createWorkflowApproval(sql as any, { ...base, actionPayload: { archive: true, repo: "demo" } });
+    expect(digests[0]).toBe(digests[1]);
+  });
+
+  it("rejects invalid identity, unsafe risk, and invalid idempotency keys", async () => {
+    const { sql } = fakeSql();
+    const valid = {
+      ownerUserId: owner, workflowRunId: workflow, taskId: task,
+      toolId: "github.repo.delete", risk: "critical" as const,
+      actionSummary: "Delete repository", actionPayload: { repo: "demo" },
+      idempotencyKey: "delete-repo-approval-001",
+    };
+    await expect(createWorkflowApproval(sql as any, { ...valid, ownerUserId: "not-a-uuid" })).rejects.toThrow("approval_identity_invalid");
+    await expect(createWorkflowApproval(sql as any, { ...valid, risk: "safe" as any })).rejects.toThrow("approval_request_invalid");
+    await expect(createWorkflowApproval(sql as any, { ...valid, idempotencyKey: "short" })).rejects.toThrow("approval_request_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+
+  it("lists only the requested owner's approvals and expires overdue pending requests", async () => {
+    const { sql, calls } = fakeSql(() => []);
+    await listWorkflowApprovals(sql as any, owner);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].query).toContain("status = 'expired'");
+    expect(calls[0].query).toContain("owner_user_id");
+    expect(calls[1].query).toContain("where owner_user_id");
+    expect(calls[1].query).toContain("limit 100");
+    expect(calls.every(call => call.values.includes(owner))).toBe(true);
+  });
+
+  it("records the owner's decision and audit event in one statement", async () => {
+    const { sql, calls } = fakeSql(query => query.includes("with expired as")
+      ? [{ id: approval, status: "approved", action_digest: "b".repeat(64), decided_at: "2026-12-08T12:00:00.000Z" }]
+      : []);
+    const result = await decideWorkflowApproval(sql as any, {
+      approvalId: approval, ownerUserId: owner, decision: "approved", note: "Verified target and scope",
+    });
+    expect(result).toEqual({
+      found: true, status: "approved", actionDigest: "b".repeat(64), decidedAt: "2026-12-08T12:00:00.000Z",
+    });
+    expect(calls[0].query).toContain("owner_user_id");
+    expect(calls[0].query).toContain("expires_at > now()");
+    expect(calls[0].query).toContain("insert into public.audit_logs");
+    expect(calls[0].query).toContain("workflow_approval.approved");
+    expect(calls[0].values).toContain(owner);
+  });
+
+  it("does not reveal another owner's approval", async () => {
+    const { sql, calls } = fakeSql(() => []);
+    const result = await decideWorkflowApproval(sql as any, {
+      approvalId: approval, ownerUserId: owner, decision: "rejected",
+    });
+    expect(result).toEqual({ found: false, status: "not_found" });
+    expect(calls[0].query).toContain("owner_user_id");
+    expect(calls[1].query).toContain("owner_user_id");
+  });
+
+  it("rejects malformed decisions before touching the database", async () => {
+    const { sql } = fakeSql();
+    await expect(decideWorkflowApproval(sql as any, {
+      approvalId: approval, ownerUserId: owner, decision: "maybe" as any,
+    })).rejects.toThrow("approval_decision_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+});
