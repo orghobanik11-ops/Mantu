@@ -1,4 +1,5 @@
 import { createDatabase } from "@mantu/db";
+import { recordWorkflowEvent } from "./workflow-events.js";
 
 type ApprovalSql = ReturnType<typeof createDatabase>["sql"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -122,6 +123,14 @@ export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
     limit 1
   `;
   if (!rows.length) throw new Error("approval_owner_task_not_active_or_idempotency_conflict");
+  try {
+    await recordWorkflowEvent(sql, {
+      ownerUserId: input.ownerUserId, workflowRunId: input.workflowRunId, taskId: input.taskId,
+      eventType: "approval.requested", message: input.actionSummary.trim(),
+      payload: { tool_id: input.toolId, risk: input.risk, action_digest: actionDigest },
+      idempotencyKey: `approval.requested:${String(rows[0].id)}`,
+    });
+  } catch { /* Approval state is authoritative; event history is best-effort. */ }
   return {
     id: String(rows[0].id),
     status: String(rows[0].status),
@@ -281,6 +290,17 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
     from updated u where exists (select 1 from audit)
   `;
   if (rows.length) {
+    try {
+      await recordWorkflowEvent(sql, {
+        ownerUserId: input.ownerUserId,
+        workflowRunId: String(rows[0].workflow_run_id),
+        taskId: String(rows[0].task_id),
+        eventType: input.decision === "approved" ? "approval.approved" : "approval.rejected",
+        message: input.decision === "approved" ? "Owner approved the requested action" : "Owner rejected the requested action",
+        payload: { approval_id: input.approvalId, action_digest: String(rows[0].action_digest) },
+        idempotencyKey: `approval.decided:${input.approvalId}`,
+      });
+    } catch { /* Decision and audit state remain authoritative. */ }
     return { found: true as const, status: String(rows[0].status), actionDigest: String(rows[0].action_digest), decidedAt: String(rows[0].decided_at), workflowRunId: String(rows[0].workflow_run_id), taskId: String(rows[0].task_id) };
   }
   const current = await sql`
