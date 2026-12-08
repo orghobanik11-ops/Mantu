@@ -24,10 +24,12 @@ Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master a
 ## Current verification blockers
 
 - The currently deployed Cloudflare Worker is older than this source branch and does not expose the current Platform routes. No production deployment has been performed.
-- No isolated staging Worker has been established for end-to-end runtime checks.
-- The latest GitHub Actions attempts for the current work failed before any runner steps were reported (empty step list and no job logs). This does not prove that source tests passed or failed; the test suite remains unverified.
+- Isolated staging resources now exist: Neon branch `phase-1-staging`, Cloudflare Worker `mantu-staging` (currently a safe placeholder), dedicated task and dead-letter queues, and a dedicated KV namespace. The application Worker has not yet been deployed to that Worker because its staging-only `DATABASE_URL` and provider secrets still need to be provisioned.
+- The Neon `mantufiles` function has been deployed to the staging branch with its branch-specific Auth JWKS and package dependencies. Its health endpoint and authenticated upload/download/delete flow still need a live HTTP smoke test.
+- GitHub Actions runner provisioning failed before runner allocation on both `ubuntu-latest` and `ubuntu-slim`; no steps or job logs were produced. This points to an account/hosted-runner availability or billing restriction rather than a source-level failure. The connector cannot read the account billing annotation, so the exact account-side cause remains unconfirmed.
+- The repository-wide suite currently has 18 failures in later-phase Learning Master/Engineering tests; these are outside Phase 1. A required `test:phase1` suite now isolates the Core Platform regression tests, while the full suite remains visible as a non-blocking diagnostic. The Phase 1 suite and all typechecks are being run through Cloudflare Workers Builds as an alternate CI runner.
 - Provider credentials have not been live-verified from the current authenticated Platform runtime.
-- Neon file storage and queue-backed execution have not been verified together against a deployed staging Worker.
+- Staging Neon Auth is configured for email/password with email verification, and the private `mantu-files` bucket is present. Runtime verification still requires the staging Worker deployment and test credentials.
 
 ## Safety boundary
 
