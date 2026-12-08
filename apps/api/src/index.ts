@@ -1324,6 +1324,7 @@ export default {
           continue;
         }
         const task = tasks[0];
+        const leaseToken = String(task.lease_token);
         const input = typeof task.input === "string" ? JSON.parse(task.input) : task.input as Record<string, unknown>;
         const prompt = String(input.prompt ?? "");
         const profile = assessTask(prompt);
@@ -1353,11 +1354,13 @@ export default {
           if (task.output) {
             const completed = await sql`
               update public.agent_tasks as task
-              set status = 'completed', completed_at = coalesce(completed_at, now()), error_report = null
+              set status = 'completed', completed_at = coalesce(completed_at, now()), error_report = null,
+                  lease_token = null, lease_expires_at = null
               from public.workflow_runs as workflow
               where task.id = ${task_id}::uuid and task.workflow_run_id = workflow.id
                 and workflow.id = ${workflow_run_id}::uuid
                 and workflow.status in ('queued', 'running') and task.status = 'running'
+                and task.lease_token = ${leaseToken}::uuid
               returning task.id
             `;
             if (!completed.length) {
@@ -1382,11 +1385,14 @@ export default {
               update public.agent_tasks as task
               set status = 'completed',
                   output = ${JSON.stringify({ content: specialistResult.content, provider: specialistResult.provider, model: specialistResult.model, input_tokens: specialistResult.usage.input_tokens, output_tokens: specialistResult.usage.output_tokens, fallback_count: specialistResult.fallback_count })}::jsonb,
-                  completed_at = now(), error_report = null
+                  completed_at = now(), error_report = null,
+                  lease_token = null, lease_expires_at = null,
+                  input_tokens = ${specialistResult.usage.input_tokens}, output_tokens = ${specialistResult.usage.output_tokens}
               from public.workflow_runs as workflow
               where task.id = ${task_id}::uuid and task.workflow_run_id = workflow.id
                 and workflow.id = ${workflow_run_id}::uuid
                 and workflow.status in ('queued', 'running') and task.status = 'running'
+                and task.lease_token = ${leaseToken}::uuid
               returning task.id
             ), usage_insert as (
               insert into public.model_usage (user_id, workflow_run_id, provider, model_id, input_tokens, output_tokens, success)
@@ -1501,6 +1507,7 @@ export default {
             where task.id = ${task_id}::uuid and task.workflow_run_id = workflow.id
               and workflow.id = ${workflow_run_id}::uuid
               and workflow.status in ('queued', 'running') and task.status = 'running'
+              and task.lease_token = ${leaseToken}::uuid
             returning task.id
           `;
           if (!draftSaved.length) {
@@ -1525,19 +1532,24 @@ export default {
           if (reviewerRows[0].status !== "completed") {
             const reviewerClaim = await sql`
               update public.agent_tasks as reviewer
-              set status = 'running', started_at = coalesce(started_at, now()), retry_count = retry_count + 1
+              set status = 'running', started_at = coalesce(started_at, now()), retry_count = retry_count + 1,
+                  lease_token = gen_random_uuid(),
+                  lease_expires_at = least(now() + interval '15 minutes', reviewer.deadline_at)
               from public.workflow_runs as workflow
               where reviewer.id = ${reviewer_task_id}::uuid
                 and reviewer.workflow_run_id = workflow.id
                 and workflow.id = ${workflow_run_id}::uuid
                 and workflow.status in ('queued', 'running')
+                and workflow.deadline_at > now() and reviewer.deadline_at > now()
+                and reviewer.retry_count < reviewer.max_attempts
                 and reviewer.status in ('queued', 'reviewing', 'running')
-              returning reviewer.id
+              returning reviewer.id, reviewer.lease_token
             `;
             if (!reviewerClaim.length) {
               message.ack();
               continue;
             }
+            const reviewerLeaseToken = String(reviewerClaim[0].lease_token);
             const review = await chat(providerEnv(env), {
               messages: [
                 {
@@ -1569,13 +1581,16 @@ export default {
             update public.agent_tasks as task
             set status = 'completed',
                 output = ${JSON.stringify({ content: draftContent, final_content: finalContent, provider: finalProvider, model: finalModel, input_tokens: inputTokens, output_tokens: outputTokens })}::jsonb,
-                completed_at = now(), error_report = null
+                completed_at = now(), error_report = null,
+                lease_token = null, lease_expires_at = null,
+                input_tokens = ${inputTokens}, output_tokens = ${outputTokens}
             from public.workflow_runs as workflow
             where task.id = ${task_id}::uuid
               and task.workflow_run_id = workflow.id
               and workflow.id = ${workflow_run_id}::uuid
               and workflow.status in ('queued', 'running')
               and task.status in ('running', 'reviewing')
+              and task.lease_token = ${leaseToken}::uuid
             returning task.id
           ), workflow_completed as (
             update public.workflow_runs
@@ -1613,10 +1628,11 @@ export default {
           ), reviewer_completed as (
             update public.agent_tasks
             set status = 'completed', output = ${JSON.stringify(reviewerOutput)}::jsonb,
-                completed_at = now(), error_report = null
+                completed_at = now(), error_report = null, lease_token = null, lease_expires_at = null
             where id = ${reviewer_task_id ?? task_id}::uuid
               and ${Boolean(reviewer_task_id)}
               and status in ('running', 'reviewing')
+              and lease_token = ${reviewerLeaseToken ?? null}::uuid
               and exists (select 1 from workflow_completed)
             returning id
           )
