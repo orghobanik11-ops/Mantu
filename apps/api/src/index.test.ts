@@ -3,7 +3,7 @@ import { jwtVerify } from "jose";
 import worker, { providerEnv } from "./index";
 import { checkDatabase, createDatabase } from "@mantu/db";
 import { chat, providerStatus } from "@mantu/ai-router";
-import { assessTask } from "@mantu/orchestrator";
+import { assessTask, specialistAgentTypes } from "@mantu/orchestrator";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
