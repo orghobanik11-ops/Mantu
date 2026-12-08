@@ -105,10 +105,10 @@ describe("runWorkflowAgent", () => {
     expect(approvedExecutor.mock.calls[0][1]).toMatchObject({ name: "memory.save", arguments: toolCall.arguments });
     expect(resumedModel).toHaveBeenCalledTimes(1);
     const resumedMessages = resumedModel.mock.calls[0][0] as ChatMessage[];
-    expect(resumedMessages.some(message => message.role === "assistant" && message.tool_calls?.[0]?.name === "memory.save")).toBe(true);
-    expect(resumedMessages.some(message => message.role === "tool" && message.content === '{"saved":true}')).toBe(true);
-    expect(resumedMessages.some(message => message.role === "assistant" && message.tool_calls?.[0]?.name === "memory.search")).toBe(true);
-    expect(resumedMessages.some(message => message.role === "tool" && message.content === '{"matches":[]}')).toBe(true);
+    expect(resumedMessages.some(message => message.role === "user" && message.content.includes("memory.save") && message.content.includes("saved"))).toBe(true);
+    expect(resumedMessages.some(message => message.role === "user" && message.content.includes("memory.search") && message.content.includes("matches"))).toBe(true);
+    expect(resumedMessages.some(message => message.role === "assistant" && message.tool_calls?.length)).toBe(false);
+    expect(resumedMessages.some(message => message.role === "tool")).toBe(false);
     expect(sql).toHaveBeenCalledTimes(1);
     expect(persistedQuery).toContain("_approved_tool_history");
   });
@@ -149,7 +149,9 @@ describe("runWorkflowAgent", () => {
     expect(secondExecutor).toHaveBeenCalledTimes(1);
     expect(persistedQuery).toContain("_approved_tool_history");
     const messages = resumedModel.mock.calls[0][0] as ChatMessage[];
-    expect(messages.some(message => message.role === "tool" && message.content.includes("three controls"))).toBe(true);
+    expect(messages.some(message => message.role === "user" && message.content.includes("workflow.handoff") && message.content.includes("three controls"))).toBe(true);
+    expect(messages.some(message => message.role === "assistant" && message.tool_calls?.length)).toBe(false);
+    expect(messages.some(message => message.role === "tool")).toBe(false);
   });
 
   it("does not execute tools after losing the task lease", async () => {
