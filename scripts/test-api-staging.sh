@@ -54,5 +54,10 @@ expect_status GET /conversations "" 401
 expect_status GET /workflows "" 401
 expect_status GET /agents "" 401
 expect_status POST /providers/verify "" 401
+expect_status GET /approvals "" 401
+expect_status GET /dead-letters "" 401
+expect_status POST /dead-letters/11111111-1111-4111-8111-111111111111/retry "" 401
+expect_status GET /workflows/11111111-1111-4111-8111-111111111111/events "" 401
+expect_status POST /workflows/11111111-1111-4111-8111-111111111111/cancel "" 401
 
-echo "MANTU_STAGING_AUTH_GUARDS_OK routes=8"
+echo "MANTU_STAGING_AUTH_GUARDS_OK routes=13"
