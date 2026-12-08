@@ -927,6 +927,25 @@ describe("Owner-scoped persistent agent registry API", () => {
   });
 });
 
+describe("Approval dispatch recovery", () => {
+  it("redelivers approved tasks whose queue delivery was not recorded", async () => {
+    const approvalId = "88888888-8888-4888-8888-888888888888";
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const taskId = "77777777-7777-4777-8777-777777777777";
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      if (query.includes("select a.id as approval_id")) return [{ approval_id: approvalId, owner_user_id: ownerId, workflow_run_id: workflowId, task_id: taskId, reviewer_task_id: null }];
+      return [];
+    });
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    await worker.scheduled({} as any, { DATABASE_URL: "postgres://test", TASK_QUEUE: queue } as any);
+    expect(queue.send).toHaveBeenCalledWith({ workflow_run_id: workflowId, task_id: taskId }, { contentType: "json" });
+    expect(sql).toHaveBeenCalledWith(expect.anything(), expect.anything());
+  });
+});
+
 describe("Owner-scoped workflow approval API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
