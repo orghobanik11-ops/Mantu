@@ -1385,7 +1385,7 @@ export default {
               update public.agent_tasks
               set status = 'failed',
                   error_report = coalesce(error_report, 'Moved to dead-letter queue after retry limit'),
-                  completed_at = now()
+                  completed_at = now(), lease_token = null, lease_expires_at = null
               where workflow_run_id = ${workflow_run_id}::uuid
                 and status not in ('completed', 'failed', 'cancelled')
               returning workflow_run_id
@@ -1396,6 +1396,29 @@ export default {
                 and status in ('queued', 'running')
                 and exists (select 1 from failed_tasks)
               returning id, user_id
+            ), cancelled_approvals as (
+              update public.workflow_approvals approval
+              set status = 'cancelled', decision_note = 'Workflow moved to dead-letter queue',
+                  decided_at = now(), updated_at = now()
+              from failed_workflow workflow
+              where approval.workflow_run_id = workflow.id and approval.owner_user_id = workflow.user_id
+                and approval.status = 'pending'
+              returning approval.id
+            ), failed_handoffs as (
+              update public.workflow_handoffs handoff
+              set status = 'failed', completed_at = now()
+              from failed_workflow workflow
+              where handoff.workflow_run_id = workflow.id and handoff.owner_user_id = workflow.user_id
+                and handoff.status in ('pending','dispatched')
+              returning handoff.id
+            ), audit as (
+              insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
+              select workflow.user_id, 'system', 'workflow.dead_lettered', 'workflow_run', workflow.id::text,
+                jsonb_build_object('failed_task_count', (select count(*) from failed_tasks),
+                  'cancelled_approval_count', (select count(*) from cancelled_approvals),
+                  'failed_handoff_count', (select count(*) from failed_handoffs))
+              from failed_workflow
+              returning id
             )
             select id, user_id from failed_workflow
           `;
