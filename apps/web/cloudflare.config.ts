@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => {
           ? "https://mantu-staging.orghobanik11.workers.dev"
           : "https://mantu.orghobanik11.workers.dev"),
         NEON_AUTH_UPSTREAM_URL: bindings.text(isStaging
-          ? "https://ep-dry-tooth-bitrs33u.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth"
+          ? "https://ep-dry-tooth-bitrs33u.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/"
           : "https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/"),
       },
     }),
