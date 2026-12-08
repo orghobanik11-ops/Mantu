@@ -62,6 +62,23 @@ describe("atomic specialist agent capacity assignment", () => {
     expect(calls[0].query).toContain("capacity_exhausted_or_locked");
   });
 
+  it("reports when no enabled agent is registered for a task role", async () => {
+    const { sql, calls } = fakeSql([{ id: task, agent_id: null, capacity_reserved: false, assignment_status: "no_enabled_agent" }]);
+    const result = await createQueuedAgentTask(sql as any, {
+      ownerUserId: owner,
+      workflowRunId: workflow,
+      agentType: "connector",
+      taskName: "Connector specialist",
+      taskDescription: "Use the safe role fallback",
+      input: { role: "connector", prompt: "Connect this" },
+      priority: "normal",
+      deadlineAt: "2026-12-08T18:00:00.000Z",
+    });
+    expect(result.assignmentStatus).toBe("no_enabled_agent");
+    expect(calls[0].query).toContain("matching_agent");
+    expect(calls[0].query).toContain("no_enabled_agent");
+  });
+
   it("rejects invalid identities and oversized task payloads before SQL", async () => {
     const { sql } = fakeSql();
     const valid = {
