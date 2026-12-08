@@ -497,6 +497,7 @@ export default {
         `;
         const userId = users[0]?.id as string;
         if (!userId) throw new Error("user_record_unavailable");
+        usageUserId = userId;
         if (request.method === "DELETE") {
           const deleted = await sql`
             delete from public.memories
@@ -631,8 +632,11 @@ export default {
       }
 
       const started = Date.now();
+      let usageSql: ReturnType<typeof createDatabase>["sql"] | undefined;
+      let usageUserId: string | undefined;
       try {
         const { sql } = createDatabase(env.DATABASE_URL);
+        usageSql = sql;
         const users = await sql`
           insert into public.app_users (auth_subject, display_name)
           values (${identity.subject}, ${identity.name ?? identity.email})
@@ -778,6 +782,22 @@ export default {
       } catch (error) {
         const detail = safeError(error);
         const retryMatch = detail.match(/retry_after_ms=(\d+)/);
+        if (usageSql && usageUserId) {
+          try {
+            await usageSql`
+              insert into public.model_usage (user_id, provider, model_id, input_tokens, output_tokens, latency_ms, success, error_code)
+              values (
+                ${usageUserId}::uuid,
+                ${typeof body.provider === "string" ? body.provider : "auto"},
+                ${typeof body.model === "string" ? body.model : "auto"},
+                0, 0, ${Date.now() - started}, false,
+                ${retryMatch ? "providers_temporarily_unavailable" : "chat_failed"}
+              )
+            `;
+          } catch {
+            // Failure telemetry must never hide the original chat failure.
+          }
+        }
         if (retryMatch) {
           const retryAfterMs = Math.max(1_000, Math.min(Number(retryMatch[1]), 3_600_000));
           return new Response(JSON.stringify({ error: "providers_temporarily_unavailable", detail, retry_after_ms: retryAfterMs }), {
