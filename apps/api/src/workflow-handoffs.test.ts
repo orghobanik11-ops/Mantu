@@ -47,6 +47,26 @@ describe("typed durable agent handoffs", () => {
     expect(calls[0].values).toContain(sourceTask);
   });
 
+  it("returns the stored result on completed handoff replay and re-suspends pending retries", async () => {
+    const storedResult = { content: "The delegated research is complete", provider: "gemini", model: "flash" };
+    const { sql, calls } = fakeSql(() => [{
+      id: handoffRow, target_task_id: targetTask, status: "completed",
+      expires_at: "2026-12-08T12:05:00.000Z", result: storedResult,
+    }]);
+    const result = await createWorkflowHandoff(sql as any, {
+      ownerUserId: owner, workflowRunId: workflow, sourceTaskId: sourceTask,
+      sourceLeaseToken: lease, sourceAgentType: "researcher", targetAgentType: "builder",
+      idempotencyKey: "handoff:researcher:builder:02",
+      payload: { prompt: "Implement the verified API endpoint" },
+    });
+    expect(result.status).toBe("completed");
+    expect(result.result).toEqual(storedResult);
+    expect(calls[0].query).toContain("retry_pause");
+    expect(calls[0].query).toContain("handoff.status in ('pending','dispatched')");
+    expect(calls[0].query).toContain("source.lease_token");
+    expect(calls[0].query).toContain("h.result");
+  });
+
   it("rejects self-handoffs, invalid payloads, and unsafe TTLs before SQL", async () => {
     const { sql } = fakeSql();
     const base = {
