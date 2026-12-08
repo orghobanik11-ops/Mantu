@@ -20,6 +20,7 @@ import { expireOverdueWorkflowRuns, recordWorkflowTokenUsage, recoverExpiredTask
 import { completeWorkflowHandoff, createWorkflowHandoff, expireWorkflowHandoffs, markWorkflowHandoffDispatched, recoverWorkflowHandoffDeliveries } from "./workflow-handoffs.js";
 import { runWorkflowAgent } from "./workflow-agent-loop.js";
 import { parseWorkflowReview, WORKFLOW_REVIEWER_SYSTEM_PROMPT } from "./workflow-review.js";
+import { listWorkflowDeadLetters, retryWorkflowDeadLetter } from "./workflow-dead-letters.js";
 
 type Env = {
   [key: string]: unknown;
@@ -524,6 +525,66 @@ export default {
         return json({ handoff, dispatched }, 202);
       } catch (error) {
         return json({ error: "workflow_handoff_failed", detail: safeError(error) }, 409);
+      }
+    }
+
+    if (url.pathname === "/dead-letters" && request.method === "GET") {
+      const identity = await authenticatedUser(request, env);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set updated_at = now()
+          returning id
+        `;
+        const deadLetters = await listWorkflowDeadLetters(sql, String(users[0].id));
+        return json({ dead_letters: deadLetters });
+      } catch (error) {
+        return json({ error: "dead_letter_list_failed", detail: safeError(error) }, 502);
+      }
+    }
+
+    const deadLetterRetryMatch = url.pathname.match(/^\\/dead-letters\\/([0-9a-f-]{36})\\/retry$/i);
+    if (deadLetterRetryMatch && request.method === "POST") {
+      const identity = await authenticatedUser(request, env);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!UUID_RE.test(deadLetterRetryMatch[1])) return json({ error: "invalid_dead_letter_id" }, 400);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      if (!env.TASK_QUEUE) return json({ error: "task_queue_not_configured" }, 503);
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set updated_at = now()
+          returning id
+        `;
+        const tasks = await retryWorkflowDeadLetter(sql, {
+          ownerUserId: String(users[0].id), taskId: deadLetterRetryMatch[1],
+        });
+        if (!tasks.length) return json({ error: "dead_letter_not_retryable" }, 409);
+        let dispatchPending = false;
+        for (const task of tasks) {
+          try {
+            await env.TASK_QUEUE.send({
+              workflow_run_id: String(task.workflow_run_id),
+              task_id: String(task.task_id),
+              ...(task.reviewer_task_id ? { reviewer_task_id: String(task.reviewer_task_id) } : {}),
+            }, { contentType: "json" });
+          } catch {
+            dispatchPending = true;
+          }
+        }
+        return json({
+          workflow_run_id: String(tasks[0].workflow_run_id),
+          requeued_task_count: tasks.length,
+          dispatch_pending: dispatchPending,
+        }, 202);
+      } catch (error) {
+        return json({ error: "dead_letter_retry_failed", detail: safeError(error) }, 409);
       }
     }
 
