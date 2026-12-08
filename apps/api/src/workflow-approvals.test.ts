@@ -40,6 +40,9 @@ describe("durable workflow approvals", () => {
     expect(calls[0].query).toContain("w.user_id");
     expect(calls[0].query).toContain("w.status = 'running'");
     expect(calls[0].query).toContain("t.status in ('running','reviewing')");
+    expect(calls[0].query).toContain("t.lease_token");
+    expect(calls[0].query).toContain("t.lease_expires_at > now()");
+    expect(calls[0].query).toContain("w.deadline_at > now()");
     expect(calls[0].query).toContain("on conflict (owner_user_id, idempotency_key) do nothing");
     expect(calls[0].query).toContain("action_digest");
     expect(calls[0].query).toContain("action_payload");
@@ -76,6 +79,7 @@ describe("durable workflow approvals", () => {
       idempotencyKey: "delete-repo-approval-001",
     };
     await expect(createWorkflowApproval(sql as any, { ...valid, ownerUserId: "not-a-uuid" })).rejects.toThrow("approval_identity_invalid");
+    await expect(createWorkflowApproval(sql as any, { ...valid, leaseToken: "not-a-uuid" })).rejects.toThrow("approval_identity_invalid");
     await expect(createWorkflowApproval(sql as any, { ...valid, risk: "safe" as any })).rejects.toThrow("approval_request_invalid");
     await expect(createWorkflowApproval(sql as any, { ...valid, idempotencyKey: "short" })).rejects.toThrow("approval_request_invalid");
     expect(sql).not.toHaveBeenCalled();
