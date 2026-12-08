@@ -37,6 +37,7 @@ export async function createQueuedAgentTask(sql: AssignmentSql, input: CreateQue
     || (input.maxAttempts !== undefined && (!Number.isInteger(input.maxAttempts) || input.maxAttempts < 1 || input.maxAttempts > 10))) {
     throw new Error("agent_task_assignment_invalid");
   }
+
   let inputJson: string;
   try {
     inputJson = JSON.stringify(input.input);
@@ -47,7 +48,8 @@ export async function createQueuedAgentTask(sql: AssignmentSql, input: CreateQue
     throw new Error("agent_task_assignment_payload_too_large");
   }
 
-  const rows = await sql`    with matching_agent as materialized (
+  const rows = await sql`
+    with matching_agent as materialized (
       select exists (
         select 1
         from public.agents agent
@@ -66,96 +68,15 @@ export async function createQueuedAgentTask(sql: AssignmentSql, input: CreateQue
             then (agent.config #>> '{manifest,maxConcurrentTasks}')::int
           else 3
         end
-      order by (agent.user_id is not null) desc,
+      order by
+        (agent.user_id is not null) desc,
         case
-          when agent.config #>> '{manifest,priority}' ~ '^(1000|[1-9][0-9]{0,2}|0)
-      limit 1
-      for update of agent skip locked
-    ), reserved_agent as (
-      update public.agents agent
-      set active_task_count = agent.active_task_count + 1, last_assigned_at = now()
-      from eligible_agent eligible
-      where agent.id = eligible.id
-      returning agent.id
-    ), selected_agent as materialized (
-      select id, true as capacity_reserved, 'reserved'::text as assignment_status from reserved_agent
-      union all
-      select null::uuid, false,
-        case when matching_agent.has_enabled_agent
-          then 'capacity_exhausted_or_locked' else 'no_enabled_agent' end
-      from matching_agent
-      where not exists (select 1 from reserved_agent)
-    ), inserted_task as (
-      insert into public.agent_tasks (
-        workflow_run_id, agent_id, task_name, task_description, input,
-        status, priority, deadline_at, max_attempts, capacity_reserved
-      )
-      select
-        ${input.workflowRunId}::uuid, selected.id, ${input.taskName},
-        ${input.taskDescription}, ${inputJson}::jsonb,
-        'queued', ${input.priority}, ${input.deadlineAt},
-        ${input.maxAttempts ?? 3}, selected.capacity_reserved
-      from selected_agent selected
-      returning id, agent_id, capacity_reserved
-    )
-    select inserted_task.id, inserted_task.agent_id, inserted_task.capacity_reserved, selected_agent.assignment_status
-    from inserted_task cross join selected_agent
-  `;
-  if (!rows.length) throw new Error("agent_task_assignment_failed");
-  return {
-    taskId: String(rows[0].id),
-    agentId: rows[0].agent_id ? String(rows[0].agent_id) : null,
-    capacityReserved: rows[0].capacity_reserved === true,
-    assignmentStatus: String(rows[0].assignment_status) as "reserved" | "capacity_exhausted_or_locked" | "no_enabled_agent",
-  };
-}
-
+          when agent.config #>> '{manifest,priority}' ~ '^(1000|[1-9][0-9]{0,2}|0)$'
             then (agent.config #>> '{manifest,priority}')::int
           else 0
         end desc,
         agent.active_task_count::numeric / case
-          when agent.config #>> '{manifest,maxConcurrentTasks}' ~ '^([1-9]|[1-9][0-9]|100)
-      limit 1
-      for update of agent skip locked
-    ), reserved_agent as (
-      update public.agents agent
-      set active_task_count = agent.active_task_count + 1
-      from eligible_agent eligible
-      where agent.id = eligible.id
-      returning agent.id
-    ), selected_agent as materialized (
-      select id, true as capacity_reserved, 'reserved'::text as assignment_status from reserved_agent
-      union all
-      select null::uuid, false,
-        case when matching_agent.has_enabled_agent
-          then 'capacity_exhausted_or_locked' else 'no_enabled_agent' end
-      from matching_agent
-      where not exists (select 1 from reserved_agent)
-    ), inserted_task as (
-      insert into public.agent_tasks (
-        workflow_run_id, agent_id, task_name, task_description, input,
-        status, priority, deadline_at, max_attempts, capacity_reserved
-      )
-      select
-        ${input.workflowRunId}::uuid, selected.id, ${input.taskName},
-        ${input.taskDescription}, ${inputJson}::jsonb,
-        'queued', ${input.priority}, ${input.deadlineAt},
-        ${input.maxAttempts ?? 3}, selected.capacity_reserved
-      from selected_agent selected
-      returning id, agent_id, capacity_reserved
-    )
-    select inserted_task.id, inserted_task.agent_id, inserted_task.capacity_reserved, selected_agent.assignment_status
-    from inserted_task cross join selected_agent
-  `;
-  if (!rows.length) throw new Error("agent_task_assignment_failed");
-  return {
-    taskId: String(rows[0].id),
-    agentId: rows[0].agent_id ? String(rows[0].agent_id) : null,
-    capacityReserved: rows[0].capacity_reserved === true,
-    assignmentStatus: String(rows[0].assignment_status) as "reserved" | "capacity_exhausted_or_locked" | "no_enabled_agent",
-  };
-}
-
+          when agent.config #>> '{manifest,maxConcurrentTasks}' ~ '^([1-9]|[1-9][0-9]|100)$'
             then (agent.config #>> '{manifest,maxConcurrentTasks}')::int
           else 3
         end asc,
@@ -165,12 +86,14 @@ export async function createQueuedAgentTask(sql: AssignmentSql, input: CreateQue
       for update of agent skip locked
     ), reserved_agent as (
       update public.agents agent
-      set active_task_count = agent.active_task_count + 1
+      set active_task_count = agent.active_task_count + 1,
+          last_assigned_at = now()
       from eligible_agent eligible
       where agent.id = eligible.id
       returning agent.id
     ), selected_agent as materialized (
-      select id, true as capacity_reserved, 'reserved'::text as assignment_status from reserved_agent
+      select id, true as capacity_reserved, 'reserved'::text as assignment_status
+      from reserved_agent
       union all
       select null::uuid, false,
         case when matching_agent.has_enabled_agent
@@ -190,9 +113,11 @@ export async function createQueuedAgentTask(sql: AssignmentSql, input: CreateQue
       from selected_agent selected
       returning id, agent_id, capacity_reserved
     )
-    select inserted_task.id, inserted_task.agent_id, inserted_task.capacity_reserved, selected_agent.assignment_status
+    select inserted_task.id, inserted_task.agent_id, inserted_task.capacity_reserved,
+      selected_agent.assignment_status
     from inserted_task cross join selected_agent
   `;
+
   if (!rows.length) throw new Error("agent_task_assignment_failed");
   return {
     taskId: String(rows[0].id),
