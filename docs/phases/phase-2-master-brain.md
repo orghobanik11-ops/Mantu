@@ -1,6 +1,6 @@
 # Phase 2 — Master Brain and Agent Runtime
 
-**Target readiness: 80–95% before moving on.** This phase delivers the reusable Master Brain planning and bounded multi-agent runtime. It does not include the five upstream repositories' full runtime integrations; those remain a later integration package unless a narrowly scoped primitive is required here.
+**Acceptance target: 100% of the Phase 2 completion gates below. Do not begin Phase 3 until every required gate has executable evidence.** This phase delivers the reusable Master Brain planning and bounded multi-agent runtime. It does not include the five upstream repositories' full runtime integrations; those remain a later integration package unless a narrowly scoped primitive is required here.
 
 ## Scope
 
@@ -122,12 +122,12 @@ Typed agent-to-agent handoff implementation added:
 - Scheduled recovery retries pending target/source queue deliveries. Expired handoffs fail their source/target tasks and workflow; cancellation, deadline, token-budget, and retry exhaustion also close pending handoffs.
 - Authenticated `POST /workflows/:id/handoffs` and web proxy are available. Staging migration `0006_workflow_handoffs.sql` is applied; create and completion SQL plans were checked without executing mutations.
 
-Important remaining limitation: the general platform queue currently has no general-purpose external tool execution layer. Approval creation is implemented as a trusted server-side service for that executor to call; no arbitrary GitHub/file/deployment action is enabled by this work. Stored tool policies are validated and deny by default, but must be enforced at each future tool invocation before any tool is activated.
+Bounded model/tool execution is now wired into the platform Queue path for specialist, Master Brain, and Reviewer agents. The current allowlisted tools are owner-scoped memory search, approval-gated memory save, and approval-gated specialist handoff. Tool policy is checked before schema exposure and again at execution; tool-call rounds, payload sizes, context, and token accounting are bounded. No arbitrary GitHub, filesystem, deployment, financial, or public action is enabled. Those require separate reviewed adapters and explicit approval policies.
 
 Not yet accepted as complete:
 
 - GitHub Actions runs currently fail before any job step starts (`runner_id=0`, empty runner name, zero steps). This is an infrastructure failure; it is not evidence that tests pass.
-- Persistent agent manifests and permission policies, approval request/decision lifecycle, durable general-workflow progress/evidence, and full safe resume/recovery are not yet fully wired.
+- Tool-loop unit tests have been added to the Phase 2 suite, but they have not yet been executed against the repository build. Queue-level approval-resume, handoff-resume, and full prompt-to-final-response E2E tests still need execution evidence.
 - The dedicated Engineering Queue consumer remains fail-closed and must not be enabled until its isolated runner trust boundary is completed.
 - End-to-end staging verification remains outstanding.
 
@@ -136,3 +136,13 @@ No Phase 2 completion gate should be marked complete solely from implementation 
 ## Working rule
 
 Keep each subsystem modular and integration-ready. Aim for 80–95% robust Phase 2 readiness; record deferred polish and cross-phase integration explicitly rather than prematurely declaring 100%. Do not merge or deploy production without owner approval.
+
+
+Tool execution integration added after the initial progress entry:
+
+- `workflow-agent-loop.ts` runs a bounded model → tool → model cycle for specialist, Master Brain, and Reviewer agents.
+- Each model response is charged against the active task lease and workflow token budget before any tool can pause or release that lease.
+- Owner-approved `memory.save` resumes the queued task; the deterministic task/tool/arguments idempotency key lets the resumed model invocation complete the exact previously approved action without creating a second approval.
+- `workflow.handoff` suspends the source task, dispatches the target specialist, and resumes the source with the handoff result through the existing durable handoff recovery path.
+- Reviewer defaults remain read-only (`memory.search`); moderate-risk tools are not exposed unless an agent's validated policy explicitly allows them, and approval remains required.
+- Added bounded-loop regression tests and included them, plus provider tool-calling tests, in `test:phase2`. Execution results are pending.
