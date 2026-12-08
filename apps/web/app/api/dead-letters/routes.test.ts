@@ -54,6 +54,17 @@ describe("dead-letter web proxy routes", () => {
     expect(await response.text()).toBe(body);
   });
 
+  it("requires a bearer session before retrying a dead-letter task", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await retryDeadLetter(new Request(`https://mantu.test/api/dead-letters/${taskId}/retry`, {
+      method: "POST",
+    }), { params: Promise.resolve({ id: taskId }) });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("rejects malformed task IDs before forwarding a retry", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
