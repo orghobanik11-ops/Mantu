@@ -1488,6 +1488,51 @@ export default {
             // Leave the task queued; the next scheduled recovery pass retries it.
           }
         }
+
+        // An approval may be committed before Queue delivery fails. Redeliver
+        // approved, undispatched tasks; the consumer's atomic claim is idempotent.
+        const approvedResumes = await sql`
+          select a.id as approval_id, a.owner_user_id, t.id as task_id,
+            t.workflow_run_id, reviewer.id as reviewer_task_id
+          from public.workflow_approvals a
+          inner join public.agent_tasks t on t.id = a.task_id
+            and t.workflow_run_id = a.workflow_run_id
+          inner join public.workflow_runs w on w.id = a.workflow_run_id
+            and w.user_id = a.owner_user_id
+          left join lateral (
+            select id from public.agent_tasks
+            where workflow_run_id = a.workflow_run_id
+              and input->>'role' = 'reviewer'
+              and status not in ('completed','failed','cancelled')
+            order by created_at desc limit 1
+          ) reviewer on true
+          where a.status = 'approved' and a.dispatched_at is null
+            and t.status = 'queued' and w.status in ('queued','running')
+          order by a.decided_at asc, a.id
+          limit 50
+        `;
+        for (const approval of approvedResumes) {
+          try {
+            await env.TASK_QUEUE.send({
+              workflow_run_id: String(approval.workflow_run_id),
+              task_id: String(approval.task_id),
+              ...(approval.reviewer_task_id ? { reviewer_task_id: String(approval.reviewer_task_id) } : {}),
+            }, { contentType: "json" });
+            await sql`
+              update public.workflow_approvals
+              set dispatched_at = now(), dispatch_attempts = dispatch_attempts + 1, updated_at = now()
+              where id = ${approval.approval_id}::uuid and owner_user_id = ${approval.owner_user_id}::uuid
+                and status = 'approved' and dispatched_at is null
+            `;
+          } catch {
+            await sql`
+              update public.workflow_approvals
+              set dispatch_attempts = dispatch_attempts + 1, updated_at = now()
+              where id = ${approval.approval_id}::uuid and owner_user_id = ${approval.owner_user_id}::uuid
+                and status = 'approved' and dispatched_at is null
+            `;
+          }
+        }
       } catch {
         // A recovery scan must not prevent the independent Learning Master scheduler.
       }
