@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   moduleLoaded: false,
@@ -8,6 +8,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@neon/auth", () => {
   mocks.moduleLoaded = true;
   return { createAuthClient: mocks.createAuthClient };
+});
+
+beforeEach(() => {
+  vi.resetModules();
+  mocks.createAuthClient.mockReset();
+  mocks.moduleLoaded = false;
 });
 
 afterEach(() => {
