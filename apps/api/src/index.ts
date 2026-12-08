@@ -1518,6 +1518,7 @@ export default {
 
         let finalContent = draftContent;
         let reviewerOutput: Record<string, unknown> | null = null;
+        let reviewerLeaseToken: string | null = null;
         if (reviewer_task_id) {
           if (!UUID_RE.test(reviewer_task_id)) throw new Error("invalid_reviewer_task_id");
           const reviewerRows = await sql`
@@ -1549,7 +1550,7 @@ export default {
               message.ack();
               continue;
             }
-            const reviewerLeaseToken = String(reviewerClaim[0].lease_token);
+            reviewerLeaseToken = String(reviewerClaim[0].lease_token);
             const review = await chat(providerEnv(env), {
               messages: [
                 {
