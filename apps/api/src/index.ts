@@ -17,7 +17,7 @@ import { decideWorkflowApproval, expireWorkflowApprovals, listWorkflowApprovals 
 import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
 import { expireOverdueWorkflowRuns, recordWorkflowTokenUsage, recoverExpiredTaskLeases } from "./workflow-execution.js";
 import { completeWorkflowHandoff, createWorkflowHandoff, expireWorkflowHandoffs, markWorkflowHandoffDispatched, recoverWorkflowHandoffDeliveries } from "./workflow-handoffs.js";
-import { runWorkflowAgent } from "./workflow-agent-loop.js";
+import { runWorkflowAgent, type ApprovedToolAction, type ApprovedToolHistoryEntry } from "./workflow-agent-loop.js";
 import { parseWorkflowReview, WORKFLOW_REVIEWER_SYSTEM_PROMPT } from "./workflow-review.js";
 import { listWorkflowDeadLetters, retryWorkflowDeadLetter } from "./workflow-dead-letters.js";
 import { createQueuedAgentTask } from "./workflow-agent-assignment.js";
@@ -42,6 +42,39 @@ type Env = {
   NEON_AUTH_JWKS_URL?: string;
 };
 type TaskQueueMessage = { workflow_run_id: string; task_id: string; reviewer_task_id?: string };
+function workflowAgentResumeState(input: Record<string, unknown>): {
+  approvedToolHistory: ApprovedToolHistoryEntry[];
+  resumeApprovedAction?: ApprovedToolAction;
+} {
+  const isObject = (value: unknown): value is Record<string, unknown> =>
+    Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  const pending = isObject(input._approved_tool_action) ? input._approved_tool_action : undefined;
+  const payload = pending && isObject(pending.action_payload) ? pending.action_payload : undefined;
+  const resumeApprovedAction = pending && payload
+    && typeof pending.approval_id === "string" && typeof pending.tool_id === "string"
+    && typeof pending.action_digest === "string"
+    ? {
+        approval_id: pending.approval_id,
+        tool_id: pending.tool_id,
+        action_digest: pending.action_digest,
+        action_payload: payload,
+      }
+    : undefined;
+  const approvedToolHistory = Array.isArray(input._approved_tool_history)
+    ? input._approved_tool_history.slice(-10).filter((entry): entry is ApprovedToolHistoryEntry => {
+        if (!isObject(entry) || !isObject(entry.action_payload)) return false;
+        return typeof entry.approval_id === "string" && typeof entry.tool_id === "string"
+          && typeof entry.action_digest === "string" && typeof entry.result === "string";
+      }).map(entry => ({
+        approval_id: entry.approval_id,
+        tool_id: entry.tool_id,
+        action_digest: entry.action_digest,
+        action_payload: entry.action_payload,
+        result: entry.result.slice(0, 16_000),
+      }))
+    : [];
+  return { approvedToolHistory, ...(resumeApprovedAction ? { resumeApprovedAction } : {}) };
+}
 type LearningQueueMessage = { job_id: string; owner_user_id: string };
 type QueueMessage<T> = { body: T; ack(): void; retry(options?: { delaySeconds?: number }): void };
 type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
@@ -1470,6 +1503,7 @@ export default {
         const task = tasks[0];
         const leaseToken = String(task.lease_token);
         const input = typeof task.input === "string" ? JSON.parse(task.input) : task.input as Record<string, unknown>;
+        const resumeState = workflowAgentResumeState(input);
         const basePrompt = String(input.prompt ?? "");
         const handoffPayload = input.handoff_payload && typeof input.handoff_payload === "object"
           ? `\n\nHANDOFF CONTEXT:\n${JSON.stringify(input.handoff_payload).slice(0, 12_000)}`
@@ -1533,6 +1567,7 @@ export default {
             ],
             agentType: role,
             agentConfig: task.agent_config,
+            ...resumeState,
             toolContext: {
               sql, ownerUserId: String(task.user_id), workflowRunId: workflow_run_id,
               taskId: task_id, leaseToken, agentType: role, agentConfig: task.agent_config,
@@ -1699,6 +1734,7 @@ export default {
             messages,
             agentType: "master_brain",
             agentConfig: task.agent_config,
+            ...resumeState,
             toolContext: {
               sql, ownerUserId: String(task.user_id), workflowRunId: workflow_run_id,
               taskId: task_id, leaseToken, agentType: "master_brain", agentConfig: task.agent_config,
