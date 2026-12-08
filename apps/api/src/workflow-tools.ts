@@ -110,7 +110,7 @@ export function workflowToolPolicy(agentConfig: unknown, agentType: string): Too
 export function availableWorkflowTools(agentConfig: unknown, agentType: string): ModelToolDefinition[] {
   try {
     const policy = workflowToolPolicy(agentConfig, agentType);
-    return TOOL_CATALOG.filter(tool => authorizeAgentTool(policy, tool.name, tool.risk).allowed)
+    return TOOL_CATALOG.filter(tool => (agentType !== "reviewer" || tool.risk === "safe") && authorizeAgentTool(policy, tool.name, tool.risk).allowed)
       .map(({ name, description, parameters }) => ({ name, description, parameters }));
   } catch {
     return [];
@@ -162,6 +162,7 @@ export async function executeWorkflowToolCall(
   let policy: ToolPermissionPolicy;
   try { policy = workflowToolPolicy(context.agentConfig, context.agentType); }
   catch { return { content: JSON.stringify({ error: "tool_policy_invalid" }), pause: false }; }
+  if (context.agentType === "reviewer" && definition.risk !== "safe") return { content: JSON.stringify({ error: "reviewer_tools_read_only" }), pause: false };
   const decision = authorizeAgentTool(policy, definition.name, definition.risk);
   if (!decision.allowed) return { content: JSON.stringify({ error: decision.reason }), pause: false };
   let args: Record<string, unknown>;
