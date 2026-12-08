@@ -1,7 +1,9 @@
 import { createAuthClient } from "@neon/auth";
 
-const authUrl = process.env.NEXT_PUBLIC_NEON_AUTH_URL
-  ?? "https://ep-dry-tooth-bitrs33u.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth";
+const authUrl = typeof window !== "undefined"
+  ? new URL("/api/auth", window.location.origin).toString()
+  : process.env.NEXT_PUBLIC_NEON_AUTH_URL
+    ?? "https://ep-dry-tooth-bitrs33u.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth";
 
 export const authClient = createAuthClient(authUrl);
 
