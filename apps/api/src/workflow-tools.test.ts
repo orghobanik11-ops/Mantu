@@ -158,10 +158,10 @@ describe("workflow tool policy", () => {
     };
     const result = await executeWorkflowToolCall(context, {
       id: "call-handoff-0001", name: "workflow.handoff",
-      arguments: { target_agent_type: "builder", prompt: "Implement the verified plan", evidence_refs: ["task:source-1", "artifact:spec-v1"] },
+      arguments: { target_agent_type: "builder", prompt: "Implement the verified plan", context: JSON.stringify({ summary: "Verified plan", constraints: ["owner approval"] }), evidence_refs: ["task:source-1", "artifact:spec-v1"] },
     });
     expect(createWorkflowHandoff).toHaveBeenCalledWith(context.sql, expect.objectContaining({
-      payload: { prompt: "Implement the verified plan", evidence_refs: ["task:source-1", "artifact:spec-v1"] },
+      payload: { prompt: "Implement the verified plan", context: { summary: "Verified plan", constraints: ["owner approval"] }, evidence_refs: ["task:source-1", "artifact:spec-v1"] },
     }));
     expect(queue.send).toHaveBeenCalledWith({
       workflow_run_id: context.workflowRunId, task_id: "00000000-0000-4000-8000-000000000007",
