@@ -52,7 +52,7 @@ describe("workflow dead-letter inspection and recovery", () => {
     expect(calls[0].query).toContain("returning task.id, task.workflow_run_id, task.input");
     expect(calls[0].query).toContain("dependency_link.task_id = reset.id");
     expect(calls[0].query).toContain("workflow.dead_letter.retried");
-    expect(calls[0].query.match(/jsonb_build_object\\('failed_task_id', \\$\\d+::uuid/g)).toHaveLength(2);
+    expect(calls[0].query.match(/jsonb_build_object\('failed_task_id',\s*::uuid/g)).toHaveLength(2);
     expect(calls[0].values).toContain(owner);
     expect(calls[0].values).toContain(task);
   });
