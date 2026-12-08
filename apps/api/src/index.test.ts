@@ -277,6 +277,7 @@ describe("Platform Queue dead-letter terminal fencing", () => {
     expect(queries[0]).toContain("task.id <>");
     expect(queries[0]).toContain("update public.workflow_handoffs");
     expect(queries[0]).toContain("workflow.dead_lettered");
+    expect(queries[0]).toMatch(/jsonb_build_object\\('failed_task_id', \\$\\d+::uuid/);
     expect(queries[0]).toContain("manual_retry_count");
     expect(queries[0]).toContain("returning id, workflow_run_id");
     expect(queries[0]).toContain("exists (select 1 from dead_letter_target)");
