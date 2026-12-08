@@ -52,7 +52,14 @@ function createLazyAuthProxy(path: PropertyKey[] = []): any {
 // browser import the SDK on first use without evaluating it in Worker SSR.
 export const authClient = createLazyAuthProxy() as BrowserAuthClient;
 
-export async function getAuthSession(): Promise<{ user: VanillaBetterAuthClient["getSession"] extends (...args: any[]) => Promise<infer R> ? R extends { data?: { user?: infer U } } ? U | null : any : any }> {
+export type AuthSessionUser = {
+  id: string;
+  name?: string | null;
+  email?: string | null;
+  [key: string]: unknown;
+};
+
+export async function getAuthSession(): Promise<{ user: AuthSessionUser | null }> {
   if (typeof window === "undefined") return { user: null };
 
   const response = await fetch("/api/auth/get-session", {
@@ -74,13 +81,8 @@ export async function getAuthSession(): Promise<{ user: VanillaBetterAuthClient[
     : data && typeof data === "object" && "session" in data
       ? (data as { session?: { user?: unknown } | null }).session?.user
       : null;
-  return { user: (user ?? null) as any };
+  return { user: (user ?? null) as AuthSessionUser | null };
 }
-
-type JwtClientResult = {
-  data?: { token?: string } | null;
-  error?: { message?: string } | null;
-};
 
 export async function getApiToken(): Promise<string | undefined> {
   if (typeof window === "undefined") return undefined;
