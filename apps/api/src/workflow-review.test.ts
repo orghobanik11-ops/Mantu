@@ -6,6 +6,7 @@ describe("parseWorkflowReview", () => {
     expect(WORKFLOW_REVIEWER_SYSTEM_PROMPT).toContain("Return ONLY one valid JSON object");
     expect(WORKFLOW_REVIEWER_SYSTEM_PROMPT).toContain("decision, final_answer, concerns, unverified_claims");
     expect(WORKFLOW_REVIEWER_SYSTEM_PROMPT).toContain("needs_attention");
+    expect(WORKFLOW_REVIEWER_SYSTEM_PROMPT).toContain("[role: task_name]");
     expect(WORKFLOW_REVIEWER_SYSTEM_PROMPT).toContain("Do not reveal private reasoning");
   });
   it("parses an approval with bounded concerns and unverified claims", () => {
