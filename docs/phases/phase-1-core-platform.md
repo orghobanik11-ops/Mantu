@@ -1,6 +1,6 @@
 # Phase 1 — Core Mantu Platform
 
-**Status: IN PROGRESS — not accepted as complete.**
+**Status: IN PROGRESS — staging secrets are now present; runtime acceptance tests remain.**
 
 Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master and other later systems may be present in the shared repository, but the Platform must remain usable without depending on Learning Master availability.
 
@@ -23,24 +23,24 @@ Phase 1 delivers a usable, owner-authenticated Mantu Platform. Learning Master a
 
 ## Current verification blockers
 
-- The current application Worker is deployed to the isolated Cloudflare `mantu-staging` Worker at `https://mantu-staging.orghobanik11.workers.dev` (version `32c2e909-b2d3-446a-97cc-997a7eeb4313`). Its `/health` endpoint and five unauthenticated-route guards (`/memories`, `/files`, `/chat`, `/tasks`, `/conversations`) passed the staging smoke test. The health response currently reports `database: not_configured`; the Worker is deployed but not application-ready.
+- The application Worker is deployed to isolated Cloudflare `mantu-staging`. After the owner added secrets, Cloudflare reports `DATABASE_URL`, `Gemini_Api_Key`, and `OpenRouter_Api_Key` as secret bindings and created a new deployed Worker version. Secret values are hidden, so their validity cannot be inferred from the binding list alone. The current external runtime health probe could not be completed from this execution environment; do not infer database connectivity or readiness from secret presence.
 - Staging uses Neon branch `phase-1-staging`, private `mantu-files` bucket, a dedicated task queue and dead-letter queue, and a dedicated KV namespace. The staging Worker intentionally omits the Dynamic Worker Loader binding because Cloudflare returned error 10195 stating that Dynamic Workers require a paid plan; Phase 1 core chat/task operation does not require that later-phase sandbox binding.
 - The Neon `mantufiles` function has a completed Node.js 24 deployment (`6`) with bundled CommonJS dependencies behind an ESM Fetch-handler entrypoint and branch-specific Auth JWKS. An authenticated staging smoke test passed: upload 201, download content verified, cross-user access 404, delete 204, and unauthenticated access 401. Test files and temporary Auth users were cleaned up.
 - Neon Auth email/password signup, sign-out, sign-in, and session restore passed in staging while email verification was temporarily disabled for the automated test. Email verification is now restored and required; the OTP email-verification step itself has not been completed against a real mailbox.
 - The latest fully green Cloudflare Workers Build (commit `258d19e97801ab573a68656510397d75e594ffb0`) passed the Next.js production build, **117 Phase 1 tests**, storage-function syntax check, API and Learning Core typechecks, and staging Wrangler dry-run; it then deployed the staging Worker (version `32c2e909-b2d3-446a-97cc-997a7eeb4313`) and passed the runtime health/auth-guard smoke tests. The three added API tests cover successful chat persistence with memory context, queue-backed Master Brain task enqueue, and authenticated file proxy bearer-token forwarding.
 - GitHub Actions continues to fail before hosted-runner allocation; jobs have no steps or logs and the log download returns BlobNotFound. Cloudflare Workers Builds has also intermittently left new builds queued without runner timestamps. Cloudflare feedback was submitted for the queueing issue (submission `c3da99a8-71fa-4fb6-82a8-1e27b06e328d`).
-### Staging-only secret provisioning still required
+### Staging-only secret provisioning — names present; values still require runtime verification
 
-The following values must be added as **Worker secrets**, not committed to Git or stored as plaintext variables:
+The following secret bindings are now present on `mantu-staging` (verified by Cloudflare API; secret values were not read):
 
-- `DATABASE_URL`: connection string for the isolated Neon `phase-1-staging` branch.
-- `GEMINI_API_KEY1`: a user-provided Gemini API key, if Gemini is to be live-tested.
-- `OPENROUTER_API_KEY1` (or `OPEN_ROUTER_KEY`): a user-provided OpenRouter API key, if OpenRouter is to be live-tested.
+- `DATABASE_URL`: present; must be validated by a successful deployed Worker database health/readiness check.
+- `Gemini_Api_Key`: present; code matches provider-key names case-insensitively.
+- `OpenRouter_Api_Key`: present; code matches provider-key names case-insensitively.
 
-Add them under Cloudflare Dashboard → Workers & Pages → `mantu-staging` → Settings → Variables and Secrets, then redeploy the staging Worker. The staging Auth JWKS URL and Neon file-function URL are already set in `apps/api/wrangler.toml`. Do not copy production secrets into staging.
+The Cloudflare deployment history shows a new 100%-traffic version created after the secret updates. The staging Auth JWKS URL and Neon file-function URL are already configured. Do not copy production secrets into staging.
 
-- **Remaining hard blockers:** the staging Worker has no `DATABASE_URL` secret and no Gemini/OpenRouter provider secrets. Therefore `/ready` remains not-ready, and authenticated chat persistence, Master Brain queue execution/retry/recovery, provider verification/fallback, Memory CRUD over the deployed API, and the complete owner-scoped file proxy flow through the application Worker cannot yet be verified. No production secrets were copied or changed.
-- The repository-wide suite previously reported 17 failures and 966 passes in later-phase Learning Master/Learning Core tests; these remain non-blocking for Phase 1 and are not counted as Phase 1 tests.
+- **Remaining hard blockers:** deployed `/health` and `/ready` could not be reached from this tool session (the Cloudflare API connector blocks arbitrary Worker-origin HTTP requests, and the public URL was inaccessible to the web fetcher). Thus the presence of secrets is verified, but database connectivity, live provider keys, authenticated chat/history, queue execution/retry/recovery, deployed Memory CRUD, and app-Worker file proxy E2E remain unverified. The Neon staging branch itself is queryable and contains the expected Platform tables. No production secrets were copied or changed.
+- The repository-wide suite previously reported 17 failures and 966 passes in later-phase Learning Master/Learning Core tests; these remain non-blocking for Phase 1 and are not counted as Phase 1 tests. The latest GitHub Actions run (47991679699) failed before runner steps/logs were created, so it provides no new test evidence. Real-mailbox OTP verification and desktop/mobile browser E2E are also still outstanding.
 
 ## Safety boundary
 
