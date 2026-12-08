@@ -28,10 +28,11 @@ export async function createQueuedAgentTask(sql: AssignmentSql, input: CreateQue
   if (!UUID_RE.test(input.ownerUserId) || !UUID_RE.test(input.workflowRunId)
     || !AGENT_TYPE_RE.test(input.agentType)
     || typeof input.taskName !== "string" || !input.taskName.trim() || input.taskName.length > 160
-    || typeof input.taskDescription !== "string" || input.taskDescription.length > 1000
+    || typeof input.taskDescription !== "string" || !input.taskDescription.trim() || input.taskDescription.length > 1000
     || !input.input || typeof input.input !== "object" || Array.isArray(input.input)
+    || ![Object.prototype, null].includes(Object.getPrototypeOf(input.input))
     || !ACTIVE_PRIORITIES.has(input.priority)
-    || (!(input.deadlineAt instanceof Date) && typeof input.deadlineAt !== "string")
+    || (!(input.deadlineAt instanceof Date) && (typeof input.deadlineAt !== "string" || !Number.isFinite(Date.parse(input.deadlineAt))))
     || (input.deadlineAt instanceof Date && !Number.isFinite(input.deadlineAt.getTime()))
     || (input.maxAttempts !== undefined && (!Number.isInteger(input.maxAttempts) || input.maxAttempts < 1 || input.maxAttempts > 10))) {
     throw new Error("agent_task_assignment_invalid");
