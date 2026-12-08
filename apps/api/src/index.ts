@@ -1431,7 +1431,7 @@ export default {
               returning id
             )
             select id, user_id from failed_workflow
-          `;     `;
+          `;
           if (failedWorkflow.length) {
             try {
               await recordWorkflowEvent(sql, {
