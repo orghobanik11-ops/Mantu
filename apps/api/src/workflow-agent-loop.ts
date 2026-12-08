@@ -14,6 +14,14 @@ export type WorkflowAgentModelResult = {
 
 type ModelInvoker = (messages: ChatMessage[], tools?: ModelToolDefinition[]) => Promise<WorkflowAgentModelResult>;
 
+export type ApprovedToolAction = {
+  approval_id: string;
+  tool_id: string;
+  action_digest: string;
+  action_payload: Record<string, unknown>;
+};
+export type ApprovedToolHistoryEntry = ApprovedToolAction & { result: string };
+
 export type RunWorkflowAgentInput = {
   messages: ChatMessage[];
   agentType: string;
@@ -22,6 +30,8 @@ export type RunWorkflowAgentInput = {
   invokeModel: ModelInvoker;
   recordUsage: (usage: { inputTokens: number; outputTokens: number }) => Promise<boolean>;
   executeToolCall?: typeof executeWorkflowToolCall;
+  approvedToolHistory?: ApprovedToolHistoryEntry[];
+  resumeApprovedAction?: ApprovedToolAction;
   maxToolRounds?: number;
 };
 
@@ -57,6 +67,58 @@ export async function runWorkflowAgent(input: RunWorkflowAgentInput): Promise<Wo
   });
 
   const executeToolCall = input.executeToolCall ?? executeWorkflowToolCall;
+  const appendApprovedToolHistory = (entry: ApprovedToolHistoryEntry) => {
+    const callId = `approval_${entry.approval_id}`;
+    history.push({
+      role: "assistant", content: "",
+      tool_calls: [{ id: callId, name: entry.tool_id, arguments: entry.action_payload }],
+    });
+    history.push({
+      role: "tool", name: entry.tool_id, tool_call_id: callId, content: entry.result,
+    });
+  };
+  for (const entry of input.approvedToolHistory ?? []) appendApprovedToolHistory(entry);
+  if (input.resumeApprovedAction) {
+    const approved = input.resumeApprovedAction;
+    const callId = `approval_${approved.approval_id}`;
+    const call = { id: callId, name: approved.tool_id, arguments: approved.action_payload };
+    const result = await executeToolCall(input.toolContext, call);
+    const boundedResult = result.content.slice(0, MAX_TOOL_RESULT_CHARS);
+    const persisted = await input.toolContext.sql`
+      update public.agent_tasks as task
+      set input = (coalesce(task.input, '{}'::jsonb) - '_approved_tool_action')
+        || jsonb_build_object('_approved_tool_history',
+          coalesce(task.input->'_approved_tool_history', '[]'::jsonb)
+          || jsonb_build_array(jsonb_build_object(
+            'approval_id', ${approved.approval_id}::uuid,
+            'tool_id', ${approved.tool_id}::text,
+            'action_digest', ${approved.action_digest}::text,
+            'action_payload', ${JSON.stringify(approved.action_payload)}::jsonb,
+            'result', ${boundedResult}::text
+          )))
+      where task.id = ${input.toolContext.taskId}::uuid
+        and task.workflow_run_id = ${input.toolContext.workflowRunId}::uuid
+        and task.status = 'running'
+        and task.lease_token = ${input.toolContext.leaseToken}::uuid
+        and task.lease_expires_at > now()
+      returning task.id
+    `;
+    if (!persisted.length) {
+      return {
+        content: "", provider: "gemini", model: "lease-lost", fallback_count: 0,
+        usage: { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens }, paused: true, pauseReason: "lease_lost",
+      };
+    }
+    appendApprovedToolHistory({ ...approved, result: boundedResult });
+    if (result.pause) {
+      return {
+        content: boundedResult, provider: "gemini", model: "approved-tool-resume",
+        fallback_count: usage.fallback_count,
+        usage: { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens },
+        paused: true, pauseReason: result.reason ?? "handoff",
+      };
+    }
+  }
   for (let round = 0; round < maxToolRounds; round += 1) {
     const result = await input.invokeModel(history, tools.length ? tools : undefined);
     addUsage(usage, result);
