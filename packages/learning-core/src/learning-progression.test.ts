@@ -108,7 +108,7 @@ describe("Learning Master adaptive progression", () => {
     expect(validateAssessmentItemQuality({ prompt: "Question?", options: ["A", "B"], correctOptionIndex: 0, explanation: "Because.", objectiveId: "basics", difficulty: 3 }).valid).toBe(true);
   });
   it("detects stagnant learning without declaring inability", () => {
-    expect(detectLearningStagnation([70, 70.5, 71, 71].map((score, i) => ({ score, observedAt: `2026-12-0${i + 1}T00:00:00Z` }))).toBe(true);
+    expect(detectLearningStagnation([70, 70.5, 71, 71].map((score, i) => ({ score, observedAt: `2026-12-0${i + 1}T00:00:00Z` })))).toBe(true);
   });
   it("calculates transparent curriculum completion", () => {
     const state = { basics: { objectiveId: "basics", score: 95, confidence: 0.8, evidenceCount: 5, lastObservedAt: null, status: "mastered" as const } };
