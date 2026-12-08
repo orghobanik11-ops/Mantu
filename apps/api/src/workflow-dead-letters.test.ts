@@ -48,6 +48,8 @@ describe("workflow dead-letter inspection and recovery", () => {
     expect(calls[0].query).toContain("deadline_at = coalesce(task.deadline_at, eligible.workflow_deadline_at)");
     expect(calls[0].query).toContain("manual_retry_count = workflow.manual_retry_count + 1");
     expect(calls[0].query).toContain("public.task_dependencies");
+    expect(calls[0].query).toContain("returning task.id, task.workflow_run_id, task.input");
+    expect(calls[0].query).toContain("dependency_link.task_id = reset.id");
     expect(calls[0].query).toContain("workflow.dead_letter.retried");
     expect(calls[0].values).toContain(owner);
     expect(calls[0].values).toContain(task);
