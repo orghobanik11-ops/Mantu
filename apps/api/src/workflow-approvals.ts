@@ -179,7 +179,7 @@ export async function expireWorkflowApprovals(
       update public.agent_tasks t
       set status = 'failed', error_report = 'Owner approval expired', completed_at = now(), lease_token = null, lease_expires_at = null
       from expired e where t.id = e.task_id and t.workflow_run_id = e.workflow_run_id
-        and t.status = 'waiting_approval'
+        and t.status not in ('completed','failed','cancelled')
       returning t.id, t.workflow_run_id, e.owner_user_id, e.id as approval_id
     ), cancelled_tasks as (
       update public.agent_tasks t
