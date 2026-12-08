@@ -57,6 +57,19 @@ describe("workflow tool policy", () => {
     expect(JSON.parse(result.content).error).toBe("workflow_tool_arguments_invalid");
   });
 
+  it("refuses to save common credential and bearer-token patterns", async () => {
+    const result = await executeWorkflowToolCall({
+      sql: {} as never, ownerUserId: "00000000-0000-4000-8000-000000000001",
+      workflowRunId: "00000000-0000-4000-8000-000000000002",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      leaseToken: "00000000-0000-4000-8000-000000000004",
+      agentType: "researcher", agentConfig: {},
+      queue: { send: async () => undefined },
+    }, { id: "call-00000005", name: "memory.save", arguments: { category: "project", content: "Bearer abcdefghijklmnopqrstuvwxyz123456" } });
+    expect(JSON.parse(result.content).error).toBe("memory_save_arguments_invalid");
+    expect(result.pause).toBe(false);
+  });
+
   it("requires approval for moderate-risk tools while safe memory search remains automatic", () => {
     expect(workflowToolApprovalRequired({}, "researcher", "memory.search")).toBe(false);
     expect(workflowToolApprovalRequired({}, "researcher", "memory.save")).toBe(true);
