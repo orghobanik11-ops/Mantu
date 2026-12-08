@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+OUT_DIR="${1:-/tmp/mantu-neon-function}"
+mkdir -p "$OUT_DIR"
+
+npm run bundle --workspace @mantu/storage-function
+cp apps/storage-function/dist/index.mjs "$OUT_DIR/index.mjs"
+printf '{"type":"module","main":"index.mjs"}\n' > "$OUT_DIR/package.json"
+
+if command -v zip >/dev/null 2>&1; then
+  (cd "$OUT_DIR" && zip -9 -q -j "$OUT_DIR/function.zip" package.json index.mjs)
+else
+  python3 - "$OUT_DIR" <<'PY'
+import os, sys, zipfile
+directory = sys.argv[1]
+with zipfile.ZipFile(os.path.join(directory, "function.zip"), "w", zipfile.ZIP_DEFLATED) as archive:
+    archive.write(os.path.join(directory, "package.json"), "package.json")
+    archive.write(os.path.join(directory, "index.mjs"), "index.mjs")
+PY
+fi
+
+echo "Neon function bundle ready: $OUT_DIR/function.zip ($(wc -c < "$OUT_DIR/function.zip") bytes)"
