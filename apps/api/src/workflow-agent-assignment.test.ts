@@ -47,7 +47,7 @@ describe("atomic specialist agent capacity assignment", () => {
 
   it("creates an unassigned task when no eligible capacity slot exists", async () => {
     const { sql, calls } = fakeSql([{ id: task, agent_id: null, capacity_reserved: false, assignment_status: "capacity_exhausted_or_locked" }]);
-    await createQueuedAgentTask(sql as any, {
+    const result = await createQueuedAgentTask(sql as any, {
       ownerUserId: owner,
       workflowRunId: workflow,
       agentType: "builder",
@@ -57,6 +57,7 @@ describe("atomic specialist agent capacity assignment", () => {
       priority: "high",
       deadlineAt: new Date("2026-12-08T18:00:00.000Z"),
     });
+    expect(result.assignmentStatus).toBe("capacity_exhausted_or_locked");
     expect(calls[0].query).toContain("select null::uuid, false");
     expect(calls[0].query).toContain("selected.capacity_reserved");
     expect(calls[0].query).toContain("capacity_exhausted_or_locked");
