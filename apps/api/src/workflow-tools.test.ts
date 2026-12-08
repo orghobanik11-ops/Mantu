@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { availableWorkflowTools, executeWorkflowToolCall, workflowToolApprovalRequired, workflowToolPolicy } from "./workflow-tools.js";
 
 describe("workflow tool policy", () => {
@@ -26,6 +26,23 @@ describe("workflow tool policy", () => {
     }, { id: "call-00000001", name: "memory.save", arguments: { category: "project", content: "Keep this note" } });
     expect(JSON.parse(result.content).error).toBe("reviewer_tools_read_only");
     expect(result.pause).toBe(false);
+  });
+
+  it("scopes memory search to the authenticated owner and escapes LIKE wildcards", async () => {
+    const ownerId = "00000000-0000-4000-8000-000000000001";
+    const sql = vi.fn(async () => [{ id: "memory-1", content: "Biology notes", category: "study" }]);
+    const result = await executeWorkflowToolCall({
+      sql: sql as never, ownerUserId: ownerId,
+      workflowRunId: "00000000-0000-4000-8000-000000000002",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      leaseToken: "00000000-0000-4000-8000-000000000004",
+      agentType: "researcher", agentConfig: {},
+      queue: { send: async () => undefined },
+    }, { id: "call-00000004", name: "memory.search", arguments: { query: "bio%_logy", limit: 3 } });
+    expect(sql).toHaveBeenCalledTimes(1);
+    expect(sql.mock.calls[0][1]).toBe(ownerId);
+    expect(sql.mock.calls[0][2]).toBe("%bio\\%\\_logy%");
+    expect(JSON.parse(result.content).matches[0].id).toBe("memory-1");
   });
 
   it("rejects undeclared tool arguments before touching owner data", async () => {
