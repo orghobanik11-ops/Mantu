@@ -24,10 +24,12 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Check Neon storage function syntax
         run: node --check apps/storage-function/src/index.mjs
+      - name: Check Neon storage function syntax
+        run: node --check apps/storage-function/src/index.mjs
       - name: Typecheck Worker API
         run: npm run typecheck --workspace @mantu/api
-      - name: Build API Worker bundle
-        run: npm run build --workspace @mantu/api
+      - name: Build isolated staging Worker bundle
+        run: npm run build:staging --workspace @mantu/api
       - name: Build web application
         run: npm run build --workspace @mantu/web
       - name: Upload API Worker bundle
