@@ -61,13 +61,13 @@ export async function createQueuedAgentTask(sql: AssignmentSql, input: CreateQue
         and agent.agent_type = ${input.agentType}
         and agent.enabled = true
         and agent.active_task_count < case
-          when agent.config #>> '{manifest,maxConcurrentTasks}' ~ '^[1-9][0-9]{0,2}$'
+          when agent.config #>> '{manifest,maxConcurrentTasks}' ~ '^([1-9]|[1-9][0-9]|100)$'
             then (agent.config #>> '{manifest,maxConcurrentTasks}')::int
           else 3
         end
       order by (agent.user_id is not null) desc,
         case
-          when agent.config #>> '{manifest,priority}' ~ '^[0-9]{1,4}$'
+          when agent.config #>> '{manifest,priority}' ~ '^(1000|[1-9][0-9]{0,2}|0)$'
             then (agent.config #>> '{manifest,priority}')::int
           else 0
         end desc,
