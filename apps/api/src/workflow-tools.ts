@@ -192,7 +192,7 @@ export async function executeWorkflowToolCall(
   catch (error) { return { content: JSON.stringify({ error: error instanceof Error ? error.message : "tool_arguments_invalid" }), pause: false }; }
   const idempotencyKey = await toolIdempotencyKey(context.taskId, definition.name, args);
 
-  if (definition.risk !== "safe" && (decision.requiresApproval || definition.risk === "moderate")) {
+  if (workflowToolApprovalRequired(context.agentConfig, context.agentType, definition.name)) {
     const summary = definition.name === "memory.save"
       ? `Save a memory in category ${String(args.category)}: ${String(args.content).slice(0, 850)}${String(args.content).length > 850 ? "…" : ""}`
       : definition.name === "workflow.handoff"
