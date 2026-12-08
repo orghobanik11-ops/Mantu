@@ -17,6 +17,22 @@ describe("parseWorkflowReview", () => {
     });
   });
 
+  it("preserves needs_attention instead of treating an incomplete review as approval", () => {
+    const parsed = parseWorkflowReview(JSON.stringify({
+      decision: "needs_attention",
+      final_answer: "The draft needs manual verification before it can be relied on.",
+      concerns: ["A required source is missing"],
+      unverified_claims: ["The reported deployment status"],
+    }), "draft");
+    expect(parsed).toEqual({
+      decision: "needs_attention",
+      finalAnswer: "The draft needs manual verification before it can be relied on.",
+      concerns: ["A required source is missing"],
+      unverifiedClaims: ["The reported deployment status"],
+    });
+    expect(parsed.decision).not.toBe("approved");
+  });
+
   it("preserves a revision decision and corrected final answer", () => {
     const parsed = parseWorkflowReview(JSON.stringify({
       decision: "revised", final_answer: "Corrected answer", concerns: ["Missing one requirement"], unverified_claims: [],
