@@ -1,15 +1,16 @@
-import { normalizeModelRequest } from "./provider-policy";
+import { normalizeModelRequest, type ModelToolCall, type ModelToolDefinition } from "./provider-policy";
 
 export type ProviderName = "gemini" | "xai" | "openrouter";
 type KVStore = { get(key: string): Promise<string | null>; put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>; delete(key: string): Promise<void> };
 export type RouterEnv = { [key: string]: string | KVStore | undefined; KEY_HEALTH?: KVStore; XAI_API_ENABLED?: string };
-export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+export type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string; name?: string; tool_call_id?: string; tool_calls?: ModelToolCall[] };
 export type RouteRequest = {
   messages: ChatMessage[];
   model?: string;
   temperature?: number;
   max_tokens?: number;
   provider?: ProviderName;
+  tools?: ModelToolDefinition[];
 };
 type Candidate = { provider: ProviderName; keyName: string; keyId: string; key: string; model: string };
 type Failure = { provider: ProviderName; key_name: string; status?: number; reason: string; retry_after_ms?: number };
@@ -43,12 +44,31 @@ function candidates(env: RouterEnv, requested?: ProviderName, model?: string): C
     provider, keyName: item.name, keyId: item.name, key: item.value, model: model || DEFAULT_MODELS[provider],
   })));
 }
+function parseToolResult(content: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(content);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : { result: parsed };
+  } catch {
+    return { result: content };
+  }
+}
 function geminiContents(messages: ChatMessage[]) {
   const system = messages.filter(m => m.role === "system").map(m => m.content).join("\n\n");
-  const contents = messages.filter(m => m.role !== "system").map(m => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.content }],
-  }));
+  const contents = messages.filter(m => m.role !== "system").map(m => {
+    if (m.role === "tool") {
+      return { role: "user", parts: [{ functionResponse: { name: m.name, response: parseToolResult(m.content) } }] };
+    }
+    if (m.role === "assistant" && m.tool_calls?.length) {
+      return {
+        role: "model",
+        parts: [
+          ...(m.content ? [{ text: m.content }] : []),
+          ...m.tool_calls.map(call => ({ functionCall: { name: call.name, args: call.arguments } })),
+        ],
+      };
+    }
+    return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] };
+  });
   return system ? { contents, systemInstruction: { parts: [{ text: system }] } } : { contents };
 }
 async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: number): Promise<Response> {
@@ -58,6 +78,9 @@ async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: n
       headers: { "Content-Type": "application/json", "x-goog-api-key": route.key },
       body: JSON.stringify({
         ...geminiContents(input.messages),
+        ...(input.tools?.length ? { tools: [{ functionDeclarations: input.tools.map(tool => ({
+          name: tool.name, description: tool.description, parameters: tool.parameters,
+        })) }] } : {}),
         generationConfig: {
           ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
           ...(input.max_tokens !== undefined ? { maxOutputTokens: input.max_tokens } : {}),
@@ -76,6 +99,9 @@ async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: n
     },
     body: JSON.stringify({
       model: route.model, messages: input.messages,
+      ...(input.tools?.length ? { tools: input.tools.map(tool => ({
+        type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+      })), tool_choice: "auto" } : {}),
       ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
       ...(input.max_tokens !== undefined ? { max_tokens: input.max_tokens } : {}),
     }),
@@ -126,6 +152,26 @@ async function getCooldownUntil(env: RouterEnv, route: Candidate): Promise<numbe
   keyCooldowns.delete(route.keyId);
   return 0;
 }
+function parseToolCalls(provider: ProviderName, payload: Record<string, any>): ModelToolCall[] {
+  if (provider === "gemini") {
+    const parts = payload.candidates?.[0]?.content?.parts ?? [];
+    return parts.flatMap((part: any) => {
+      const call = part?.functionCall;
+      if (!call || typeof call.name !== "string" || !call.args || typeof call.args !== "object" || Array.isArray(call.args)) return [];
+      return [{ id: crypto.randomUUID(), name: call.name, arguments: call.args as Record<string, unknown> }];
+    }).slice(0, 8);
+  }
+  const calls = payload.choices?.[0]?.message?.tool_calls ?? [];
+  return calls.slice(0, 8).flatMap((call: any) => {
+    if (typeof call?.id !== "string" || typeof call?.function?.name !== "string") return [];
+    try {
+      const args = JSON.parse(call.function.arguments ?? "{}");
+      return args && typeof args === "object" && !Array.isArray(args)
+        ? [{ id: call.id, name: call.function.name, arguments: args as Record<string, unknown> }]
+        : [];
+    } catch { return []; }
+  });
+}
 function parseContent(provider: ProviderName, payload: Record<string, any>): string {
   if (provider === "gemini") return (payload.candidates?.[0]?.content?.parts ?? []).map((part: { text?: string }) => part.text ?? "").join("");
   const value = payload.choices?.[0]?.message?.content ?? "";
@@ -163,7 +209,8 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       }
       const payload = await response.json() as Record<string, any>;
       const content = parseContent(route.provider, payload);
-      if (!content) {
+      const toolCalls = parseToolCalls(route.provider, payload);
+      if (!content && !toolCalls.length) {
         await setCooldown(env, route, 10_000);
         failures.push({ provider: route.provider, key_name: route.keyName, reason: "empty_model_response", retry_after_ms: 10_000 });
         continue;
@@ -186,6 +233,7 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
         : typeof costValue === "string" && costValue.trim() ? Number(costValue) : NaN;
       return {
         provider: route.provider, model: actualModel, content, request_id: providerRequestId,
+        tool_calls: toolCalls,
         usage: {
           input_tokens: normalizeTokens(rawUsage.prompt_tokens ?? rawUsage.promptTokenCount),
           output_tokens: normalizeTokens(rawUsage.completion_tokens ?? rawUsage.candidatesTokenCount),
