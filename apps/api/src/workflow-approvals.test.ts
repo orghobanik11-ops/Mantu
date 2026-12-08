@@ -86,12 +86,17 @@ describe("durable workflow approvals", () => {
   });
 
   it("lists only the requested owner's approvals and expires overdue pending requests", async () => {
-    const { sql, calls } = fakeSql(() => []);
-    await listWorkflowApprovals(sql as any, owner);
+    const actionPayload = { repository: "orghobanik11-ops/demo", force: false };
+    const { sql, calls } = fakeSql(query => query.includes("select id, workflow_run_id")
+      ? [{ id: approval, owner_user_id: owner, action_payload: actionPayload, status: "pending" }]
+      : []);
+    const rows = await listWorkflowApprovals(sql as any, owner);
+    expect(rows[0].action_payload).toEqual(actionPayload);
     expect(calls).toHaveLength(2);
     expect(calls[0].query).toContain("status = 'expired'");
     expect(calls[0].query).toContain("owner_user_id");
     expect(calls[1].query).toContain("where owner_user_id");
+    expect(calls[1].query).toContain("action_payload");
     expect(calls[1].query).toContain("limit 100");
     expect(calls.every(call => call.values.includes(owner))).toBe(true);
   });
