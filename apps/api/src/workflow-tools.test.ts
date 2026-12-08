@@ -8,7 +8,21 @@ vi.mock("./workflow-approvals.js", () => ({
   })),
 }));
 
+vi.mock("./workflow-handoffs.js", () => ({
+  createWorkflowHandoff: vi.fn(async () => ({
+    id: "00000000-0000-4000-8000-000000000006",
+    targetTaskId: "00000000-0000-4000-8000-000000000007",
+    status: "pending",
+    expiresAt: "2026-12-08T18:05:00.000Z",
+    handoffId: "handoff-test",
+    payloadDigest: "b".repeat(64),
+    result: null,
+  })),
+  markWorkflowHandoffDispatched: vi.fn(async () => undefined),
+}));
+
 import { availableWorkflowTools, executeWorkflowToolCall, workflowToolApprovalRequired, workflowToolIdempotencyKey, workflowToolPolicy } from "./workflow-tools.js";
+import { createWorkflowHandoff, markWorkflowHandoffDispatched } from "./workflow-handoffs.js";
 
 describe("workflow tool policy", () => {
   it("defaults reviewers to safe read-only tools", () => {
@@ -133,6 +147,29 @@ describe("workflow tool policy", () => {
     expect(first.length).toBeLessThanOrEqual(160);
   });
 
+  it("passes evidence references through the approved handoff tool into durable persistence", async () => {
+    const queue = { send: vi.fn(async () => undefined) };
+    const context = {
+      sql: {} as never, ownerUserId: "00000000-0000-4000-8000-000000000001",
+      workflowRunId: "00000000-0000-4000-8000-000000000002",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      leaseToken: "00000000-0000-4000-8000-000000000004",
+      agentType: "researcher", agentConfig: {}, queue,
+    };
+    const result = await executeWorkflowToolCall(context, {
+      id: "call-handoff-0001", name: "workflow.handoff",
+      arguments: { target_agent_type: "builder", prompt: "Implement the verified plan", evidence_refs: ["task:source-1", "artifact:spec-v1"] },
+    });
+    expect(createWorkflowHandoff).toHaveBeenCalledWith(context.sql, expect.objectContaining({
+      payload: { prompt: "Implement the verified plan", evidence_refs: ["task:source-1", "artifact:spec-v1"] },
+    }));
+    expect(queue.send).toHaveBeenCalledWith({
+      workflow_run_id: context.workflowRunId, task_id: "00000000-0000-4000-8000-000000000007",
+    }, { contentType: "json" });
+    expect(markWorkflowHandoffDispatched).toHaveBeenCalled();
+    expect(result.pause).toBe(true);
+    expect(result.reason).toBe("handoff");
+  });
   it("requires approval for moderate-risk tools while safe memory search remains automatic", () => {
     expect(workflowToolApprovalRequired({}, "researcher", "memory.search")).toBe(false);
     expect(workflowToolApprovalRequired({}, "researcher", "memory.save")).toBe(true);
