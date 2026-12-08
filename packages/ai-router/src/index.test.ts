@@ -266,7 +266,7 @@ describe("cross-provider tool calling", () => {
       provider: "gemini",
       messages: [
         { role: "user", content: "Search memory" },
-        { role: "assistant", content: "", tool_calls: result.tool_calls, provider_message: result.provider_message },
+        { role: "assistant", content: "", tool_calls: result.tool_calls, provider_message: result.provider_message! },
         { role: "tool", tool_call_id: result.tool_calls[0].id, name: "memory.search", content: '{"matches":[]}' },
       ],
       tools,
