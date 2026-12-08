@@ -1,6 +1,5 @@
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadBucketCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { attachDatabasePool } from "@neon/functions";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { Pool } from "pg";
 import { createHash } from "node:crypto";
@@ -10,7 +9,6 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const DOWNLOAD_URL_TTL = 600;
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
-attachDatabasePool(pool);
 
 const storageConfigured = Boolean(
   process.env.AWS_ACCESS_KEY_ID &&
