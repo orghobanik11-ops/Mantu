@@ -255,6 +255,18 @@ export async function executeWorkflowToolCall(
       idempotencyKey,
       payload: { prompt: String(args.prompt), ...(args.context ? { context: args.context } : {}) },
     });
+    if (handoff.status === "completed") {
+      return {
+        content: JSON.stringify({ status: "handoff_completed", handoff_id: handoff.id, result: handoff.result }),
+        pause: false,
+      };
+    }
+    if (handoff.status === "failed" || handoff.status === "expired") {
+      return {
+        content: JSON.stringify({ error: "handoff_not_reusable", status: handoff.status }),
+        pause: false,
+      };
+    }
     try {
       await context.queue.send({ workflow_run_id: context.workflowRunId, task_id: handoff.targetTaskId }, { contentType: "json" });
       await markWorkflowHandoffDispatched(context.sql, {
