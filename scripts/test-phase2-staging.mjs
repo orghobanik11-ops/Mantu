@@ -34,7 +34,7 @@ const prompt = [
 ].join(" ");
 
 const created = await api("/tasks", { method: "POST", body: JSON.stringify({ prompt, priority: "normal" }) });
-if (!created.workflow_run_id || !created.task_id || !created.plan?.review_required) {
+if (!created.workflow_run_id || !created.task_id || !created.conversation_id || !created.reviewer_task_id || !created.plan?.review_required) {
   throw new Error(`Expected a persisted workflow with an independent Reviewer task: ${JSON.stringify(created).slice(0, 1200)}`);
 }
 console.log(`Created staging workflow ${created.workflow_run_id}; polling persisted task and Reviewer results...`);
@@ -54,15 +54,16 @@ while (Date.now() < deadline) {
 if (!completed || completed.status !== "completed") {
   throw new Error(`Timed out waiting for staging workflow ${created.workflow_run_id}; inspect GET /workflows and workflow events.`);
 }
-if (!completed.result || typeof completed.result.final_answer !== "string" || !completed.result.final_answer.trim()) {
-  throw new Error(`Workflow completed without a persisted final answer: ${JSON.stringify(completed.result).slice(0, 1500)}`);
-}
-if (!completed.result.review_decision || !Array.isArray(completed.result.review_concerns) || !Array.isArray(completed.result.unverified_claims)) {
-  throw new Error(`Reviewer decision/concerns were not persisted: ${JSON.stringify(completed.result).slice(0, 1500)}`);
+if (!completed.result || !["approved", "needs_attention", "unstructured"].includes(completed.result.review_decision)
+  || !Array.isArray(completed.result.review_concerns) || !Array.isArray(completed.result.unverified_claims)) {
+  throw new Error(`Reviewer decision/concerns were not persisted distinctly: ${JSON.stringify(completed.result).slice(0, 1500)}`);
 }
 if (!Array.isArray(completed.tasks) || completed.tasks.some(task => task.status !== "completed")) {
   throw new Error(`Not every workflow task reached completed: ${JSON.stringify(completed.tasks).slice(0, 2000)}`);
 }
+const { messages } = await api(`/conversations/${created.conversation_id}/messages`);
+const finalMessage = [...(messages ?? [])].reverse().find(message => message.role === "assistant" && typeof message.content === "string" && message.content.trim());
+if (!finalMessage) throw new Error("No persisted assistant response found in the workflow conversation.");
 
 console.log(JSON.stringify({
   workflow_run_id: completed.id,
