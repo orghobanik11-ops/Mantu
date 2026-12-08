@@ -146,7 +146,7 @@ function MantuChat({user}:{user:{id:string;name?:string|null;email?:string|null}
     if(!response.ok)return;
     const data:any=await response.json();const task=data.task;refreshWorkflows();
     if(task?.task_status==='completed'||task?.task_status==='failed'){
-     setActiveTaskId(null);refreshWorkflows();
+     setActiveTaskId(null);refreshWorkflows();if(task.task_status==='failed')refreshDeadLetters();
      if(task.conversation_id)openConversation(task.conversation_id);
     }
    }catch{}
