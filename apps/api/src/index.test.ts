@@ -420,4 +420,21 @@ describe("Mantu Worker readiness", () => {
     expect(body.error).toBe("unauthorized");
   });
 
+  describe("owner-scoped memory mutations", () => {
+    it.each(["PATCH", "DELETE"])("rejects unauthenticated %s requests before database access", async (method) => {
+      vi.clearAllMocks();
+      const response = await worker.fetch(new Request("https://mantu.test/memories/11111111-1111-4111-8111-111111111111", {
+        method,
+        ...(method === "PATCH" ? {
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ content: "Updated memory", category: "general" }),
+        } : {}),
+      }), { DATABASE_URL: "postgres://private-value" } as any);
+
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: "unauthorized" });
+      expect(createDatabase).not.toHaveBeenCalled();
+    });
+  });
+
 });
