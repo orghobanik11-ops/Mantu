@@ -54,7 +54,7 @@ describe("routing observability, fallback and evaluation contracts", () => {
 
   it("exposes a sorted, secret-free provider/model inventory", () => {
     expect(providerInventory(DEFAULT_PROVIDER_CATALOG)).toEqual([
-      { provider: "gemini", models: [{ id: "gemini-2.5-flash", lifecycle: "default", capabilities: ["chat"] }] },
+      { provider: "gemini", models: [{ id: "gemini-2.5-flash", lifecycle: "default", capabilities: ["chat", "tool_calling"] }] },
       { provider: "xai", models: [{ id: "grok-4.7", lifecycle: "default", capabilities: ["chat"] }] },
       { provider: "openrouter", models: [{ id: "openrouter/free", lifecycle: "default", capabilities: ["chat"] }] },
     ]);
