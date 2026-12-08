@@ -157,3 +157,37 @@ describe("Neon Auth API access token", () => {
     await expect(getApiToken()).rejects.toThrow("Auth service unavailable");
   });
 });
+
+
+describe("lazy Neon Auth method proxy invocation", () => {
+  it("invokes sign-up and sign-in endpoint proxies without appending an apply route", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "https://mantu.test", search: "", pathname: "/" },
+    });
+    const signUpCall = vi.fn().mockResolvedValue({ data: { user: { id: "new-user" } }, error: null });
+    const signInCall = vi.fn().mockResolvedValue({ data: { user: { id: "existing-user" } }, error: null });
+    const endpoint = (call: ReturnType<typeof vi.fn>) => new Proxy(function endpoint() {}, {
+      get(_target, property) {
+        if (property === "then") return undefined;
+        if (property === "apply") throw new Error("endpoint proxy .apply property must not be read");
+        return undefined;
+      },
+      apply(_target, thisArg, args) {
+        return Reflect.apply(call, thisArg, args);
+      },
+    });
+    mocks.createAuthClient.mockReturnValue({
+      signUp: { email: endpoint(signUpCall) },
+      signIn: { email: endpoint(signInCall) },
+    });
+
+    const { authClient } = await import("./auth-client");
+    const signUpInput = { name: "Test User", email: "signup@example.test", password: "not-a-real-password" };
+    const signInInput = { email: "signin@example.test", password: "not-a-real-password" };
+    await expect(authClient.signUp.email(signUpInput)).resolves.toMatchObject({ data: { user: { id: "new-user" } } });
+    await expect(authClient.signIn.email(signInInput)).resolves.toMatchObject({ data: { user: { id: "existing-user" } } });
+
+    expect(signUpCall).toHaveBeenCalledWith(signUpInput);
+    expect(signInCall).toHaveBeenCalledWith(signInInput);
+  });
+});
