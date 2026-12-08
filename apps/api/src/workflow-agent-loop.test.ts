@@ -22,18 +22,18 @@ describe("runWorkflowAgent", () => {
     const invokeModel = vi.fn()
       .mockResolvedValueOnce(base({ content: "", tool_calls: [{ id: "call-00000001", name: "memory.search", arguments: { query: "project" } }] }))
       .mockResolvedValueOnce(base({ content: "final", usage: { input_tokens: 20, output_tokens: 8 } }));
-    const executeToolCall = vi.fn();
+    const executeToolCall = vi.fn(async () => ({ content: JSON.stringify({ matches: [] }), pause: false }));
     const recordUsage = vi.fn(async () => true);
     const result = await runWorkflowAgent({
       messages: [{ role: "user", content: "Find project notes" }], agentType: "researcher",
-      agentConfig: {}, toolContext: context, invokeModel, recordUsage,
+      agentConfig: {}, toolContext: context, invokeModel, recordUsage, executeToolCall,
     });
     expect(result.content).toBe("final");
     expect(result.usage).toMatchObject({ input_tokens: 30, output_tokens: 13 });
     expect(invokeModel).toHaveBeenCalledTimes(2);
     expect(invokeModel.mock.calls[1][0].some((message: ChatMessage) => message.role === "tool" && message.tool_call_id === "call-00000001")).toBe(true);
     expect(recordUsage).toHaveBeenCalledTimes(2);
-    expect(executeToolCall).not.toHaveBeenCalled();
+    expect(executeToolCall).toHaveBeenCalledTimes(1);
   });
 
   it("stops immediately when an owner approval or handoff pauses the task", async () => {
@@ -41,12 +41,11 @@ describe("runWorkflowAgent", () => {
       content: "", tool_calls: [{ id: "call-00000002", name: "memory.save", arguments: { category: "project", content: "Keep this project note" } }],
     }));
     const recordUsage = vi.fn(async () => true);
+    const executeToolCall = vi.fn(async () => ({ content: JSON.stringify({ status: "pending" }), pause: true, reason: "approval" as const }));
     const result = await runWorkflowAgent({
       messages: [{ role: "user", content: "Save this note" }], agentType: "researcher",
-      agentConfig: {}, toolContext: context, invokeModel, recordUsage,
+      agentConfig: {}, toolContext: context, invokeModel, recordUsage, executeToolCall,
     });
-    // The default memory.save tool requires an approval; the database-backed executor is
-    // intentionally replaced by the module boundary in integration tests.
     expect(result.paused).toBe(true);
     expect(result.pauseReason).toBe("approval");
     expect(invokeModel).toHaveBeenCalledTimes(1);
