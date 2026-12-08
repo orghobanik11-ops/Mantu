@@ -30,6 +30,7 @@ describe("workflow execution budgets and leases", () => {
     expect(calls[0].query).toContain("t.lease_token");
     expect(calls[0].query).toContain("tokens_used +");
     expect(calls[0].query).toContain("max_total_tokens");
+    expect(calls[0].query).toMatch(/jsonb_build_object\('task_id', \$\d+::uuid/);
     expect(calls[0].values).toContain(lease);
     expect(calls[0].values).toContain(2000);
   });
