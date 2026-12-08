@@ -89,6 +89,11 @@ describe("runWorkflowAgent", () => {
       messages: [{ role: "user", content: "Save the project milestone" }], agentType: "researcher",
       agentConfig: {}, toolContext: { ...context, sql: sql as never }, invokeModel: resumedModel,
       recordUsage: vi.fn(async () => true), executeToolCall: approvedExecutor,
+      approvedToolHistory: [{
+        approval_id: "00000000-0000-4000-8000-000000000007",
+        tool_id: "memory.search", action_digest: "c".repeat(64),
+        action_payload: { query: "project" }, result: '{"matches":[]}',
+      }],
       resumeApprovedAction: {
         approval_id: approvalId, tool_id: "memory.save", action_digest: "a".repeat(64),
         action_payload: toolCall.arguments,
@@ -102,6 +107,8 @@ describe("runWorkflowAgent", () => {
     const resumedMessages = resumedModel.mock.calls[0][0] as ChatMessage[];
     expect(resumedMessages.some(message => message.role === "assistant" && message.tool_calls?.[0]?.name === "memory.save")).toBe(true);
     expect(resumedMessages.some(message => message.role === "tool" && message.content === '{"saved":true}')).toBe(true);
+    expect(resumedMessages.some(message => message.role === "assistant" && message.tool_calls?.[0]?.name === "memory.search")).toBe(true);
+    expect(resumedMessages.some(message => message.role === "tool" && message.content === '{"matches":[]}')).toBe(true);
     expect(sql).toHaveBeenCalledTimes(1);
     expect(persistedQuery).toContain("_approved_tool_history");
   });
