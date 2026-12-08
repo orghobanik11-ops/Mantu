@@ -1770,7 +1770,7 @@ export default {
           ), workflow_completed as (
             update public.workflow_runs
             set status = 'completed',
-                result = ${JSON.stringify({ provider: finalProvider, model: finalModel, fallback_count: fallbackCount, specialist_count: specialistRows.length, specialist_agents: specialistRows.map((row: any) => row.role), reviewed: Boolean(reviewer_task_id), review_decision: reviewerOutput?.decision ?? null, review_concerns: reviewerOutput?.concerns ?? [], unverified_claims: reviewerOutput?.unverified_claims ?? [] })}::jsonb,
+                result = ${JSON.stringify({ provider: finalProvider, model: finalModel, fallback_count: fallbackCount, specialist_count: specialistRows.length, specialist_agents: specialistRows.map((row: any) => row.role), reviewed: Boolean(reviewer_task_id), review_decision: reviewerOutput?.decision ?? null, review_concerns: reviewerOutput?.concerns ?? [], unverified_claims: reviewerOutput?.unverified_claims ?? [], evidence_sources: specialistRows.map((row: any) => ({ role: row.role, task_name: row.task_name })) })}::jsonb,
                 completed_at = now()
             where id = ${workflow_run_id}::uuid
               and status in ('queued', 'running')
