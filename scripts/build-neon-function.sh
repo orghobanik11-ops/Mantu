@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-OUT_DIR="\${1:-/tmp/mantu-neon-function}"
+OUT_DIR="${1:-/tmp/mantu-neon-function}"
 mkdir -p "$OUT_DIR"
 
 npm run bundle --workspace @mantu/storage-function
@@ -29,7 +29,7 @@ fi
 
 echo "Neon function bundle ready: $OUT_DIR/function.zip ($(wc -c < "$OUT_DIR/function.zip") bytes)"
 
-if [[ "\${2:-}" == "--emit-base64" ]]; then
+if [[ "${2:-}" == "--emit-base64" ]]; then
   echo MANTU_BUNDLE_START
   base64 -w0 "$OUT_DIR/function.zip" | fold -w 2500 | sed 's/^/MANTU_BUNDLE_CHUNK:/'
   echo MANTU_BUNDLE_END
