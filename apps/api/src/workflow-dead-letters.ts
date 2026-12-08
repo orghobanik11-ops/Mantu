@@ -83,6 +83,7 @@ export async function retryWorkflowDeadLetter(
     ), reset_tasks as (
       update public.agent_tasks task
       set status = 'queued', retry_count = 0, started_at = null, completed_at = null,
+          agent_id = null, capacity_reserved = false,
           deadline_at = coalesce(task.deadline_at, eligible.workflow_deadline_at),
           error_report = null, output = null, lease_token = null, lease_expires_at = null
       from eligible
