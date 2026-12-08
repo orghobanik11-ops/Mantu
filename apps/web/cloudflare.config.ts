@@ -2,9 +2,10 @@ import { bindings, defineConfig, defineWorker } from "cf/config";
 
 export default defineConfig({
   worker: defineWorker({
-    name: "mantu-web",
+    name: "mantu-web-staging",
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-12-02",
+    previewUrls: false,
     assets: {
       htmlHandling: "none",
       notFoundHandling: "none",
