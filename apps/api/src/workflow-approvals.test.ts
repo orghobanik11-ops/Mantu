@@ -115,14 +115,14 @@ describe("durable workflow approvals", () => {
     expect(decisionQuery.query).toContain("owner_user_id");
     expect(decisionQuery.query).toContain("expires_at > now()");
     expect(decisionQuery.query).toContain("insert into public.audit_logs");
-    expect(calls[0].query).toContain("workflow_approval.approved");
+    expect(decisionQuery.query).toContain("workflow_approval.approved");
     expect(decisionQuery.query).toContain("task_transition");
     expect(decisionQuery.query).toContain("status = 'waiting_approval'");
     expect(decisionQuery.query).toContain("then 'queued' else 'failed'");
     expect(decisionQuery.query).toContain("cancelled_approvals");
     expect(decisionQuery.query).toContain("lease_token = null");
     expect(decisionQuery.query).toContain("t.status not in ('completed','failed','cancelled')");
-    expect(calls[0].values).toContain(owner);
+    expect(decisionQuery.values).toContain(owner);
   });
 
   it("does not reveal another owner's approval", async () => {
