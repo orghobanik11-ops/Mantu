@@ -219,7 +219,7 @@ export async function listWorkflowApprovals(sql: ApprovalSql, ownerUserId: strin
   if (!UUID_RE.test(ownerUserId)) throw new Error("approval_owner_invalid");
   await expireWorkflowApprovals(sql, 100);
   return sql`
-    select id, workflow_run_id, task_id, tool_id, risk, action_summary,
+    select id, workflow_run_id, task_id, tool_id, risk, action_summary, action_payload,
       status, decision_note, expires_at, created_at, decided_at
     from public.workflow_approvals
     where owner_user_id = ${ownerUserId}::uuid
