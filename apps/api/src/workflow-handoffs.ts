@@ -352,6 +352,7 @@ export async function expireWorkflowHandoffs(sql: HandoffSql, limit = 50) {
       set status = 'failed', completed_at = now()
       from failed_runs w where h.workflow_run_id = w.id and h.owner_user_id = w.user_id
         and h.status in ('pending','dispatched')
+        and not exists (select 1 from expired e where e.id = h.id)
       returning h.id
     ), failed_tasks as (
       update public.agent_tasks t
@@ -368,6 +369,8 @@ export async function expireWorkflowHandoffs(sql: HandoffSql, limit = 50) {
           completed_at = now(), lease_token = null, lease_expires_at = null
       from failed_runs f
       where t.workflow_run_id = f.id and t.status not in ('completed','failed','cancelled')
+        and not exists (select 1 from expired e where e.workflow_run_id = t.workflow_run_id
+          and t.id in (e.source_task_id, e.target_task_id))
       returning t.id
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
