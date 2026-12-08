@@ -137,9 +137,9 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
       from eligible e inner join target_task t on t.workflow_run_id = e.workflow_run_id
       where exists (select 1 from paused_source)
       on conflict (owner_user_id, idempotency_key) do nothing
-      returning id, target_task_id, status, expires_at
+      returning id, target_task_id, status, expires_at, result
     ), exact_retry as (
-      select h.id, h.target_task_id, h.status, h.expires_at
+      select h.id, h.target_task_id, h.status, h.expires_at, h.result
       from public.workflow_handoffs h
       where h.owner_user_id = ${input.ownerUserId}::uuid
         and h.idempotency_key = ${input.idempotencyKey}
@@ -147,10 +147,22 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
         and h.source_task_id = ${input.sourceTaskId}::uuid
         and h.target_agent_type = ${input.targetAgentType}
         and h.payload_digest = ${payloadDigest}
+    ), retry_pause as (
+      update public.agent_tasks source
+      set status = 'waiting_handoff', error_report = 'Awaiting agent handoff',
+          lease_token = null, lease_expires_at = null
+      from exact_retry handoff
+      where handoff.status in ('pending','dispatched')
+        and source.id = ${input.sourceTaskId}::uuid
+        and source.workflow_run_id = ${input.workflowRunId}::uuid
+        and source.status in ('running','reviewing')
+        and source.lease_token = ${input.sourceLeaseToken}::uuid
+        and source.lease_expires_at > now()
+      returning source.id
     )
-    select id, target_task_id, status, expires_at from inserted
+    select id, target_task_id, status, expires_at, result from inserted
     union all
-    select id, target_task_id, status, expires_at from exact_retry
+    select id, target_task_id, status, expires_at, result from exact_retry
     limit 1
   `;
   if (!rows.length) throw new Error("workflow_handoff_source_or_target_not_eligible");
@@ -169,6 +181,7 @@ export async function createWorkflowHandoff(sql: HandoffSql, input: CreateWorkfl
     expiresAt: String(rows[0].expires_at),
     handoffId: envelope.handoffId,
     payloadDigest,
+    result: rows[0].result && typeof rows[0].result === "object" ? rows[0].result as Record<string, unknown> : null,
   };
 }
 
