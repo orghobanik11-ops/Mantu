@@ -333,7 +333,7 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
         case when u.status = 'approved' then 'workflow_approval.approved' else 'workflow_approval.rejected' end,
         'workflow_approval', u.id::text,
         jsonb_build_object('workflow_run_id', u.workflow_run_id, 'task_id', u.task_id,
-          'action_digest', u.action_digest, 'decision_note', ${note}, 'resumed_task', u.status = 'approved',
+          'action_digest', u.action_digest, 'decision_note', ${note}::text, 'resumed_task', u.status = 'approved',
           'cancelled_approval_count', (select count(*) from cancelled_approvals))
       from updated u inner join task_transition t on t.id = u.task_id returning id
     )
