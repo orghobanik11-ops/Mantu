@@ -1417,7 +1417,7 @@ export default {
                 jsonb_build_object('failed_task_count', (select count(*) from failed_tasks),
                   'cancelled_approval_count', (select count(*) from cancelled_approvals),
                   'failed_handoff_count', (select count(*) from failed_handoffs))
-              from failed_workflow
+              from failed_workflow workflow
               where exists (select 1 from failed_tasks)
               returning id
             )
