@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GET as listDeadLetters } from "./route.js";
-import { POST as retryDeadLetter } from "./[id]/retry/route.js";
+import { GET as listDeadLetters } from "./route";
+import { POST as retryDeadLetter } from "./[id]/retry/route";
 
 const taskId = "77777777-7777-4777-8777-777777777777";
 
