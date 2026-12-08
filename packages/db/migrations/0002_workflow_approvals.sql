@@ -16,6 +16,8 @@ create table if not exists public.workflow_approvals (
   decided_by uuid references public.app_users(id) on delete set null,
   decided_at timestamptz,
   expires_at timestamptz not null,
+  dispatch_attempts integer not null default 0 check (dispatch_attempts >= 0),
+  dispatched_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (owner_user_id, idempotency_key),
@@ -28,3 +30,8 @@ create index if not exists idx_workflow_approvals_owner_status_created
 
 create index if not exists idx_workflow_approvals_task_status
   on public.workflow_approvals (task_id, status);
+
+alter table public.workflow_approvals
+  add column if not exists dispatch_attempts integer not null default 0;
+alter table public.workflow_approvals
+  add column if not exists dispatched_at timestamptz;
