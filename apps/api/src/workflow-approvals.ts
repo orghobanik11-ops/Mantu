@@ -101,7 +101,7 @@ export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
       returning id, status, action_digest, expires_at
     ), paused_task as (
       update public.agent_tasks t
-      set status = 'waiting_approval', error_report = 'Awaiting owner approval'
+      set status = 'waiting_approval', error_report = 'Awaiting owner approval', lease_token = null, lease_expires_at = null
       from inserted i
       where t.id = ${input.taskId}::uuid
         and t.workflow_run_id = ${input.workflowRunId}::uuid
@@ -257,7 +257,8 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
       set status = case when u.status = 'approved' then 'queued' else 'failed' end,
           error_report = case when u.status = 'approved' then null else 'Owner rejected the requested action' end,
           started_at = case when u.status = 'approved' then null else t.started_at end,
-          completed_at = case when u.status = 'approved' then null else now() end
+          completed_at = case when u.status = 'approved' then null else now() end,
+          lease_token = null, lease_expires_at = null
       from updated u where t.id = u.task_id and t.workflow_run_id = u.workflow_run_id
         and t.status = 'waiting_approval'
       returning t.id, t.workflow_run_id, t.status
