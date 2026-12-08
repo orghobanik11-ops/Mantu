@@ -14,7 +14,7 @@ import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
 import type { DynamicWorkerLoader } from "./sandbox.js";
-import { decideWorkflowApproval, listWorkflowApprovals } from "./workflow-approvals.js";
+import { decideWorkflowApproval, expireWorkflowApprovals, listWorkflowApprovals } from "./workflow-approvals.js";
 
 type Env = {
   [key: string]: unknown;
@@ -1447,6 +1447,7 @@ export default {
     if (env.DATABASE_URL && env.TASK_QUEUE) {
       try {
         const { sql } = createDatabase(env.DATABASE_URL);
+        try { await expireWorkflowApprovals(sql); } catch { /* retry expiry on the next scheduler tick */ }
         const recoverable = await sql`
           select task.id as task_id, task.workflow_run_id,
                  coalesce(task.input->>'role', 'master_brain') as agent_role,
