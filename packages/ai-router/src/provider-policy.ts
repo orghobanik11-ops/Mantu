@@ -36,6 +36,7 @@ export type NormalizedModelRequest = {
     name?: string;
     tool_call_id?: string;
     tool_calls?: ModelToolCall[];
+    provider_message?: Record<string, unknown>;
   }>;
   tools?: ModelToolDefinition[];
   temperature?: number;
@@ -159,6 +160,16 @@ export function normalizeModelRequest(
       }
       normalized.name = item.name;
       normalized.tool_call_id = item.tool_call_id;
+    }
+    if (item.provider_message !== undefined) {
+      if (item.role !== "assistant" || !item.provider_message || typeof item.provider_message !== "object" || Array.isArray(item.provider_message)
+        || !Array.isArray((item.provider_message as Record<string, unknown>).parts)) {
+        throw new Error("model_provider_message_invalid");
+      }
+      if (new TextEncoder().encode(JSON.stringify(item.provider_message)).byteLength > 32 * 1024) {
+        throw new Error("model_provider_message_too_large");
+      }
+      normalized.provider_message = item.provider_message as Record<string, unknown>;
     }
     if (item.tool_calls !== undefined) {
       if (item.role !== "assistant" || !Array.isArray(item.tool_calls) || item.tool_calls.length < 1 || item.tool_calls.length > 8) {
