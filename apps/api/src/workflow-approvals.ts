@@ -98,6 +98,14 @@ export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
       from eligible e
       on conflict (owner_user_id, idempotency_key) do nothing
       returning id, status, action_digest, expires_at
+    ), paused_task as (
+      update public.agent_tasks t
+      set status = 'waiting_approval', error_report = 'Awaiting owner approval'
+      from inserted i
+      where t.id = ${input.taskId}::uuid
+        and t.workflow_run_id = ${input.workflowRunId}::uuid
+        and t.status in ('running','reviewing')
+      returning t.id
     ), exact_retry as (
       select a.id, a.status, a.action_digest, a.expires_at
       from public.workflow_approvals a
@@ -108,7 +116,7 @@ export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
         and a.tool_id = ${input.toolId}
         and a.action_digest = ${actionDigest}
     )
-    select id, status, action_digest, expires_at from inserted
+    select id, status, action_digest, expires_at from inserted where exists (select 1 from paused_task)
     union all
     select id, status, action_digest, expires_at from exact_retry
     limit 1
@@ -126,11 +134,36 @@ export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
 export async function listWorkflowApprovals(sql: ApprovalSql, ownerUserId: string) {
   if (!UUID_RE.test(ownerUserId)) throw new Error("approval_owner_invalid");
   await sql`
-    update public.workflow_approvals
-    set status = 'expired', decision_note = 'Approval expired',
-        decided_at = now(), updated_at = now()
-    where owner_user_id = ${ownerUserId}::uuid
-      and status = 'pending' and expires_at <= now()
+    with expired as (
+      update public.workflow_approvals
+      set status = 'expired', decision_note = 'Approval expired', decided_at = now(), updated_at = now()
+      where owner_user_id = ${ownerUserId}::uuid and status = 'pending' and expires_at <= now()
+      returning id, owner_user_id, workflow_run_id, task_id
+    ), failed_tasks as (
+      update public.agent_tasks t
+      set status = 'failed', error_report = 'Owner approval expired', completed_at = now()
+      from expired e where t.id = e.task_id and t.workflow_run_id = e.workflow_run_id
+        and t.status = 'waiting_approval'
+      returning t.id, t.workflow_run_id, e.owner_user_id
+    ), cancelled_tasks as (
+      update public.agent_tasks t
+      set status = 'cancelled', error_report = 'Workflow stopped after approval expired', completed_at = now()
+      from failed_tasks f where t.workflow_run_id = f.workflow_run_id and t.id <> f.id
+        and t.status in ('queued','waiting_approval')
+      returning t.id
+    ), stopped_runs as (
+      update public.workflow_runs w set status = 'failed', completed_at = now()
+      from failed_tasks f where w.id = f.workflow_run_id and w.user_id = f.owner_user_id
+        and w.status in ('queued','running')
+      returning w.id
+    ), audit as (
+      insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
+      select f.owner_user_id, 'system', 'workflow_approval.expired', 'workflow_approval', e.id::text,
+        jsonb_build_object('workflow_run_id', f.workflow_run_id, 'task_id', f.id)
+      from failed_tasks f inner join expired e on e.task_id = f.id
+      inner join stopped_runs r on r.id = f.workflow_run_id returning id
+    )
+    select count(*)::int as expired_count from expired
   `;
   return sql`
     select id, workflow_run_id, task_id, tool_id, risk, action_summary,
@@ -154,41 +187,56 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
   const rows = await sql`
     with expired as (
       update public.workflow_approvals
-      set status = 'expired', decision_note = 'Approval expired',
-          decided_at = now(), updated_at = now()
-      where id = ${input.approvalId}::uuid
-        and owner_user_id = ${input.ownerUserId}::uuid
+      set status = 'expired', decision_note = 'Approval expired', decided_at = now(), updated_at = now()
+      where id = ${input.approvalId}::uuid and owner_user_id = ${input.ownerUserId}::uuid
         and status = 'pending' and expires_at <= now()
       returning id
     ), candidate as materialized (
       select id, owner_user_id, workflow_run_id, task_id
       from public.workflow_approvals
-      where id = ${input.approvalId}::uuid
-        and owner_user_id = ${input.ownerUserId}::uuid
+      where id = ${input.approvalId}::uuid and owner_user_id = ${input.ownerUserId}::uuid
         and status = 'pending' and expires_at > now()
       for update
     ), updated as (
       update public.workflow_approvals a
       set status = ${input.decision}, decision_note = ${note},
           decided_by = ${input.ownerUserId}::uuid, decided_at = now(), updated_at = now()
-      from candidate c
-      where a.id = c.id and a.owner_user_id = c.owner_user_id
-      returning a.id, a.workflow_run_id, a.task_id, a.status, a.action_digest, a.decided_at
+      from candidate c where a.id = c.id and a.owner_user_id = c.owner_user_id
+      returning a.id, a.workflow_run_id, a.task_id, a.owner_user_id, a.status, a.action_digest, a.decided_at
+    ), task_transition as (
+      update public.agent_tasks t
+      set status = case when u.status = 'approved' then 'queued' else 'failed' end,
+          error_report = case when u.status = 'approved' then null else 'Owner rejected the requested action' end,
+          started_at = case when u.status = 'approved' then null else t.started_at end,
+          completed_at = case when u.status = 'approved' then null else now() end
+      from updated u where t.id = u.task_id and t.workflow_run_id = u.workflow_run_id
+        and t.status = 'waiting_approval'
+      returning t.id, t.workflow_run_id, t.status
+    ), cancelled_tasks as (
+      update public.agent_tasks t
+      set status = 'cancelled', error_report = 'Workflow stopped after approval rejection', completed_at = now()
+      from updated u where u.status = 'rejected' and t.workflow_run_id = u.workflow_run_id
+        and t.id <> u.task_id and t.status in ('queued','waiting_approval')
+      returning t.id
+    ), stopped_workflows as (
+      update public.workflow_runs w set status = 'failed', completed_at = now()
+      from updated u where u.status = 'rejected' and w.id = u.workflow_run_id
+        and w.user_id = u.owner_user_id and w.status in ('queued','running')
+      returning w.id
     ), audit as (
       insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
-      select ${input.ownerUserId}::uuid, 'user',
+      select u.owner_user_id, 'user',
         case when u.status = 'approved' then 'workflow_approval.approved' else 'workflow_approval.rejected' end,
         'workflow_approval', u.id::text,
         jsonb_build_object('workflow_run_id', u.workflow_run_id, 'task_id', u.task_id,
-          'action_digest', u.action_digest, 'decision_note', ${note})
-      from updated u
-      returning id
+          'action_digest', u.action_digest, 'decision_note', ${note}, 'resumed_task', u.status = 'approved')
+      from updated u inner join task_transition t on t.id = u.task_id returning id
     )
-    select u.id, u.status, u.action_digest, u.decided_at
+    select u.id, u.workflow_run_id, u.task_id, u.status, u.action_digest, u.decided_at
     from updated u where exists (select 1 from audit)
-  `;
+  `;;
   if (rows.length) {
-    return { found: true as const, status: String(rows[0].status), actionDigest: String(rows[0].action_digest), decidedAt: String(rows[0].decided_at) };
+    return { found: true as const, status: String(rows[0].status), actionDigest: String(rows[0].action_digest), decidedAt: String(rows[0].decided_at), workflowRunId: String(rows[0].workflow_run_id), taskId: String(rows[0].task_id) };
   }
   const current = await sql`
     select status, expires_at from public.workflow_approvals
