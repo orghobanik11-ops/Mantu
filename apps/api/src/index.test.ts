@@ -8,6 +8,7 @@ import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
+import { decideWorkflowApproval, listWorkflowApprovals } from "./workflow-approvals.js";
 
 vi.mock("jose", () => ({ createRemoteJWKSet: vi.fn(() => ({})), jwtVerify: vi.fn() }));
 
@@ -59,6 +60,7 @@ vi.mock("./engineering-dispatcher.js", () => ({ processEngineeringOutbox: vi.fn(
 vi.mock("./engineering-recovery.js", () => ({ recoverExpiredEngineeringLeases: vi.fn() }));
 vi.mock("./engineering-run-reconciliation.js", () => ({ reconcileEngineeringRunBudgets: vi.fn() }));
 vi.mock("./engineering-dependency-propagation.js", () => ({ propagateEngineeringDependencyFailures: vi.fn() }));
+vi.mock("./workflow-approvals.js", () => ({ decideWorkflowApproval: vi.fn(), listWorkflowApprovals: vi.fn() }));
 
 const providerCounts = {
   total: 11,
@@ -851,6 +853,76 @@ describe("Owner-scoped workflow cancellation", () => {
     ), { DATABASE_URL: "postgres://test" } as any);
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: "workflow_not_cancellable", status: "completed" });
+  });
+});
+
+describe("Owner-scoped workflow approval API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("lists approvals only after authenticating and resolving the owner", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const sql = vi.fn(async () => [{ id: ownerId }]);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(listWorkflowApprovals).mockResolvedValue([{ id: "approval-1", status: "pending" }] as any);
+    const response = await worker.fetch(new Request("https://mantu.test/approvals", {
+      headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ approvals: [{ id: "approval-1", status: "pending" }] });
+    expect(listWorkflowApprovals).toHaveBeenCalledWith(sql, ownerId);
+  });
+
+  it("records an authenticated owner's approval decision", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const approvalId = "88888888-8888-4888-8888-888888888888";
+    const sql = vi.fn(async () => [{ id: ownerId }]);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(decideWorkflowApproval).mockResolvedValue({
+      found: true, status: "approved", actionDigest: "a".repeat(64), decidedAt: "2026-12-08T12:00:00.000Z",
+    } as any);
+    const response = await worker.fetch(new Request(`https://mantu.test/approvals/${approvalId}/decision`, {
+      method: "POST",
+      headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ decision: "approved", note: "Reviewed" }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      approval: { id: approvalId, status: "approved", decided_at: "2026-12-08T12:00:00.000Z" },
+    });
+    expect(decideWorkflowApproval).toHaveBeenCalledWith(sql, {
+      approvalId, ownerUserId: ownerId, decision: "approved", note: "Reviewed",
+    });
+  });
+
+  it("rejects invalid decision values and unauthenticated callers", async () => {
+    const invalid = await worker.fetch(new Request("https://mantu.test/approvals/88888888-8888-4888-8888-888888888888/decision", {
+      method: "POST",
+      headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ decision: "maybe" }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(invalid.status).toBe(400);
+    vi.mocked(jwtVerify).mockRejectedValueOnce(new Error("invalid token"));
+    const unauthenticated = await worker.fetch(new Request("https://mantu.test/approvals", {
+      headers: { authorization: "Bearer invalid" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(unauthenticated.status).toBe(401);
+  });
+
+  it("does not expose another owner's approval", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const sql = vi.fn(async () => [{ id: ownerId }]);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(decideWorkflowApproval).mockResolvedValue({ found: false, status: "not_found" } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/approvals/88888888-8888-4888-8888-888888888888/decision", {
+      method: "POST",
+      headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ decision: "rejected" }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "approval_not_found" });
   });
 });
 
