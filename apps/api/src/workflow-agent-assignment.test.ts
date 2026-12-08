@@ -96,6 +96,10 @@ describe("atomic specialist agent capacity assignment", () => {
       .rejects.toThrow("agent_task_assignment_invalid");
     await expect(createQueuedAgentTask(sql as any, { ...valid, priority: "immediate" }))
       .rejects.toThrow("agent_task_assignment_invalid");
+    await expect(createQueuedAgentTask(sql as any, { ...valid, deadlineAt: "not-a-date" }))
+      .rejects.toThrow("agent_task_assignment_invalid");
+    await expect(createQueuedAgentTask(sql as any, { ...valid, input: new Date() as any }))
+      .rejects.toThrow("agent_task_assignment_invalid");
     await expect(createQueuedAgentTask(sql as any, { ...valid, input: { prompt: "x".repeat(25_000) } }))
       .rejects.toThrow("agent_task_assignment_payload_too_large");
     expect(sql).not.toHaveBeenCalled();
