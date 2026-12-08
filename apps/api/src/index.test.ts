@@ -71,6 +71,7 @@ vi.mock("./engineering-run-reconciliation.js", () => ({ reconcileEngineeringRunB
 vi.mock("./engineering-dependency-propagation.js", () => ({ propagateEngineeringDependencyFailures: vi.fn() }));
 vi.mock("./workflow-approvals.js", () => ({ decideWorkflowApproval: vi.fn(), expireWorkflowApprovals: vi.fn(), listWorkflowApprovals: vi.fn() }));
 vi.mock("./workflow-events.js", () => ({ listWorkflowEvents: vi.fn().mockResolvedValue([]), recordWorkflowEvent: vi.fn().mockResolvedValue({ recorded: true, id: "99999999-9999-4999-8999-999999999999" }) }));
+vi.mock("./workflow-execution.js", () => ({ recordWorkflowTokenUsage: vi.fn().mockResolvedValue({ leaseValid: true, accepted: true, failed: false }), expireOverdueWorkflowRuns: vi.fn().mockResolvedValue(0), recoverExpiredTaskLeases: vi.fn().mockResolvedValue([]) }));
 
 const providerCounts = {
   total: 11,
