@@ -12,6 +12,10 @@ done
 grep -qi "mantu" "$TMP_DIR/page.html"
 echo "MANTU_WEB_STAGING_SMOKE_OK routes=4"
 
+status="$(curl -sS -o "$TMP_DIR/auth-session.json" -w '%{http_code}' "$WEB_URL/api/auth/get-session")"
+[[ "$status" == "200" ]] || { echo "MANTU_AUTH_PROXY_SMOKE_FAILED status=$status"; cat "$TMP_DIR/auth-session.json"; exit 1; }
+echo "MANTU_AUTH_SAME_ORIGIN_PROXY_OK"
+
 expect_status() {
   local method="$1" path="$2" body="$3" expected="$4" actual
   if [[ -n "$body" ]]; then
