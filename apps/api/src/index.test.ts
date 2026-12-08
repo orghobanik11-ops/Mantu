@@ -283,11 +283,7 @@ describe("Platform Queue dead-letter terminal fencing", () => {
     expect(queries[0]).toContain("exists (select 1 from dead_letter_target)");
     expect(queries[0]).toContain("status in ('queued', 'running', 'failed')");
     expect(ack).toHaveBeenCalledTimes(1);
-    expect(duplicateAck).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
-    expect(duplicateRetry).not.toHaveBeenCalled();
-    expect(chat).toHaveBeenCalledTimes(1);
-    expect(claimCount).toBe(2);
   });
 });
 
@@ -355,7 +351,11 @@ describe("Platform Queue completion fencing", () => {
     expect(finalization).toContain("insert into public.messages");
     expect(finalization).toContain("insert into public.audit_logs");
     expect(ack).toHaveBeenCalledTimes(1);
+    expect(duplicateAck).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
+    expect(duplicateRetry).not.toHaveBeenCalled();
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(claimCount).toBe(2);
     const modelRequest = vi.mocked(chat).mock.calls.map(call => call[1] as any).find(input => input.messages?.some((message: any) => typeof message.content === "string" && message.content.includes("Owner-specific master instructions.")));
     expect(modelRequest?.messages[0].content).toContain("Owner-specific master instructions.");
   });
