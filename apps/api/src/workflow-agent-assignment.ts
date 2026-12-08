@@ -89,10 +89,14 @@ export async function createQueuedAgentTask(sql: AssignmentSql, input: CreateQue
         'queued', ${input.priority}, ${input.deadlineAt},
         ${input.maxAttempts ?? 3}, selected.capacity_reserved
       from selected_agent selected
-      returning id
+      returning id, agent_id, capacity_reserved
     )
-    select id from inserted_task
+    select id, agent_id, capacity_reserved from inserted_task
   `;
   if (!rows.length) throw new Error("agent_task_assignment_failed");
-  return String(rows[0].id);
+  return {
+    taskId: String(rows[0].id),
+    agentId: rows[0].agent_id ? String(rows[0].agent_id) : null,
+    capacityReserved: rows[0].capacity_reserved === true,
+  };
 }
