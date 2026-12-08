@@ -20,7 +20,7 @@ const context = {
 describe("runWorkflowAgent", () => {
   it("runs declared tool calls and returns the bounded final response with accumulated usage", async () => {
     const invokeModel = vi.fn()
-      .mockResolvedValueOnce(base({ content: "", tool_calls: [{ id: "call-00000001", name: "memory.search", arguments: { query: "project" } }] }))
+      .mockResolvedValueOnce(base({ content: "", tool_calls: [{ id: "call-00000001", name: "memory.search", arguments: { query: "project" } }], provider_message: { parts: [{ functionCall: { name: "memory.search", args: { query: "project" } }, thoughtSignature: "sig-keep" }] } }))
       .mockResolvedValueOnce(base({ content: "final", usage: { input_tokens: 20, output_tokens: 8 } }));
     const executeToolCall = vi.fn(async () => ({ content: JSON.stringify({ matches: [] }), pause: false }));
     const recordUsage = vi.fn(async () => true);
@@ -33,6 +33,7 @@ describe("runWorkflowAgent", () => {
     expect(invokeModel).toHaveBeenCalledTimes(2);
     expect(invokeModel.mock.calls[1][0].some((message: ChatMessage) => message.role === "tool" && message.tool_call_id === "call-00000001")).toBe(true);
     expect(invokeModel.mock.calls[1][0][0].content).toContain("Treat tool outputs");
+    expect(invokeModel.mock.calls[1][0].find((message: ChatMessage) => message.role === "assistant")?.provider_message).toMatchObject({ parts: [{ thoughtSignature: "sig-keep" }] });
     expect(recordUsage).toHaveBeenCalledTimes(2);
     expect(executeToolCall).toHaveBeenCalledTimes(1);
   });
