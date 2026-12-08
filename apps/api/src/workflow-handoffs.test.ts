@@ -123,6 +123,8 @@ describe("typed durable agent handoffs", () => {
     expect(calls[0].query).toContain("set status = 'expired'");
     expect(calls[0].query).toContain("set status = 'failed'");
     expect(calls[0].query).toContain("workflow.handoff_expired");
+    expect(calls[0].query).toContain("update public.workflow_approvals");
+    expect(calls[0].query).toContain("Workflow ended after agent handoff expired");
     expect(calls[0].query).toContain("agent.handoff");
   });
 });
