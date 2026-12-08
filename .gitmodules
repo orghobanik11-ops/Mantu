@@ -1,0 +1,15 @@
+[submodule "vendor/upstream/orca"]
+	path = vendor/upstream/orca
+	url = https://github.com/stablyai/orca.git
+[submodule "vendor/upstream/t3code"]
+	path = vendor/upstream/t3code
+	url = https://github.com/pingdotgg/t3code.git
+[submodule "vendor/upstream/superpowers"]
+	path = vendor/upstream/superpowers
+	url = https://github.com/obra/superpowers.git
+[submodule "vendor/upstream/anthropic-skills"]
+	path = vendor/upstream/anthropic-skills
+	url = https://github.com/anthropics/skills.git
+[submodule "vendor/upstream/plannotator"]
+	path = vendor/upstream/plannotator
+	url = https://github.com/backnotprop/plannotator.git
