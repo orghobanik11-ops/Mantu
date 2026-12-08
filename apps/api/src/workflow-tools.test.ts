@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { availableWorkflowTools, executeWorkflowToolCall, workflowToolPolicy } from "./workflow-tools.js";
+import { availableWorkflowTools, executeWorkflowToolCall, workflowToolApprovalRequired, workflowToolPolicy } from "./workflow-tools.js";
 
 describe("workflow tool policy", () => {
   it("defaults reviewers to safe read-only tools", () => {
@@ -26,6 +26,12 @@ describe("workflow tool policy", () => {
     }, { id: "call-00000001", name: "memory.save", arguments: { category: "project", content: "Keep this note" } });
     expect(JSON.parse(result.content).error).toBe("reviewer_tools_read_only");
     expect(result.pause).toBe(false);
+  });
+
+  it("requires approval for moderate-risk tools while safe memory search remains automatic", () => {
+    expect(workflowToolApprovalRequired({}, "researcher", "memory.search")).toBe(false);
+    expect(workflowToolApprovalRequired({}, "researcher", "memory.save")).toBe(true);
+    expect(workflowToolApprovalRequired({}, "master_brain", "workflow.handoff")).toBe(true);
   });
 
   it("returns no tools for malformed or non-allowlisted policies", () => {
