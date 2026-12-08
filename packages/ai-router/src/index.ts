@@ -13,7 +13,7 @@ export type RouteRequest = {
   tools?: ModelToolDefinition[];
 };
 type Candidate = { provider: ProviderName; keyName: string; keyId: string; key: string; model: string };
-type Failure = { provider: ProviderName; key_name: string; status?: number; reason: string; retry_after_ms?: number };
+type Failure = { provider: ProviderName; key_name: string; status?: number; reason: string; detail?: string; retry_after_ms?: number };
 
 // Provider cooldowns are stored in KV so all Worker isolates share temporary failure state;
 // the local map is only a fast cache.
@@ -340,7 +340,7 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       failures.push({ provider: route.provider, key_name: route.keyName, reason: timeout ? "timeout" : "network_or_response_error", retry_after_ms: cooldown });
     }
   }
-  const summary = failures.map(f => `${f.provider}/${f.key_name}:${f.reason}${f.status ? `(${f.status})` : ""}${(f as Failure & {detail?:string}).detail ? `:${(f as Failure & {detail?:string}).detail}` : ""}`).join(", ");
+  const summary = failures.map(f => `${f.provider}/${f.key_name}:${f.reason}${f.status ? `(${f.status})` : ""}${f.detail ? `:${f.detail}` : ""}`).join(", ");
   const recoveryWindows = failures.map(failure => failure.retry_after_ms ?? 0).filter(value => value > 0);
   const retryAfter = recoveryWindows.length ? Math.min(...recoveryWindows) : 0;
   throw new Error(`All available model keys failed${retryAfter ? `; retry_after_ms=${retryAfter}` : ""}: ${summary}`);
