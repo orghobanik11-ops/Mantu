@@ -38,6 +38,22 @@ describe("runWorkflowAgent", () => {
     expect(executeToolCall).toHaveBeenCalledTimes(1);
   });
 
+  it("forces a no-tools final turn after the configured tool-round limit", async () => {
+    const invokeModel = vi.fn()
+      .mockResolvedValueOnce(base({ content: "", tool_calls: [{ id: "call-00000006", name: "memory.search", arguments: { query: "notes" } }] }))
+      .mockResolvedValueOnce(base({ content: "bounded final response" }));
+    const executeToolCall = vi.fn(async () => ({ content: '{"matches":[]}', pause: false }));
+    const recordUsage = vi.fn(async () => true);
+    const result = await runWorkflowAgent({
+      messages: [{ role: "user", content: "Find notes" }], agentType: "researcher",
+      agentConfig: {}, toolContext: context, invokeModel, recordUsage, executeToolCall, maxToolRounds: 1,
+    });
+    expect(result.content).toBe("bounded final response");
+    expect(invokeModel).toHaveBeenCalledTimes(2);
+    expect(invokeModel.mock.calls[1][1]).toBeUndefined();
+    expect(recordUsage).toHaveBeenCalledTimes(2);
+  });
+
   it("stops immediately when an owner approval or handoff pauses the task", async () => {
     const invokeModel = vi.fn().mockResolvedValue(base({
       content: "", tool_calls: [{ id: "call-00000002", name: "memory.save", arguments: { category: "project", content: "Keep this project note" } }],
