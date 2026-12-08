@@ -550,6 +550,7 @@ describe("Core Platform request orchestration", () => {
     vi.clearAllMocks();
     vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it("persists a successful chat and supplies saved memory as untrusted context", async () => {
     const ownerId = "33333333-3333-4333-8333-333333333333";
@@ -647,7 +648,7 @@ describe("Core Platform request orchestration", () => {
   });
 
   it("proxies authenticated file requests to private storage without dropping the bearer token", async () => {
-    const upstreamFetch = vi.fn(async () => new Response(JSON.stringify({ files: [] }), {
+    const upstreamFetch = vi.fn(async (_request: Request) => new Response(JSON.stringify({ files: [] }), {
       status: 200,
       headers: { "content-type": "application/json" },
     }));
