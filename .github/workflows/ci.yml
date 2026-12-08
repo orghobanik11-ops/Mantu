@@ -1,10 +1,11 @@
 name: Mantu CI
 
 concurrency:
-  group: mantu-ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: mantu-ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, "architecture/two-brain-foundation", "phase-1/**", "phase-2/**"]
   pull_request:
