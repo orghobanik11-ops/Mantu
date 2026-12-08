@@ -86,6 +86,17 @@ Implemented on the Phase 2 branch, pending CI execution and staging acceptance:
 - The web workspace exposes a confirmation-gated Cancel action.
 - CI now has a blocking Phase 2 regression command.
 
+Additional implementation completed after the initial progress entry:
+
+- Durable approval persistence now has an action digest, owner-scoped idempotency key, expiry, dispatch tracking, and audit fields.
+- The approval service pauses a running task in `waiting_approval`; an owner decision atomically approves/rejects it, transitions the task, and records an audit event.
+- Approved task queue delivery is retried by the scheduled recovery pass when the initial send is missing or ambiguous. Expired requests fail the suspended task and stop the affected workflow.
+- Authenticated API routes and a workspace approval panel support owner review and decisions.
+- Persistent owner-specific agent manifests and deny-by-default tool policies can be registered/updated. Task planning prefers the owner's enabled role override over the global default, and the configured agent system prompt is applied during execution.
+- Staging Neon now has migrations `0002_workflow_approvals.sql` and `0003_agent_registry_owner_unique.sql` applied. Approval create/decision/expiry SQL shapes were checked with non-executing query plans.
+
+Important remaining limitation: the general platform queue currently has no general-purpose external tool execution layer. Approval creation is implemented as a trusted server-side service for that executor to call; no arbitrary GitHub/file/deployment action is enabled by this work. Stored tool policies are validated and deny by default, but must be enforced at each future tool invocation before any tool is activated.
+
 Not yet accepted as complete:
 
 - GitHub Actions runs currently fail before any job step starts (`runner_id=0`, empty runner name, zero steps). This is an infrastructure failure; it is not evidence that tests pass.
