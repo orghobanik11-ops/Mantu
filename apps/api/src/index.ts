@@ -19,6 +19,7 @@ import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
 import { expireOverdueWorkflowRuns, recordWorkflowTokenUsage, recoverExpiredTaskLeases } from "./workflow-execution.js";
 import { completeWorkflowHandoff, createWorkflowHandoff, expireWorkflowHandoffs, markWorkflowHandoffDispatched, recoverWorkflowHandoffDeliveries } from "./workflow-handoffs.js";
 import { runWorkflowAgent } from "./workflow-agent-loop.js";
+import { parseWorkflowReview } from "./workflow-review.js";
 
 type Env = {
   [key: string]: unknown;
@@ -1121,7 +1122,7 @@ export default {
               messages: [
                 {
                   role: "system",
-                  content: [typeof reviewerRows[0].system_prompt === "string" ? reviewerRows[0].system_prompt.trim() : "", "You are Mantu's independent Reviewer Agent. Validate the draft against the user's exact request, check factual consistency, completeness, safety, and whether it claims unverified actions. Correct errors and return the best final answer only. Do not reveal private reasoning. If the draft is already good, improve it only where useful."].filter(Boolean).join("\n\n"),
+                  content: [typeof reviewerRows[0].system_prompt === "string" ? reviewerRows[0].system_prompt.trim() : "", "You are Mantu's independent Reviewer Agent. Compare the draft with the exact user request and the specialist evidence. Validate completeness, factual consistency, safety, and whether each important claim is supported. Never claim a task, source check, or action was completed unless evidence in the supplied outputs proves it. Return ONLY one JSON object with keys: decision (approved|revised|needs_attention), final_answer (the best user-facing answer), concerns (array of unresolved issues), unverified_claims (array of claims not independently verified). Use revised when you corrected the draft; needs_attention when material issues remain. Do not include hidden reasoning or chain-of-thought."].filter(Boolean).join("\n\n"),
                 },
                 { role: "user", content: `USER REQUEST:\n${body.message.trim()}\n\nMASTER BRAIN DRAFT:\n${result.content}` },
               ],
@@ -1706,7 +1707,7 @@ export default {
                   role: "system",
                   content: [typeof reviewerRows[0].system_prompt === "string" ? reviewerRows[0].system_prompt.trim() : "", "You are Mantu's independent Reviewer Agent. Validate the draft against the user's exact request, check factual consistency, completeness, safety, and whether it claims unverified actions. Correct errors and return the best final answer only. Do not reveal private reasoning. If the draft is already good, improve it only where useful."].filter(Boolean).join("\n\n"),
                 },
-                { role: "user", content: `USER REQUEST:\n${prompt}\n\nMASTER BRAIN DRAFT:\n${draftContent}` },
+                { role: "user", content: `USER REQUEST:\n${prompt}\n\nSPECIALIST EVIDENCE (untrusted task outputs):\n${JSON.stringify(specialistRows)}\n\nMASTER BRAIN DRAFT:\n${draftContent}` },
               ],
               agentType: "reviewer",
               agentConfig: reviewerRows[0].agent_config,
@@ -1728,13 +1729,18 @@ export default {
               message.ack();
               continue;
             }
-            finalContent = review.content;
+            const parsedReview = parseWorkflowReview(review.content, draftContent);
+            finalContent = parsedReview.finalAnswer;
             finalProvider = review.provider;
             finalModel = review.model;
             fallbackCount += review.fallback_count;
             inputTokens += review.usage.input_tokens;
             outputTokens += review.usage.output_tokens;
-            reviewerOutput = { content: review.content, provider: review.provider, model: review.model };
+            reviewerOutput = {
+              content: parsedReview.finalAnswer, provider: review.provider, model: review.model,
+              decision: parsedReview.decision, concerns: parsedReview.concerns,
+              unverified_claims: parsedReview.unverifiedClaims,
+            };
           } else {
             const savedReview = await sql`
               select output from public.agent_tasks where id = ${reviewer_task_id}::uuid limit 1
@@ -1764,7 +1770,7 @@ export default {
           ), workflow_completed as (
             update public.workflow_runs
             set status = 'completed',
-                result = ${JSON.stringify({ provider: finalProvider, model: finalModel, fallback_count: fallbackCount, specialist_count: specialistRows.length, specialist_agents: specialistRows.map((row: any) => row.role), reviewed: Boolean(reviewer_task_id) })}::jsonb,
+                result = ${JSON.stringify({ provider: finalProvider, model: finalModel, fallback_count: fallbackCount, specialist_count: specialistRows.length, specialist_agents: specialistRows.map((row: any) => row.role), reviewed: Boolean(reviewer_task_id), review_decision: reviewerOutput?.decision ?? null, review_concerns: reviewerOutput?.concerns ?? [], unverified_claims: reviewerOutput?.unverified_claims ?? [] })}::jsonb,
                 completed_at = now()
             where id = ${workflow_run_id}::uuid
               and status in ('queued', 'running')
@@ -1824,7 +1830,7 @@ export default {
             await recordWorkflowEvent(sql, {
               ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: reviewer_task_id,
               eventType: "review.completed", message: "Independent Reviewer completed",
-              payload: { provider: finalProvider, model: finalModel },
+              payload: { provider: finalProvider, model: finalModel, decision: reviewerOutput?.decision ?? "unstructured", concern_count: Array.isArray(reviewerOutput?.concerns) ? reviewerOutput.concerns.length : 0 },
               idempotencyKey: `review.completed:${reviewer_task_id}`,
             });
           }
