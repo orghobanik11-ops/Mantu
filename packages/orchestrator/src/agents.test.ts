@@ -100,6 +100,12 @@ describe("deny-by-default tool authorization", () => {
     expect(() => validateToolPermissionPolicy({ allowedTools: [], maxRisk: "unlimited" })).toThrow(/max_risk/);
   });
 
+  it("validates version and update metadata on permission policies", () => {
+    expect(() => validateToolPermissionPolicy({ ...policy, version: 2, updatedAt: "2026-12-08T13:00:00.000Z" })).not.toThrow();
+    expect(() => validateToolPermissionPolicy({ ...policy, version: 0 })).toThrow(/version/);
+    expect(() => validateToolPermissionPolicy({ ...policy, version: 1_000_001 })).toThrow(/version/);
+    expect(() => validateToolPermissionPolicy({ ...policy, updatedAt: "not-a-date" })).toThrow(/updated_at/);
+  });
   it("allows an explicitly granted low-risk tool without approval", () => {
     expect(authorizeAgentTool(policy, "github.read", "safe"))
       .toMatchObject({ allowed: true, requiresApproval: false, reason: "allowed" });
