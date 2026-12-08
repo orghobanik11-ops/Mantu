@@ -83,6 +83,14 @@ export async function runWorkflowAgent(input: RunWorkflowAgentInput): Promise<Wo
     const callId = `approval_${approved.approval_id}`;
     const call = { id: callId, name: approved.tool_id, arguments: approved.action_payload };
     const result = await executeToolCall(input.toolContext, call);
+    if (result.pause) {
+      return {
+        content: result.content.slice(0, MAX_TOOL_RESULT_CHARS), provider: "gemini", model: "approved-tool-resume",
+        fallback_count: usage.fallback_count,
+        usage: { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens },
+        paused: true, pauseReason: result.reason ?? "handoff",
+      };
+    }
     const boundedResult = result.content.slice(0, MAX_TOOL_RESULT_CHARS);
     const persisted = await input.toolContext.sql`
       update public.agent_tasks as task
@@ -110,14 +118,6 @@ export async function runWorkflowAgent(input: RunWorkflowAgentInput): Promise<Wo
       };
     }
     appendApprovedToolHistory({ ...approved, result: boundedResult });
-    if (result.pause) {
-      return {
-        content: boundedResult, provider: "gemini", model: "approved-tool-resume",
-        fallback_count: usage.fallback_count,
-        usage: { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens },
-        paused: true, pauseReason: result.reason ?? "handoff",
-      };
-    }
   }
   for (let round = 0; round < maxToolRounds; round += 1) {
     const result = await input.invokeModel(history, tools.length ? tools : undefined);
