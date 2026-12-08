@@ -151,13 +151,22 @@ export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
 }
 
 /** Expires overdue approvals, fails their suspended task, and stops the affected workflow. */
-export async function expireWorkflowApprovals(sql: ApprovalSql, batchSize = 100) {
-  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 500) throw new Error('approval_expiry_batch_invalid');
+export async function expireWorkflowApprovals(
+  sql: ApprovalSql,
+  batchSize = 100,
+  target?: { approvalId: string; ownerUserId: string },
+) {
+  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 500) throw new Error("approval_expiry_batch_invalid");
+  if (target && (!UUID_RE.test(target.approvalId) || !UUID_RE.test(target.ownerUserId))) {
+    throw new Error("approval_expiry_target_invalid");
+  }
   const rows = await sql`
     with candidate as materialized (
       select id, owner_user_id, workflow_run_id, task_id
       from public.workflow_approvals
       where status = 'pending' and expires_at <= now()
+        and (${target?.approvalId ?? null}::uuid is null or id = ${target?.approvalId ?? null}::uuid)
+        and (${target?.ownerUserId ?? null}::uuid is null or owner_user_id = ${target?.ownerUserId ?? null}::uuid)
       order by expires_at asc, id
       limit ${batchSize}
       for update skip locked
@@ -168,7 +177,7 @@ export async function expireWorkflowApprovals(sql: ApprovalSql, batchSize = 100)
       returning a.id, a.owner_user_id, a.workflow_run_id, a.task_id
     ), failed_tasks as (
       update public.agent_tasks t
-      set status = 'failed', error_report = 'Owner approval expired', completed_at = now()
+      set status = 'failed', error_report = 'Owner approval expired', completed_at = now(), lease_token = null, lease_expires_at = null
       from expired e where t.id = e.task_id and t.workflow_run_id = e.workflow_run_id
         and t.status = 'waiting_approval'
       returning t.id, t.workflow_run_id, e.owner_user_id, e.id as approval_id
@@ -251,14 +260,9 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
     throw new Error("approval_decision_invalid");
   }
   const note = input.note?.trim() || null;
+  await expireWorkflowApprovals(sql, 1, { approvalId: input.approvalId, ownerUserId: input.ownerUserId });
   const rows = await sql`
-    with expired as (
-      update public.workflow_approvals
-      set status = 'expired', decision_note = 'Approval expired', decided_at = now(), updated_at = now()
-      where id = ${input.approvalId}::uuid and owner_user_id = ${input.ownerUserId}::uuid
-        and status = 'pending' and expires_at <= now()
-      returning id
-    ), candidate as materialized (
+    with candidate as materialized (
       select id, owner_user_id, workflow_run_id, task_id
       from public.workflow_approvals
       where id = ${input.approvalId}::uuid and owner_user_id = ${input.ownerUserId}::uuid
@@ -347,10 +351,10 @@ export async function decideWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
     return { found: true as const, status: String(rows[0].status), actionDigest: String(rows[0].action_digest), decidedAt: String(rows[0].decided_at), workflowRunId: String(rows[0].workflow_run_id), taskId: String(rows[0].task_id) };
   }
   const current = await sql`
-    select status, expires_at from public.workflow_approvals
+    select status, expires_at, action_digest, decided_at from public.workflow_approvals
     where id = ${input.approvalId}::uuid and owner_user_id = ${input.ownerUserId}::uuid
     limit 1
   `;
   if (!current.length) return { found: false as const, status: "not_found" };
-  return { found: true as const, status: String(current[0].status), actionDigest: null, decidedAt: null };
+  return { found: true as const, status: String(current[0].status), actionDigest: current[0].action_digest ? String(current[0].action_digest) : null, decidedAt: current[0].decided_at ? String(current[0].decided_at) : null };
 }
