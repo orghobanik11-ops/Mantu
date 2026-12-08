@@ -44,7 +44,7 @@ const TOOL_CATALOG: RuntimeToolDefinition[] = [
   },
   {
     name: "workflow.handoff",
-    description: "Delegate a focused subtask to another enabled specialist agent and resume this task with its result.",
+    description: "Delegate a focused subtask to another enabled specialist agent of a different type. Never target your own current agent type. Resume this task with the specialist result.",
     risk: "moderate",
     parameters: {
       type: "object",
@@ -131,7 +131,26 @@ export function availableWorkflowTools(agentConfig: unknown, agentType: string):
   try {
     const policy = workflowToolPolicy(agentConfig, agentType);
     return TOOL_CATALOG.filter(tool => (agentType !== "reviewer" || tool.risk === "safe") && authorizeAgentTool(policy, tool.name, tool.risk).allowed)
-      .map(({ name, description, parameters }) => ({ name, description, parameters }));
+      .map(({ name, description, parameters }) => {
+        if (name !== "workflow.handoff") return { name, description, parameters };
+        const schema = parameters as Record<string, unknown>;
+        const properties = schema.properties as Record<string, unknown>;
+        const target = properties.target_agent_type as Record<string, unknown>;
+        return {
+          name,
+          description: `${description} Your current agent type is "${agentType}"; choose a different enabled specialist type.`,
+          parameters: {
+            ...schema,
+            properties: {
+              ...properties,
+              target_agent_type: {
+                ...target,
+                description: `Must differ from the current agent type "${agentType}".`,
+              },
+            },
+          },
+        };
+      });
   } catch {
     return [];
   }
@@ -212,6 +231,12 @@ export async function executeWorkflowToolCall(
   let args: Record<string, unknown>;
   try { args = validArgs(call, definition.name); }
   catch (error) { return { content: JSON.stringify({ error: error instanceof Error ? error.message : "tool_arguments_invalid" }), pause: false }; }
+  if (definition.name === "workflow.handoff" && args.target_agent_type === context.agentType) {
+    return {
+      content: JSON.stringify({ error: "workflow_handoff_self_target_invalid", current_agent_type: context.agentType }),
+      pause: false,
+    };
+  }
   const idempotencyKey = await workflowToolIdempotencyKey(context.taskId, definition.name, args);
 
   if (workflowToolApprovalRequired(context.agentConfig, context.agentType, definition.name)) {
