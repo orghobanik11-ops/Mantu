@@ -154,10 +154,10 @@ export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
 export async function expireWorkflowApprovals(
   sql: ApprovalSql,
   batchSize = 100,
-  target?: { approvalId: string; ownerUserId: string },
+  target?: { approvalId?: string; ownerUserId?: string },
 ) {
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 500) throw new Error("approval_expiry_batch_invalid");
-  if (target && (!UUID_RE.test(target.approvalId) || !UUID_RE.test(target.ownerUserId))) {
+  if (target && ((!target.approvalId && !target.ownerUserId) || (target.approvalId !== undefined && !UUID_RE.test(target.approvalId)) || (target.ownerUserId !== undefined && !UUID_RE.test(target.ownerUserId)))) {
     throw new Error("approval_expiry_target_invalid");
   }
   const rows = await sql`
@@ -241,7 +241,7 @@ export async function expireWorkflowApprovals(
 /** Lists only the authenticated owner's approval requests and expires overdue requests. */
 export async function listWorkflowApprovals(sql: ApprovalSql, ownerUserId: string) {
   if (!UUID_RE.test(ownerUserId)) throw new Error("approval_owner_invalid");
-  await expireWorkflowApprovals(sql, 100, ownerUserId);
+  await expireWorkflowApprovals(sql, 100, { ownerUserId });
   return sql`
     select id, workflow_run_id, task_id, tool_id, risk, action_summary, action_payload,
       status, decision_note, expires_at, created_at, decided_at
