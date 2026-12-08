@@ -1617,7 +1617,7 @@ export default {
         message.ack();
       } catch (error) {
         try {
-          const current = await sql`select status from public.agent_tasks where id = ${task_id}::uuid limit 1`;
+          const current = await sql`select task.status, workflow.user_id from public.agent_tasks task inner join public.workflow_runs workflow on workflow.id = task.workflow_run_id where task.id = ${task_id}::uuid limit 1`;
           if (current[0]?.status !== "reviewing" && current[0]?.status !== "completed") {
             const retrying = await sql`
               update public.agent_tasks set status = 'queued', error_report = ${safeError(error)}
@@ -1627,7 +1627,7 @@ export default {
             if (retrying.length) {
               try {
                 await recordWorkflowEvent(sql, {
-                  ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: task_id,
+                  ownerUserId: String(current[0]?.user_id ?? ""), workflowRunId: workflow_run_id, taskId: task_id,
                   eventType: "task.retrying", message: "Task attempt failed; retry scheduled",
                   payload: { attempt: Number(retrying[0].retry_count ?? 0), error: safeError(error) },
                   idempotencyKey: `task.retrying:${task_id}:${String(retrying[0].retry_count ?? 0)}`,
