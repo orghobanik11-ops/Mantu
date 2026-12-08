@@ -172,6 +172,9 @@ export function normalizeModelRequest(
           || !row.arguments || typeof row.arguments !== "object" || Array.isArray(row.arguments)) {
           throw new Error("model_tool_call_invalid");
         }
+        if (new TextEncoder().encode(JSON.stringify(row.arguments)).byteLength > 12 * 1024) {
+          throw new Error("model_tool_call_too_large");
+        }
         return { id: row.id, name: row.name, arguments: row.arguments as Record<string, unknown> };
       });
     }
@@ -218,6 +221,12 @@ export function normalizeModelRequest(
       if (new TextEncoder().encode(serialized).byteLength > 12 * 1024) throw new Error("model_tool_schema_too_large");
       return { name: row.name, description: row.description, parameters: row.parameters as Record<string, unknown> };
     });
+  }
+  if (tools) {
+    const allowedTools = new Set(tools.map(tool => tool.name));
+    for (const message of messages) {
+      if (message.tool_calls?.some(call => !allowedTools.has(call.name))) throw new Error("model_tool_call_not_declared");
+    }
   }
   return {
     ...(provider !== undefined ? { provider: provider as CatalogProviderId } : {}),
