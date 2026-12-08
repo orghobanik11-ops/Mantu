@@ -201,6 +201,24 @@ function parseToolCalls(provider: ProviderName, payload: Record<string, any>): M
     } catch { return []; }
   });
 }
+function geminiToolProviderMessage(payload: Record<string, any>, calls: ModelToolCall[]): Record<string, unknown> | undefined {
+  if (!calls.length) return undefined;
+  const content = payload.candidates?.[0]?.content;
+  const parts = content?.parts;
+  if (!content || !Array.isArray(parts)) throw new Error("gemini_tool_call_history_invalid");
+  const functionParts = parts.filter((part: any) => part && part.functionCall !== undefined);
+  if (functionParts.length !== calls.length || functionParts.length > 8) {
+    throw new Error("gemini_tool_call_history_invalid");
+  }
+  for (let index = 0; index < functionParts.length; index += 1) {
+    const call = functionParts[index].functionCall;
+    if (call?.name !== calls[index].name || !call.args || typeof call.args !== "object" || Array.isArray(call.args)
+      || JSON.stringify(call.args) !== JSON.stringify(calls[index].arguments)) {
+      throw new Error("gemini_tool_call_history_invalid");
+    }
+  }
+  return content as Record<string, unknown>;
+}
 function parseContent(provider: ProviderName, payload: Record<string, any>): string {
   if (provider === "gemini") return (payload.candidates?.[0]?.content?.parts ?? []).map((part: { text?: string }) => part.text ?? "").join("");
   const value = payload.choices?.[0]?.message?.content ?? "";
@@ -263,8 +281,8 @@ export async function chat(env: RouterEnv, input: RouteRequest) {
       return {
         provider: route.provider, model: actualModel, content, request_id: providerRequestId,
         tool_calls: toolCalls,
-        ...(route.provider === "gemini" && toolCalls.length && payload.candidates?.[0]?.content
-          ? { provider_message: payload.candidates[0].content as Record<string, unknown> } : {}),
+        ...(route.provider === "gemini" && toolCalls.length
+          ? { provider_message: geminiToolProviderMessage(payload, toolCalls)! } : {}),
         usage: {
           input_tokens: normalizeTokens(rawUsage.prompt_tokens ?? rawUsage.promptTokenCount),
           output_tokens: normalizeTokens(rawUsage.completion_tokens ?? rawUsage.candidatesTokenCount),
