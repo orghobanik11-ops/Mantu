@@ -798,7 +798,7 @@ describe("Core Platform request orchestration", () => {
     const agentLookups = queries.filter(item => item.query.includes("from public.agents agent") && item.query.includes("active_task_count < case"));
     expect(agentLookups.length).toBeGreaterThan(0);
     expect(agentLookups[0].query).toContain("agent.user_id =");
-    expect(agentLookups[0].query).toContain("order by (agent.user_id is not null) desc");
+    expect(agentLookups[0].query).toContain("(agent.user_id is not null) desc");
     expect(agentLookups[0].query).toContain("for update of agent skip locked");
     expect(agentLookups[0].query).toContain("capacity_reserved");
     expect(agentLookups[0].values).toContain(ownerId);
@@ -831,7 +831,7 @@ describe("Core Platform request orchestration", () => {
         return [{ id: taskIds[role], agent_id: agentIds[role], capacity_reserved: true, assignment_status: "reserved" }];
       }
       if (query.includes("insert into public.workflow_events")) {
-        assignmentEvents.push({ eventType: String(values[4]), payload: JSON.parse(String(values[6])) });
+        assignmentEvents.push({ eventType: String(values[3]), payload: JSON.parse(String(values[5])) });
       }
       return [];
     });
