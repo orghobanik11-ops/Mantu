@@ -209,10 +209,12 @@ export type AgentHandoff = {
   createdAt: number;
   expiresAt: number;
   payload: Record<string, unknown>;
+  evidenceRefs?: string[];
 };
 
 const HANDOFF_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MAX_HANDOFF_TTL_MS = 24 * 60 * 60 * 1000;
+const HANDOFF_EVIDENCE_REF = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
 const MAX_HANDOFF_PAYLOAD_BYTES = 32 * 1024;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -240,6 +242,12 @@ export function parseAgentHandoff(value: unknown, now = Date.now()): AgentHandof
     || expiresAt <= createdAt || expiresAt - createdAt > MAX_HANDOFF_TTL_MS) {
     throw new Error("agent_handoff_expiry_invalid");
   }
+  const evidenceRefs = row.evidenceRefs ?? [];
+  if (!Array.isArray(evidenceRefs) || evidenceRefs.length > 50
+    || evidenceRefs.some(ref => typeof ref !== "string" || !HANDOFF_EVIDENCE_REF.test(ref))
+    || new Set(evidenceRefs).size !== evidenceRefs.length) {
+    throw new Error("agent_handoff_evidence_refs_invalid");
+  }
   if (!isPlainRecord(row.payload)) throw new Error("agent_handoff_payload_invalid");
   let serialized: string;
   try {
@@ -260,6 +268,7 @@ export function parseAgentHandoff(value: unknown, now = Date.now()): AgentHandof
     createdAt,
     expiresAt,
     payload: { ...row.payload },
+    evidenceRefs: [...evidenceRefs] as string[],
   };
 }
 
