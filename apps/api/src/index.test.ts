@@ -10,6 +10,7 @@ import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
 import { decideWorkflowApproval, listWorkflowApprovals } from "./workflow-approvals.js";
 import { listWorkflowEvents } from "./workflow-events.js";
+import { createWorkflowHandoff, markWorkflowHandoffDispatched } from "./workflow-handoffs.js";
 
 vi.mock("jose", () => ({ createRemoteJWKSet: vi.fn(() => ({})), jwtVerify: vi.fn() }));
 
@@ -954,6 +955,49 @@ describe("Approval dispatch recovery", () => {
   });
 });
 
+describe("Owner-scoped workflow handoff API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("creates and dispatches a typed handoff from an owner's active leased task", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const handoffId = "99999999-9999-4999-8999-999999999999";
+    const targetTaskId = "88888888-8888-4888-8888-888888888888";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select coalesce(task.input->>'role'")) return [{ agent_type: "researcher", lease_token: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(createWorkflowHandoff).mockResolvedValue({ id: handoffId, targetTaskId, status: "pending", expiresAt: "2026-12-08T12:05:00.000Z", handoffId: "handoff:researcher:builder:01", payloadDigest: "a".repeat(64) } as any);
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    const response = await worker.fetch(new Request("https://mantu.test/workflows/55555555-5555-4555-8555-555555555555/handoffs", {
+      method: "POST", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ source_task_id: "77777777-7777-4777-8777-777777777777", target_agent_type: "builder", idempotency_key: "handoff:researcher:builder:01", payload: { prompt: "Implement the verified API" } }),
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: queue } as any);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ dispatched: true, handoff: { id: handoffId, targetTaskId } });
+    expect(queue.send).toHaveBeenCalledWith({ workflow_run_id: "55555555-5555-4555-8555-555555555555", task_id: targetTaskId }, { contentType: "json" });
+    expect(sql.mock.calls[1][0].join(" ")).toContain("workflow.user_id");
+    expect(markWorkflowHandoffDispatched).toHaveBeenCalledWith(sql, { ownerUserId: ownerId, handoffId, delivery: "target" });
+  });
+
+  it("refuses to reveal or hand off another owner's task", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => strings.join(" ").includes("insert into public.app_users") ? [{ id: ownerId }] : []);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/workflows/55555555-5555-4555-8555-555555555555/handoffs", {
+      method: "POST", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ source_task_id: "77777777-7777-4777-8777-777777777777", target_agent_type: "builder", idempotency_key: "handoff:researcher:builder:01", payload: { prompt: "Do work" } }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "source_task_not_active" });
+    expect(createWorkflowHandoff).not.toHaveBeenCalled();
+  });
+});
 describe("Owner-scoped workflow event API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
