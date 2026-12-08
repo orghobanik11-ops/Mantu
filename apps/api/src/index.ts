@@ -17,7 +17,7 @@ import type { DynamicWorkerLoader } from "./sandbox.js";
 import { decideWorkflowApproval, expireWorkflowApprovals, listWorkflowApprovals } from "./workflow-approvals.js";
 import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
 import { expireOverdueWorkflowRuns, recordWorkflowTokenUsage, recoverExpiredTaskLeases } from "./workflow-execution.js";
-import { completeWorkflowHandoff, markWorkflowHandoffDispatched, recoverWorkflowHandoffDeliveries } from "./workflow-handoffs.js";
+import { completeWorkflowHandoff, createWorkflowHandoff, markWorkflowHandoffDispatched, recoverWorkflowHandoffDeliveries } from "./workflow-handoffs.js";
 
 type Env = {
   [key: string]: unknown;
@@ -472,6 +472,54 @@ export default {
         `;
         return rows.length ? json({ task: rows[0] }) : json({ error: "task_not_found" }, 404);
       } catch (error) { return json({ error: "task_status_failed", detail: safeError(error) }, 502); }
+    }
+
+    const workflowHandoffMatch = url.pathname.match(/^\/workflows\/([0-9a-f-]{36})\/handoffs$/i);
+    if (workflowHandoffMatch && request.method === "POST") {
+      const identity = await authenticatedUser(request, env);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!UUID_RE.test(workflowHandoffMatch[1])) return json({ error: "invalid_workflow_id" }, 400);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      let body: { source_task_id?: unknown; target_agent_type?: unknown; payload?: unknown; idempotency_key?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (typeof body.source_task_id !== "string" || !UUID_RE.test(body.source_task_id)
+        || typeof body.target_agent_type !== "string" || typeof body.idempotency_key !== "string"
+        || !body.payload || typeof body.payload !== "object" || Array.isArray(body.payload)) {
+        return json({ error: "invalid_workflow_handoff" }, 400);
+      }
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          insert into public.app_users (auth_subject, display_name)
+          values (${identity.subject}, ${identity.name ?? identity.email})
+          on conflict (auth_subject) do update set updated_at = now() returning id
+        `;
+        const source = await sql`
+          select coalesce(input->>'role','master_brain') as agent_type, lease_token
+          from public.agent_tasks
+          where id = ${body.source_task_id}::uuid and workflow_run_id = ${workflowHandoffMatch[1]}::uuid
+            and status in ('running','reviewing') and lease_token is not null and lease_expires_at > now()
+          limit 1
+        `;
+        if (!source.length) return json({ error: "source_task_not_active" }, 409);
+        const handoff = await createWorkflowHandoff(sql, {
+          ownerUserId: String(users[0].id), workflowRunId: workflowHandoffMatch[1],
+          sourceTaskId: body.source_task_id, sourceLeaseToken: String(source[0].lease_token),
+          sourceAgentType: String(source[0].agent_type), targetAgentType: body.target_agent_type,
+          idempotencyKey: body.idempotency_key, payload: body.payload as Record<string, unknown>,
+        });
+        let dispatched = false;
+        try {
+          if (!env.TASK_QUEUE) throw new Error("task_queue_not_configured");
+          await env.TASK_QUEUE.send({ workflow_run_id: workflowHandoffMatch[1], task_id: handoff.targetTaskId }, { contentType: "json" });
+          await markWorkflowHandoffDispatched(sql, { ownerUserId: String(users[0].id), handoffId: handoff.id, delivery: "target" });
+          dispatched = true;
+        } catch { /* Scheduled handoff recovery retries Queue delivery. */ }
+        return json({ handoff, dispatched }, 202);
+      } catch (error) {
+        return json({ error: "workflow_handoff_failed", detail: safeError(error) }, 409);
+      }
     }
 
     const workflowEventsMatch = url.pathname.match(/^\/workflows\/([0-9a-f-]{36})\/events$/i);
