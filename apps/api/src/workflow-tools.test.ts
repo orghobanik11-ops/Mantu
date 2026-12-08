@@ -170,6 +170,21 @@ describe("workflow tool policy", () => {
     expect(result.pause).toBe(true);
     expect(result.reason).toBe("handoff");
   });
+  it("rejects malformed handoff evidence references before approval or persistence", async () => {
+    const sql = vi.fn(async () => []);
+    const result = await executeWorkflowToolCall({
+      sql: sql as never, ownerUserId: "00000000-0000-4000-8000-000000000001",
+      workflowRunId: "00000000-0000-4000-8000-000000000002",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      leaseToken: "00000000-0000-4000-8000-000000000004",
+      agentType: "researcher", agentConfig: {}, queue: { send: async () => undefined },
+    }, { id: "call-handoff-invalid", name: "workflow.handoff", arguments: {
+      target_agent_type: "builder", prompt: "Implement the verified plan", evidence_refs: ["bad ref"],
+    } });
+    expect(JSON.parse(result.content).error).toBe("workflow_handoff_arguments_invalid");
+    expect(sql).not.toHaveBeenCalled();
+  });
+
   it("requires approval for moderate-risk tools while safe memory search remains automatic", () => {
     expect(workflowToolApprovalRequired({}, "researcher", "memory.search")).toBe(false);
     expect(workflowToolApprovalRequired({}, "researcher", "memory.save")).toBe(true);
