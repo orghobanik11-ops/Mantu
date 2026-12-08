@@ -95,6 +95,14 @@ Additional implementation completed after the initial progress entry:
 - Persistent owner-specific agent manifests and deny-by-default tool policies can be registered/updated. Task planning prefers the owner's enabled role override over the global default, and the configured agent system prompt is applied during execution.
 - Staging Neon now has migrations `0002_workflow_approvals.sql` and `0003_agent_registry_owner_unique.sql` applied. Approval create/decision/expiry SQL shapes were checked with non-executing query plans.
 
+Workflow progress/evidence implementation added:
+
+- Versioned migration `0004_workflow_events.sql` creates an append-only, owner-scoped event table with task/workflow indexes and idempotency keys.
+- Workflow creation, queueing, task start, workflow start, specialist completion, Master Brain completion, reviewer completion, retry, approval wait/decision/expiry, cancellation, and dead-letter failure are recorded as bounded events.
+- Authenticated `GET /workflows/:id/events` checks workflow ownership before returning a bounded chronological event window.
+- The workspace now displays the recent workflow event timeline and can refresh it.
+- Staging Neon migration `0004_workflow_events.sql` is applied; schema/index presence and a non-executing event-insert query plan were verified.
+
 Important remaining limitation: the general platform queue currently has no general-purpose external tool execution layer. Approval creation is implemented as a trusted server-side service for that executor to call; no arbitrary GitHub/file/deployment action is enabled by this work. Stored tool policies are validated and deny by default, but must be enforced at each future tool invocation before any tool is activated.
 
 Not yet accepted as complete:
