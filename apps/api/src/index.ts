@@ -680,7 +680,7 @@ export default {
         const history = await sql`
           select role, content from public.messages
           where conversation_id = ${conversationId}::uuid
-          order by created_at desc limit 24
+          order by created_at desc, id desc limit 24
         `;
         const messages: ChatMessage[] = history.reverse().map((row: any) => ({
           role: row.role as ChatMessage["role"], content: String(row.content),
@@ -850,11 +850,16 @@ export default {
         const users = await sql`select id from public.app_users where auth_subject = ${identity.subject} limit 1`;
         if (!users.length) return json({ messages: [] });
         const messages = await sql`
-          select m.id, m.role, m.content, m.model_provider, m.model_id, m.created_at
-          from public.messages m
-          inner join public.conversations c on c.id = m.conversation_id
-          where c.id = ${conversationId}::uuid and c.user_id = ${users[0].id}::uuid
-          order by m.created_at asc limit 200
+          select recent.id, recent.role, recent.content, recent.model_provider, recent.model_id, recent.created_at
+          from (
+            select m.id, m.role, m.content, m.model_provider, m.model_id, m.created_at
+            from public.messages m
+            inner join public.conversations c on c.id = m.conversation_id
+            where c.id = ${conversationId}::uuid and c.user_id = ${users[0].id}::uuid
+            order by m.created_at desc, m.id desc
+            limit 200
+          ) recent
+          order by recent.created_at asc, recent.id asc
         `;
         return json({ messages });
       } catch (error) {
