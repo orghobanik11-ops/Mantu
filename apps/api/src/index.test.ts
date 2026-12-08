@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jwtVerify } from "jose";
-import worker, { providerEnv } from "./index";
+import worker, { providerEnv, safeError } from "./index";
 import { checkDatabase, createDatabase } from "@mantu/db";
 import { chat, providerStatus } from "@mantu/ai-router";
 import { assessTask, specialistAgentTypes } from "@mantu/orchestrator";
@@ -763,4 +763,16 @@ describe("Core Platform request orchestration", () => {
   });
 });
 
+});
+
+describe("API error sanitization", () => {
+  it("redacts bearer tokens, provider keys, and database credentials", () => {
+    const detail = safeError(new Error(
+      "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secret.signature GEMINI_API_KEY=AIza-secret DATABASE_URL=postgres://mantu:db-secret@db.example/neondb",
+    ));
+    expect(detail).not.toContain("eyJhbGciOiJIUzI1NiJ9");
+    expect(detail).not.toContain("AIza-secret");
+    expect(detail).not.toContain("db-secret");
+    expect(detail).toContain("[redacted]");
+  });
 });
