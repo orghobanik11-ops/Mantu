@@ -209,6 +209,39 @@ describe("cross-provider tool calling", () => {
     expect(followupBody.messages[2]).not.toHaveProperty("provider_message");
   });
 
+  it("groups all parallel Gemini function responses in one matching user turn", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "Both searches completed." }] } }],
+      usageMetadata: { promptTokenCount: 14, candidatesTokenCount: 6 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await chat({ GEMINI_API_KEY1: "gemini-tool-key" }, {
+      provider: "gemini",
+      messages: [
+        { role: "user", content: "Search two topics" },
+        {
+          role: "assistant", content: "",
+          tool_calls: [
+            { id: "gem-call-1", name: "memory.search", arguments: { query: "biology" } },
+            { id: "gem-call-2", name: "memory.search", arguments: { query: "chemistry" } },
+          ],
+          provider_message: { parts: [
+            { functionCall: { name: "memory.search", args: { query: "biology" } }, thoughtSignature: "sig-a" },
+            { functionCall: { name: "memory.search", args: { query: "chemistry" } }, thoughtSignature: "sig-b" },
+          ] },
+        },
+        { role: "tool", tool_call_id: "gem-call-1", name: "memory.search", content: '{"matches":[{"topic":"biology"}]}' },
+        { role: "tool", tool_call_id: "gem-call-2", name: "memory.search", content: '{"matches":[{"topic":"chemistry"}]}' },
+      ],
+      tools,
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.contents[1].parts).toHaveLength(2);
+    expect(body.contents[2]).toMatchObject({ role: "user" });
+    expect(body.contents[2].parts).toHaveLength(2);
+    expect(body.contents[2].parts.map((part: any) => part.functionResponse.name)).toEqual(["memory.search", "memory.search"]);
+  });
+
   it("parses Gemini function calls and sends function declarations", async () => {
     const geminiMessage = { role: "model", parts: [{ functionCall: { name: "memory.search", args: { query: "biology" } }, thoughtSignature: "preserve-this-signature" }] };
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
