@@ -660,11 +660,24 @@ export default {
             update public.agent_tasks t
             set status = 'cancelled',
                 error_report = 'Cancelled by owner',
-                completed_at = coalesce(t.completed_at, now())
+                completed_at = coalesce(t.completed_at, now()),
+                lease_token = null,
+                lease_expires_at = null
             from owned_run r
             where t.workflow_run_id = r.id
               and t.status not in ('completed','failed','cancelled')
             returning t.id
+          ), cancelled_approvals as (
+            update public.workflow_approvals a
+            set status = 'cancelled',
+                decision_note = 'Workflow cancelled by owner',
+                decided_by = r.user_id,
+                decided_at = now(),
+                updated_at = now()
+            from owned_run r
+            where a.workflow_run_id = r.id and a.owner_user_id = r.user_id
+              and a.status = 'pending'
+            returning a.id
           ), handoff_cancellation as (
             update public.workflow_handoffs h
             set status = 'failed', completed_at = now()
@@ -676,6 +689,7 @@ export default {
             insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
             select r.user_id, 'user', 'workflow.cancelled', 'workflow_run', r.id::text,
               jsonb_build_object('cancelled_task_count', (select count(*) from cancelled_tasks),
+                'cancelled_approval_count', (select count(*) from cancelled_approvals),
                 'cancelled_handoff_count', (select count(*) from handoff_cancellation))
             from owned_run r
             returning id
