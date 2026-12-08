@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createMasterWorkflowBlueprint } from "./planner.js";
+import { assessTask, masterBrainSystemPrompt } from "./task-profile.js";
 
 describe("createMasterWorkflowBlueprint", () => {
   it("keeps simple conversational requests on the direct Master Brain path", () => {
@@ -27,6 +28,20 @@ describe("createMasterWorkflowBlueprint", () => {
     expect(result.profile.complexity).toBe("high");
     expect(result.plan.review_required).toBe(true);
     expect(result.plan.tasks.filter(task => task.id.startsWith("specialist_")).every(task => task.depends_on.length === 0)).toBe(true);
+  });
+
+  it("does not classify tool identifiers as workflow-planning intent", () => {
+    const profile = assessTask(
+      'Call memory.save with a project note, then use workflow.handoff to delegate a security check.',
+    );
+    expect(profile.category).toBe("conversation");
+    expect(profile.complexity).toBe("medium");
+  });
+
+  it("requires explicit tool use and truthful reporting in the Master Brain prompt", () => {
+    const prompt = masterBrainSystemPrompt(assessTask("What is photosynthesis?"));
+    expect(prompt).toContain("If the user explicitly requires a declared tool, you MUST invoke it before answering.");
+    expect(prompt).toContain("Never claim a memory save, handoff, specialist result, or review happened unless the corresponding tool returned a successful result.");
   });
 
   it("rejects empty, non-string and oversized prompts", () => {
