@@ -46,7 +46,7 @@ let token = "";
 async function createStagingSession() {
   const signup = await authCall("sign-up/email", {
     method: "POST",
-    body: JSON.stringify({ email: testEmail, password: testPassword, name: "Mantu Phase 2 E2E", callbackURL: origin }),
+    body: JSON.stringify({ email: testEmail, password: testPassword, name: "Mantu Phase 2 E2E" }),
   });
   sessionCookie = cookiesFrom(signup.response);
   if (!sessionCookie) {
