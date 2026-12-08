@@ -113,6 +113,15 @@ Execution controls and lease recovery implementation added:
 - Workflow list API and workspace now expose token usage, deadline, and waiting-for-approval state.
 - Staging Neon migration `0005_workflow_execution_leases.sql` is applied. Non-executing EXPLAIN plans were checked for token accounting and expired-lease recovery.
 
+Typed agent-to-agent handoff implementation added:
+
+- Versioned migration `0006_workflow_handoffs.sql` stores owner-scoped handoff envelopes, immutable payload digests, idempotency keys, expiry, target/source queue delivery state, and result.
+- A handoff can be created only from a live source task lease to an enabled, owner/global target agent with available concurrency capacity. Self-handoffs, reviewer/master targets, invalid payloads, and overlong TTLs are rejected.
+- The source task is suspended as `waiting_handoff`; a target specialist task is created and queued.
+- On target completion, the handoff result is attached to the suspended source task and that source task is requeued with the result in its bounded context.
+- Scheduled recovery retries pending target/source queue deliveries. Expired handoffs fail their source/target tasks and workflow; cancellation, deadline, token-budget, and retry exhaustion also close pending handoffs.
+- Authenticated `POST /workflows/:id/handoffs` and web proxy are available. Staging migration `0006_workflow_handoffs.sql` is applied; create and completion SQL plans were checked without executing mutations.
+
 Important remaining limitation: the general platform queue currently has no general-purpose external tool execution layer. Approval creation is implemented as a trusted server-side service for that executor to call; no arbitrary GitHub/file/deployment action is enabled by this work. Stored tool policies are validated and deny by default, but must be enforced at each future tool invocation before any tool is activated.
 
 Not yet accepted as complete:
