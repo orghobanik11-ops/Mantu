@@ -55,7 +55,7 @@ jobs:
       - name: Run blocking Phase 2 regression tests
         run: npm run test:phase2
       - name: Run Phase 2 staging end-to-end tests
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/phase-2/')
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-2/')
         run: npm run test:phase2:staging
         env:
           MANTU_STAGING_E2E_CONFIRM: YES
