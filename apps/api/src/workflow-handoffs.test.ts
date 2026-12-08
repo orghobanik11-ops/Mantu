@@ -127,6 +127,8 @@ describe("typed durable agent handoffs", () => {
     expect(calls[0].query).toContain("Workflow ended after agent handoff expired");
     expect(calls[0].query).toContain("from failed_runs w where h.workflow_run_id = w.id");
     expect(calls[0].query).toContain("failed_handoff_count");
+    expect(calls[0].query).toContain("not exists (select 1 from expired e where e.id = h.id)");
+    expect(calls[0].query).toContain("t.id in (e.source_task_id, e.target_task_id)");
     expect(calls[0].query).toContain("agent.handoff");
   });
 });
