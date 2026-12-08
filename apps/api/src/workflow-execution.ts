@@ -110,7 +110,7 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
         coalesce(t.input->>'role','master_brain') as role
       from public.agent_tasks t
       inner join public.workflow_runs w on w.id = t.workflow_run_id
-      where t.status = 'running' and t.lease_expires_at <= now()
+      where t.status in ('running','reviewing') and t.lease_expires_at <= now()
         and w.status in ('queued','running')
       order by t.lease_expires_at asc, t.id
       limit ${batchSize}
@@ -132,7 +132,7 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
               and c.workflow_deadline_at > now() and c.tokens_used < c.max_total_tokens
             then null else now() end
       from candidate c
-      where t.id = c.id and t.status = 'running'
+      where t.id = c.id and t.status in ('running','reviewing')
         and t.lease_expires_at <= now()
       returning t.id as task_id, t.workflow_run_id, c.user_id,
         t.status, t.retry_count, c.role
