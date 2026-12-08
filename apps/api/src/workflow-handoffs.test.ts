@@ -39,6 +39,9 @@ describe("typed durable agent handoffs", () => {
     expect(calls[0].query).toContain("s.lease_expires_at > now()");
     expect(calls[0].query).toContain("a.enabled = true");
     expect(calls[0].query).toContain("maxConcurrentTasks");
+    expect(calls[0].query).toContain("active_task_count = a.active_task_count + 1");
+    expect(calls[0].query).toContain("for update of candidate skip locked");
+    expect(calls[0].query).toContain("capacity_reserved");
     expect(calls[0].query).toContain("a.user_id is null or a.user_id = e.owner_user_id");
     expect(calls[0].query).toContain("status = 'waiting_handoff'");
     expect(calls[0].query).toContain("on conflict (owner_user_id, idempotency_key)");
