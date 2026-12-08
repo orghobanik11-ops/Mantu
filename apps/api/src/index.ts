@@ -55,7 +55,7 @@ function authJwks(env: Env) {
 
 export function providerEnv(env: Env): RouterEnv {
   const values: RouterEnv = {};
-  const providerKey = /^(GEMINI_API_KEY\d*|GROK_API_KEY\d*|OPEN_?ROUTER_?KEY\d*)$/i;
+  const providerKey = /^(GEMINI_API_KEY\d*|GROK_API_KEY\d*|OPEN_?ROUTER_(?:API_)?KEY\d*)$/i;
   for (const [key, value] of Object.entries(env)) {
     if (providerKey.test(key) && typeof value === "string") values[key] = value;
   }
@@ -929,7 +929,7 @@ export default {
           message.ack();
           continue;
         }
-        if (batch.queue === "mantu-tasks-dlq") {
+        if (batch.queue.endsWith("-dlq")) {
           await sql`
             with failed_tasks as (
               update public.agent_tasks
