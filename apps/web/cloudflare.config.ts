@@ -19,7 +19,7 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
-      MANTU_API_URL: bindings.text("https://mantu-staging.orghobanik11.workers.dev"),
+      MANTU_API_URL: bindings.text("https://mantu-staging.orghobanik11-ops.workers.dev"),
       NEON_AUTH_UPSTREAM_URL: bindings.text("https://ep-dry-tooth-bitrs33u.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth"),
     },
   }),
