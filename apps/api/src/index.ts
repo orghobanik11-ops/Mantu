@@ -659,6 +659,7 @@ export default {
         if (!users.length) return json({ workflows: [] });
         const workflows = await sql`
           select w.id, w.conversation_id, w.title, w.status, w.priority, w.plan, w.created_at, w.started_at, w.completed_at,
+                 w.deadline_at, w.max_attempts, w.max_total_tokens, w.tokens_used,
                  count(t.id)::int as task_count,
                  count(t.id) filter (where t.status = 'completed')::int as completed_tasks,
                  count(t.id) filter (where t.status = 'failed')::int as failed_tasks,
@@ -669,6 +670,10 @@ export default {
                      'agent_type', a.agent_type,
                      'status', t.status,
                      'retry_count', t.retry_count,
+                     'max_attempts', t.max_attempts,
+                     'input_tokens', t.input_tokens,
+                     'output_tokens', t.output_tokens,
+                     'deadline_at', t.deadline_at,
                      'error_report', t.error_report,
                      'depends_on', coalesce((select json_agg(d.depends_on_task_id::text) from public.task_dependencies d where d.task_id = t.id), '[]'::json)
                    ) order by t.created_at) filter (where t.id is not null),
