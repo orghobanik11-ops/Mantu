@@ -6,6 +6,12 @@ export default defineConfig({
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-12-02",
     previewUrls: false,
+    observability: {
+      enabled: true,
+      headSamplingRate: 1,
+      logs: { enabled: true, invocationLogs: true, headSamplingRate: 1, persist: true },
+      traces: { enabled: true, headSamplingRate: 1, persist: true },
+    },
     assets: {
       htmlHandling: "none",
       notFoundHandling: "none",
