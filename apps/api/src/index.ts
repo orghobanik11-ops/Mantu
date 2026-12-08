@@ -16,6 +16,7 @@ import { propagateEngineeringDependencyFailures } from "./engineering-dependency
 import type { DynamicWorkerLoader } from "./sandbox.js";
 import { decideWorkflowApproval, expireWorkflowApprovals, listWorkflowApprovals } from "./workflow-approvals.js";
 import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
+import { recordWorkflowTokenUsage } from "./workflow-execution.js";
 
 type Env = {
   [key: string]: unknown;
@@ -1380,6 +1381,14 @@ export default {
               { role: "user", content: prompt },
             ],
           });
+          const specialistUsage = await recordWorkflowTokenUsage(sql, {
+            ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: task_id,
+            leaseToken, inputTokens: specialistResult.usage.input_tokens, outputTokens: specialistResult.usage.output_tokens,
+          });
+          if (!specialistUsage.leaseValid || !specialistUsage.accepted) {
+            message.ack();
+            continue;
+          }
           const specialistCompleted = await sql`
             with task_completed as (
               update public.agent_tasks as task
@@ -1492,6 +1501,14 @@ export default {
             ...history.reverse().map((row: any) => ({ role: row.role as ChatMessage["role"], content: String(row.content) })),
           ];
           const masterResult = await chat(providerEnv(env), { messages });
+          const masterUsage = await recordWorkflowTokenUsage(sql, {
+            ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: task_id,
+            leaseToken, inputTokens: masterResult.usage.input_tokens, outputTokens: masterResult.usage.output_tokens,
+          });
+          if (!masterUsage.leaseValid || !masterUsage.accepted) {
+            message.ack();
+            continue;
+          }
           draftContent = masterResult.content;
           finalProvider = masterResult.provider;
           finalModel = masterResult.model;
@@ -1555,11 +1572,19 @@ export default {
               messages: [
                 {
                   role: "system",
-                  content: "You are Mantu's independent Reviewer Agent. Validate the draft against the user's exact request, check factual consistency, completeness, safety, and whether it claims unverified actions. Correct errors and return the best final answer only. Do not reveal private reasoning. If the draft is already good, improve it only where useful.",
+                  content: [typeof reviewerRows[0].system_prompt === "string" ? reviewerRows[0].system_prompt.trim() : "", "You are Mantu's independent Reviewer Agent. Validate the draft against the user's exact request, check factual consistency, completeness, safety, and whether it claims unverified actions. Correct errors and return the best final answer only. Do not reveal private reasoning. If the draft is already good, improve it only where useful."].filter(Boolean).join("\n\n"),
                 },
                 { role: "user", content: `USER REQUEST:\n${prompt}\n\nMASTER BRAIN DRAFT:\n${draftContent}` },
               ],
             });
+            const reviewerUsage = await recordWorkflowTokenUsage(sql, {
+              ownerUserId: String(task.user_id), workflowRunId: workflow_run_id, taskId: reviewer_task_id,
+              leaseToken: reviewerLeaseToken, inputTokens: review.usage.input_tokens, outputTokens: review.usage.output_tokens,
+            });
+            if (!reviewerUsage.leaseValid || !reviewerUsage.accepted) {
+              message.ack();
+              continue;
+            }
             finalContent = review.content;
             finalProvider = review.provider;
             finalModel = review.model;
