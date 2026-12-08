@@ -9,6 +9,7 @@ import { propagateEngineeringDependencyFailures } from "./engineering-dependency
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
 import { decideWorkflowApproval, listWorkflowApprovals } from "./workflow-approvals.js";
+import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
 
 vi.mock("jose", () => ({ createRemoteJWKSet: vi.fn(() => ({})), jwtVerify: vi.fn() }));
 
@@ -69,6 +70,7 @@ vi.mock("./engineering-recovery.js", () => ({ recoverExpiredEngineeringLeases: v
 vi.mock("./engineering-run-reconciliation.js", () => ({ reconcileEngineeringRunBudgets: vi.fn() }));
 vi.mock("./engineering-dependency-propagation.js", () => ({ propagateEngineeringDependencyFailures: vi.fn() }));
 vi.mock("./workflow-approvals.js", () => ({ decideWorkflowApproval: vi.fn(), expireWorkflowApprovals: vi.fn(), listWorkflowApprovals: vi.fn() }));
+vi.mock("./workflow-events.js", () => ({ listWorkflowEvents: vi.fn().mockResolvedValue([]), recordWorkflowEvent: vi.fn().mockResolvedValue({ recorded: true, id: "99999999-9999-4999-8999-999999999999" }) }));
 
 const providerCounts = {
   total: 11,
@@ -949,6 +951,36 @@ describe("Approval dispatch recovery", () => {
   });
 });
 
+describe("Owner-scoped workflow event API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("returns events only after resolving the owner workflow", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const sql = vi.fn(async () => [{ id: ownerId }]);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(listWorkflowEvents).mockResolvedValue([{ id: "event-1", event_type: "workflow.created" }] as any);
+    const response = await worker.fetch(new Request("https://mantu.test/workflows/" + workflowId + "/events", {
+      headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ events: [{ id: "event-1", event_type: "workflow.created" }] });
+    expect(listWorkflowEvents).toHaveBeenCalledWith(sql, ownerId, workflowId);
+  });
+
+  it("does not expose another owner's event history", async () => {
+    const sql = vi.fn(async () => []);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/workflows/55555555-5555-4555-8555-555555555555/events", {
+      headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "workflow_not_found" });
+  });
+});
 describe("Owner-scoped workflow approval API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
