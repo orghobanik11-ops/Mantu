@@ -178,6 +178,17 @@ export async function expireWorkflowApprovals(sql: ApprovalSql, batchSize = 100)
         jsonb_build_object('workflow_run_id', f.workflow_run_id, 'task_id', f.id)
       from failed_tasks f inner join stopped_runs r on r.id = f.workflow_run_id
       returning id
+    ), events as (
+      insert into public.workflow_events (
+        owner_user_id, workflow_run_id, task_id, event_type, message, payload, idempotency_key
+      )
+      select f.owner_user_id, f.workflow_run_id, f.id, 'approval.expired',
+        'Owner approval expired',
+        jsonb_build_object('approval_id', f.approval_id),
+        'approval.expired:' || f.approval_id::text
+      from failed_tasks f inner join stopped_runs r on r.id = f.workflow_run_id
+      on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
+      returning id
     )
     select count(*)::int as expired_count from expired
   `;
@@ -187,38 +198,7 @@ export async function expireWorkflowApprovals(sql: ApprovalSql, batchSize = 100)
 /** Lists only the authenticated owner's approval requests and expires overdue requests. */
 export async function listWorkflowApprovals(sql: ApprovalSql, ownerUserId: string) {
   if (!UUID_RE.test(ownerUserId)) throw new Error("approval_owner_invalid");
-  await sql`
-    with expired as (
-      update public.workflow_approvals
-      set status = 'expired', decision_note = 'Approval expired', decided_at = now(), updated_at = now()
-      where owner_user_id = ${ownerUserId}::uuid and status = 'pending' and expires_at <= now()
-      returning id, owner_user_id, workflow_run_id, task_id
-    ), failed_tasks as (
-      update public.agent_tasks t
-      set status = 'failed', error_report = 'Owner approval expired', completed_at = now()
-      from expired e where t.id = e.task_id and t.workflow_run_id = e.workflow_run_id
-        and t.status = 'waiting_approval'
-      returning t.id, t.workflow_run_id, e.owner_user_id
-    ), cancelled_tasks as (
-      update public.agent_tasks t
-      set status = 'cancelled', error_report = 'Workflow stopped after approval expired', completed_at = now()
-      from failed_tasks f where t.workflow_run_id = f.workflow_run_id and t.id <> f.id
-        and t.status in ('queued','waiting_approval')
-      returning t.id
-    ), stopped_runs as (
-      update public.workflow_runs w set status = 'failed', completed_at = now()
-      from failed_tasks f where w.id = f.workflow_run_id and w.user_id = f.owner_user_id
-        and w.status in ('queued','running')
-      returning w.id
-    ), audit as (
-      insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
-      select f.owner_user_id, 'system', 'workflow_approval.expired', 'workflow_approval', e.id::text,
-        jsonb_build_object('workflow_run_id', f.workflow_run_id, 'task_id', f.id)
-      from failed_tasks f inner join expired e on e.task_id = f.id
-      inner join stopped_runs r on r.id = f.workflow_run_id returning id
-    )
-    select count(*)::int as expired_count from expired
-  `;
+  await expireWorkflowApprovals(sql, 100);
   return sql`
     select id, workflow_run_id, task_id, tool_id, risk, action_summary,
       status, decision_note, expires_at, created_at, decided_at
