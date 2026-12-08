@@ -1069,7 +1069,7 @@ describe("Owner-scoped workflow handoff API", () => {
     const response = await worker.fetch(new Request("https://mantu.test/workflows/55555555-5555-4555-8555-555555555555/handoffs", {
       method: "POST", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
       body: JSON.stringify({ source_task_id: "77777777-7777-4777-8777-777777777777", target_agent_type: "builder", idempotency_key: "handoff:researcher:builder:01", payload: { prompt: "Do work" } }),
-    }), { DATABASE_URL: "postgres://test" } as any);
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: { send: vi.fn() } } as any);
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: "source_task_not_active" });
     expect(createWorkflowHandoff).not.toHaveBeenCalled();
