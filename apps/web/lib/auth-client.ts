@@ -62,6 +62,15 @@ export type AuthSessionUser = {
 export async function getAuthSession(): Promise<{ user: AuthSessionUser | null }> {
   if (typeof window === "undefined") return { user: null };
 
+  // Neon Auth's browser SDK exchanges its verifier on return from a social
+  // provider. Run that one-time callback handling before reading our same-origin
+  // session endpoint, which keeps SSR independent of browser-only SDK globals.
+  const oauthVerifier = new URLSearchParams(window.location.search).get("neon_auth_session_verifier");
+  if (oauthVerifier) {
+    const client = await getBrowserAuthClient();
+    await client.getSession();
+  }
+
   const response = await fetch("/api/auth/get-session", {
     method: "GET",
     credentials: "include",
