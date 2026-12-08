@@ -39,7 +39,9 @@ describe("typed durable agent handoffs", () => {
     expect(calls[0].query).toContain("s.lease_expires_at > now()");
     expect(calls[0].query).toContain("candidate.enabled = true");
     expect(calls[0].query).toContain("maxConcurrentTasks");
-    expect(calls[0].query).toContain("active_task_count = a.active_task_count + 1");
+    expect(calls[0].query).toContain("active_task_count = a.active_task_count + 1, last_assigned_at = now()");
+    expect(calls[0].query).toContain("candidate.active_task_count::numeric / case");
+    expect(calls[0].query).toContain("candidate.last_assigned_at asc nulls first");
     expect(calls[0].query).toContain("for update of candidate skip locked");
     expect(calls[0].query).toContain("capacity_reserved");
     expect(calls[0].query).toContain("a.user_id is null or a.user_id = e.owner_user_id");
