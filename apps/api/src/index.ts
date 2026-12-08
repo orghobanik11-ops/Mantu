@@ -480,6 +480,7 @@ export default {
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!UUID_RE.test(workflowHandoffMatch[1])) return json({ error: "invalid_workflow_id" }, 400);
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      if (!env.TASK_QUEUE) return json({ error: "task_queue_not_configured" }, 503);
       let body: { source_task_id?: unknown; target_agent_type?: unknown; payload?: unknown; idempotency_key?: unknown };
       try { body = await request.json() as typeof body; }
       catch { return json({ error: "invalid_json" }, 400); }
@@ -514,7 +515,6 @@ export default {
         });
         let dispatched = false;
         try {
-          if (!env.TASK_QUEUE) throw new Error("task_queue_not_configured");
           await env.TASK_QUEUE.send({ workflow_run_id: workflowHandoffMatch[1], task_id: handoff.targetTaskId }, { contentType: "json" });
           await markWorkflowHandoffDispatched(sql, { ownerUserId: String(users[0].id), handoffId: handoff.id, delivery: "target" });
           dispatched = true;
