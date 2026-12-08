@@ -110,3 +110,22 @@ export async function getApiToken(): Promise<string | undefined> {
   const token = payload?.token ?? payload?.data?.token;
   return typeof token === "string" ? token : undefined;
 }
+
+export async function signOutFromMantu(): Promise<void> {
+  if (typeof window === "undefined") throw new Error("Sign out is only available in the browser.");
+  // Use the same-origin auth proxy so the browser receives session-cookie clearing headers.
+  const response = await fetch("/api/auth/sign-out", {
+    method: "POST", credentials: "include", cache: "no-store",
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  const raw = await response.text();
+  let payload: any = null;
+  try { payload = raw ? JSON.parse(raw) : null; } catch { /* Empty auth responses are valid. */ }
+  if (!response.ok || payload?.error) {
+    const detail = payload?.message || payload?.error?.message || payload?.error;
+    throw new Error(detail || ("Sign out failed (HTTP " + response.status + ")."));
+  }
+  const session = await getAuthSession();
+  if (session.user) throw new Error("The server still recognizes this session. Please retry sign out.");
+}
