@@ -33,14 +33,25 @@ type Env = {
   LEARNING_SOURCE_HOSTS?: string;
   XAI_API_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
+  NEON_AUTH_JWKS_URL?: string;
 };
 type TaskQueueMessage = { workflow_run_id: string; task_id: string; reviewer_task_id?: string };
 type LearningQueueMessage = { job_id: string; owner_user_id: string };
 type QueueMessage<T> = { body: T; ack(): void; retry(options?: { delaySeconds?: number }): void };
 type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
 
-const AUTH_JWKS = new URL("https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/.well-known/jwks.json");
-const JWKS = createRemoteJWKSet(AUTH_JWKS);
+const DEFAULT_AUTH_JWKS_URL = "https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/.well-known/jwks.json";
+const JWKS_CACHE = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+
+function authJwks(env: Env) {
+  const url = env.NEON_AUTH_JWKS_URL || DEFAULT_AUTH_JWKS_URL;
+  let jwks = JWKS_CACHE.get(url);
+  if (!jwks) {
+    jwks = createRemoteJWKSet(new URL(url));
+    JWKS_CACHE.set(url, jwks);
+  }
+  return jwks;
+}
 
 export function providerEnv(env: Env): RouterEnv {
   const values: RouterEnv = {};
@@ -67,12 +78,12 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
   },
 });
 
-async function authenticatedUser(request: Request) {
+async function authenticatedUser(request: Request, env: Env) {
   const header = request.headers.get("authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, JWKS);
+    const { payload } = await jwtVerify(token, authJwks(env));
     if (typeof payload.sub !== "string" || !payload.sub) return null;
     return {
       subject: payload.sub,
@@ -141,7 +152,7 @@ export default {
     }
 
     if (url.pathname.startsWith("/learning/")) {
-      const learningIdentity = await authenticatedUser(request);
+      const learningIdentity = await authenticatedUser(request, env);
       if (!learningIdentity) return json({ error: "unauthorized" }, 401);
       return (await handleLearningRequest(request, env, learningIdentity)) ?? json({ error: "not_found" }, 404);
     }
@@ -229,7 +240,7 @@ export default {
     }
 
     if (url.pathname === "/tasks" && request.method === "POST") {
-      const identity = await authenticatedUser(request);
+      const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
       if (!env.TASK_QUEUE) return json({ error: "task_queue_not_configured" }, 503);
@@ -401,7 +412,7 @@ export default {
 
     const taskMatch = url.pathname.match(/^\/tasks\/([0-9a-f-]{36})$/i);
     if (taskMatch && request.method === "GET") {
-      const identity = await authenticatedUser(request);
+      const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
       if (!UUID_RE.test(taskMatch[1])) return json({ error: "invalid_task_id" }, 400);
@@ -422,7 +433,7 @@ export default {
     }
 
     if (url.pathname === "/workflows" && request.method === "GET") {
-      const identity = await authenticatedUser(request);
+      const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
       try {
@@ -458,7 +469,7 @@ export default {
     }
 
     if (url.pathname === "/agents" && request.method === "GET") {
-      const identity = await authenticatedUser(request);
+      const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
       try {
@@ -483,7 +494,7 @@ export default {
 
     const memoryMatch = url.pathname.match(/^\/memories\/([0-9a-f-]{36})$/i);
     if (memoryMatch && (request.method === "PATCH" || request.method === "DELETE")) {
-      const identity = await authenticatedUser(request);
+      const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!UUID_RE.test(memoryMatch[1])) return json({ error: "invalid_memory_id" }, 400);
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
@@ -528,7 +539,7 @@ export default {
     }
 
     if (url.pathname === "/memories" && (request.method === "GET" || request.method === "POST")) {
-      const identity = await authenticatedUser(request);
+      const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
       try {
@@ -571,7 +582,7 @@ export default {
 
     const isFileRoute = url.pathname === "/files" || /^\/files\/[0-9a-f-]+(?:\/download)?$/i.test(url.pathname);
     if (isFileRoute && ["GET", "POST", "DELETE"].includes(request.method)) {
-      const identity = await authenticatedUser(request);
+      const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!env.NEON_FILES_FUNCTION_URL) return json({ error: "file_storage_not_configured" }, 503);
       try {
@@ -595,7 +606,7 @@ export default {
     }
 
     if (url.pathname === "/providers/verify" && request.method === "POST") {
-      const identity = await authenticatedUser(request);
+      const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
       try {
         const checks = await verifyProviderKeys(providerEnv(env));
@@ -610,7 +621,7 @@ export default {
     }
 
     if (url.pathname === "/chat" && request.method === "POST") {
-      const identity = await authenticatedUser(request);
+      const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
 
@@ -810,7 +821,7 @@ export default {
     }
 
     if (url.pathname === "/conversations" && request.method === "GET") {
-      const identity = await authenticatedUser(request);
+      const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
       try {
@@ -829,7 +840,7 @@ export default {
 
     const conversationMessagesMatch = url.pathname.match(/^\/conversations\/([0-9a-f-]{36})\/messages$/i);
     if (conversationMessagesMatch && request.method === "GET") {
-      const identity = await authenticatedUser(request);
+      const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
       if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
       const conversationId = conversationMessagesMatch[1];
