@@ -55,7 +55,7 @@ export async function recordWorkflowTokenUsage(sql: ExecutionSql, input: TokenUs
       returning w.id
     ), budget_failed as (
       update public.workflow_runs w
-      set status = 'failed', completed_at = now()
+      set status = 'failed', completed_at = now(), tokens_used = w.tokens_used + ${total}
       from task_usage u
       where w.id = u.workflow_run_id and u.will_fail
         and w.status in ('queued','running')
