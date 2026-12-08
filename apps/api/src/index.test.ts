@@ -1061,7 +1061,7 @@ describe("Owner-scoped persistent agent registry API", () => {
     const ownerId = "33333333-3333-4333-8333-333333333333";
     const agent = {
       id: "99999999-9999-4999-8999-999999999999", name: "Researcher", agent_type: "researcher",
-      active_task_count: 2, max_concurrent_tasks: 3, load_ratio: 0.6667,
+      active_task_count: 2, last_assigned_at: "2026-12-08T12:00:00.000Z", max_concurrent_tasks: 3, load_ratio: 0.6667,
       queued_task_count: 1, running_task_count: 1, reviewing_task_count: 0,
       waiting_approval_task_count: 0, waiting_handoff_task_count: 0, oldest_queued_at: "2026-12-08T13:00:00.000Z",
     };
@@ -1087,6 +1087,7 @@ describe("Owner-scoped persistent agent registry API", () => {
     expect(queries[1]).toContain("task.status = 'running'");
     expect(queries[1]).toContain("waiting_approval_task_count");
     expect(queries[1]).toContain("oldest_queued_at");
+    expect(queries[1]).toContain("agent.last_assigned_at");
     expect(queries[1]).toContain("agent.user_id =");
   });
   it("updates only an agent owned by the authenticated user", async () => {
