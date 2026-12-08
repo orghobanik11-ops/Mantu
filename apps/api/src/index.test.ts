@@ -292,6 +292,8 @@ describe("Platform Queue completion fencing", () => {
           user_id: "33333333-3333-4333-8333-333333333333",
           conversation_id: "44444444-4444-4444-8444-444444444444",
           agent_system_prompt: "Owner-specific master instructions.",
+          retry_count: 1,
+          lease_token: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         }];
       }
       if (query.includes("count(*)::int as pending")) return [{ pending: 0 }];
