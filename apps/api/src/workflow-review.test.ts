@@ -17,6 +17,23 @@ describe("parseWorkflowReview", () => {
     });
   });
 
+  it("parses a valid JSON reviewer contract wrapped in Markdown code fences", () => {
+    const parsed = parseWorkflowReview(```\`\`\`json
+{
+  "decision": "revised",
+  "final_answer": "Corrected answer",
+  "concerns": ["One detail needed clarification"],
+  "unverified_claims": []
+}
+\`\`\```, "draft");
+    expect(parsed).toEqual({
+      decision: "revised",
+      finalAnswer: "Corrected answer",
+      concerns: ["One detail needed clarification"],
+      unverifiedClaims: [],
+    });
+  });
+
   it("preserves needs_attention instead of treating an incomplete review as approval", () => {
     const parsed = parseWorkflowReview(JSON.stringify({
       decision: "needs_attention",
