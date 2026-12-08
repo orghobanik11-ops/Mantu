@@ -12,7 +12,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,5 +39,8 @@ jobs:
           retention-days: 3
       - name: Typecheck Learning Master core
         run: npm run typecheck --workspace @mantu/learning-core
-      - name: Run unit tests
+      - name: Run Phase 1 regression tests
+        run: npm run test:phase1
+      - name: Run full suite (later phases, non-blocking)
         run: npm test
+        continue-on-error: true

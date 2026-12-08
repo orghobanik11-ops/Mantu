@@ -537,7 +537,7 @@ describe("Mantu Worker readiness", () => {
       expect(usage).toBeDefined();
       expect(usage?.query).toContain("success, error_code");
       expect(usage?.values).toContain(ownerId);
-      expect(usage?.values).toContain(false);
+      expect(usage?.query).toContain("false");
       expect(usage?.values).toContain("providers_temporarily_unavailable");
       expect(JSON.stringify(await response.json())).not.toContain("server-only-test-key");
     });

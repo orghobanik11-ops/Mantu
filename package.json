@@ -9,7 +9,8 @@
   "scripts": {
     "dev": "npm run dev --workspace @mantu/web",
     "build": "npm run build --workspace @mantu/web",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:phase1": "vitest run apps/api/src/index.test.ts packages/ai-router/src/index.test.ts packages/ai-router/src/provider-policy.test.ts packages/ai-router/src/routing-budget.test.ts packages/ai-router/src/routing-observability.test.ts packages/orchestrator/src/agents.test.ts packages/orchestrator/src/index.test.ts"
   },
   "devDependencies": {
     "vitest": "^3.2.4",
