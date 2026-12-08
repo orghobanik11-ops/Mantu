@@ -15,6 +15,7 @@ import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
 import type { DynamicWorkerLoader } from "./sandbox.js";
 import { decideWorkflowApproval, expireWorkflowApprovals, listWorkflowApprovals } from "./workflow-approvals.js";
+import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
 
 type Env = {
   [key: string]: unknown;
@@ -426,6 +427,28 @@ export default {
         `;
         return rows.length ? json({ task: rows[0] }) : json({ error: "task_not_found" }, 404);
       } catch (error) { return json({ error: "task_status_failed", detail: safeError(error) }, 502); }
+    }
+
+    const workflowEventsMatch = url.pathname.match(/^\/workflows\/([0-9a-f-]{36})\/events$/i);
+    if (workflowEventsMatch && request.method === "GET") {
+      const identity = await authenticatedUser(request, env);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!UUID_RE.test(workflowEventsMatch[1])) return json({ error: "invalid_workflow_id" }, 400);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const users = await sql`
+          select u.id from public.app_users u
+          inner join public.workflow_runs w on w.user_id = u.id
+          where u.auth_subject = ${identity.subject} and w.id = ${workflowEventsMatch[1]}::uuid
+          limit 1
+        `;
+        if (!users.length) return json({ error: "workflow_not_found" }, 404);
+        const events = await listWorkflowEvents(sql, String(users[0].id), workflowEventsMatch[1]);
+        return json({ events });
+      } catch (error) {
+        return json({ error: "workflow_events_failed", detail: safeError(error) }, 502);
+      }
     }
 
     if (url.pathname === "/approvals" && request.method === "GET") {
