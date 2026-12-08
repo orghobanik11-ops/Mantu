@@ -21,6 +21,7 @@ import { completeWorkflowHandoff, createWorkflowHandoff, expireWorkflowHandoffs,
 import { runWorkflowAgent } from "./workflow-agent-loop.js";
 import { parseWorkflowReview, WORKFLOW_REVIEWER_SYSTEM_PROMPT } from "./workflow-review.js";
 import { listWorkflowDeadLetters, retryWorkflowDeadLetter } from "./workflow-dead-letters.js";
+import { createQueuedAgentTask } from "./workflow-agent-assignment.js";
 
 type Env = {
   [key: string]: unknown;
@@ -312,53 +313,30 @@ export default {
         const workflowId = workflowRows[0].id as string;
         const specialistTasks: Array<{ id: string; agent_type: string }> = [];
         for (const agentType of specialistTypes) {
-          const specialistAgent = await sql`
-            select id from public.agents
-            where (user_id is null or user_id = ${userId}::uuid)
-              and agent_type = ${agentType} and enabled = true
-            order by (user_id is not null) desc
-            limit 1
-          `;
-          const specialistTask = await sql`
-            insert into public.agent_tasks (
-              workflow_run_id, agent_id, task_name, task_description, input, status, priority, deadline_at, max_attempts
-            )
-            values (
-              ${workflowId}::uuid,
-              ${specialistAgent[0]?.id ?? null}::uuid,
-              ${agentType.replaceAll("_", " ")} specialist,
-              ${`Produce focused, actionable findings for: ${body.prompt.trim().slice(0, 400)}`},
-              ${JSON.stringify({ role: agentType, prompt: body.prompt.trim(), category: profile.category, complexity: profile.complexity })}::jsonb,
-              'queued',
-              ${priority}, ${workflowRows[0].deadline_at}, 3
-            )
-            returning id
-          `;
-          specialistTasks.push({ id: specialistTask[0].id as string, agent_type: agentType });
+          const specialistTaskId = await createQueuedAgentTask(sql, {
+            ownerUserId: userId,
+            workflowRunId: workflowId,
+            agentType,
+            taskName: `${agentType.replaceAll("_", " ")} specialist`,
+            taskDescription: `Produce focused, actionable findings for: ${body.prompt.trim().slice(0, 400)}`,
+            input: { role: agentType, prompt: body.prompt.trim(), category: profile.category, complexity: profile.complexity },
+            priority,
+            deadlineAt: workflowRows[0].deadline_at as Date | string,
+            maxAttempts: 3,
+          });
+          specialistTasks.push({ id: specialistTaskId, agent_type: agentType });
         }
-        const masterAgent = await sql`
-          select id from public.agents
-          where (user_id is null or user_id = ${userId}::uuid)
-            and agent_type = 'master_brain' and enabled = true
-          order by (user_id is not null) desc
-          limit 1
-        `;
-        const taskRows = await sql`
-          insert into public.agent_tasks (
-            workflow_run_id, agent_id, task_name, task_description, input, status, priority, deadline_at, max_attempts
-          )
-          values (
-            ${workflowId}::uuid,
-            ${masterAgent[0]?.id ?? null}::uuid,
-            'Master Brain synthesis',
-            ${body.prompt.trim().slice(0, 500)},
-            ${JSON.stringify({ prompt: body.prompt.trim(), category: profile.category, complexity: profile.complexity })}::jsonb,
-            'queued',
-            ${priority}, ${workflowRows[0].deadline_at}, 3
-          )
-          returning id
-        `;
-        const taskId = taskRows[0].id as string;
+        const taskId = await createQueuedAgentTask(sql, {
+          ownerUserId: userId,
+          workflowRunId: workflowId,
+          agentType: "master_brain",
+          taskName: "Master Brain synthesis",
+          taskDescription: body.prompt.trim().slice(0, 500),
+          input: { prompt: body.prompt.trim(), category: profile.category, complexity: profile.complexity },
+          priority,
+          deadlineAt: workflowRows[0].deadline_at as Date | string,
+          maxAttempts: 3,
+        });
         for (const specialist of specialistTasks) {
           await sql`
             insert into public.task_dependencies (task_id, depends_on_task_id)
@@ -367,29 +345,17 @@ export default {
         }
         let reviewerTaskId: string | undefined;
         if (profile.requiresReview) {
-          const reviewerAgent = await sql`
-            select id from public.agents
-            where (user_id is null or user_id = ${userId}::uuid)
-              and agent_type = 'reviewer' and enabled = true
-            order by (user_id is not null) desc
-            limit 1
-          `;
-          const reviewerTaskRows = await sql`
-            insert into public.agent_tasks (
-              workflow_run_id, agent_id, task_name, task_description, input, status, priority, deadline_at, max_attempts
-            )
-            values (
-              ${workflowId}::uuid,
-              ${reviewerAgent[0]?.id ?? null}::uuid,
-              'Reviewer validation',
-              'Independently validate the Master Brain result against the user's request.',
-              ${JSON.stringify({ role: "reviewer", prompt: body.prompt.trim() })}::jsonb,
-              'queued',
-              ${priority}, ${workflowRows[0].deadline_at}, 3
-            )
-            returning id
-          `;
-          reviewerTaskId = reviewerTaskRows[0].id as string;
+          reviewerTaskId = await createQueuedAgentTask(sql, {
+            ownerUserId: userId,
+            workflowRunId: workflowId,
+            agentType: "reviewer",
+            taskName: "Reviewer validation",
+            taskDescription: "Independently validate the Master Brain result against the user's request.",
+            input: { role: "reviewer", prompt: body.prompt.trim() },
+            priority,
+            deadlineAt: workflowRows[0].deadline_at as Date | string,
+            maxAttempts: 3,
+          });
           await sql`
             insert into public.task_dependencies (task_id, depends_on_task_id)
             values (${reviewerTaskId}::uuid, ${taskId}::uuid)
