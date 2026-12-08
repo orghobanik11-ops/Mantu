@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { availableWorkflowTools, executeWorkflowToolCall, workflowToolApprovalRequired, workflowToolPolicy } from "./workflow-tools.js";
+import { availableWorkflowTools, executeWorkflowToolCall, workflowToolApprovalRequired, workflowToolIdempotencyKey, workflowToolPolicy } from "./workflow-tools.js";
 
 describe("workflow tool policy", () => {
   it("defaults reviewers to safe read-only tools", () => {
@@ -68,6 +68,24 @@ describe("workflow tool policy", () => {
     }, { id: "call-00000005", name: "memory.save", arguments: { category: "project", content: "Bearer abcdefghijklmnopqrstuvwxyz123456" } });
     expect(JSON.parse(result.content).error).toBe("memory_save_arguments_invalid");
     expect(result.pause).toBe(false);
+  });
+
+  it("uses stable task/tool/argument idempotency independent of provider call IDs and key order", async () => {
+    const first = await workflowToolIdempotencyKey(
+      "00000000-0000-4000-8000-000000000003", "workflow.handoff",
+      { target_agent_type: "researcher", prompt: "Check the references" },
+    );
+    const replay = await workflowToolIdempotencyKey(
+      "00000000-0000-4000-8000-000000000003", "workflow.handoff",
+      { prompt: "Check the references", target_agent_type: "researcher" },
+    );
+    const changed = await workflowToolIdempotencyKey(
+      "00000000-0000-4000-8000-000000000003", "workflow.handoff",
+      { target_agent_type: "researcher", prompt: "Check different references" },
+    );
+    expect(first).toBe(replay);
+    expect(first).not.toBe(changed);
+    expect(first.length).toBeLessThanOrEqual(160);
   });
 
   it("requires approval for moderate-risk tools while safe memory search remains automatic", () => {
