@@ -99,7 +99,7 @@ describe("workflow tool policy", () => {
     expect(query).toContain("task.lease_expires_at > now()");
     expect(query).toContain("workflow.deadline_at > now()");
     expect(query).toContain("for update of task, workflow");
-    expect(sql.mock.calls[0]).toContain(leaseToken);
+    expect(sql.mock.calls[0][1]).toContain(leaseToken);
   });
 
   it("does not write memory after the task lease has been lost", async () => {
