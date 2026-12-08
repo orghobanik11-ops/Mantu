@@ -12,7 +12,7 @@ export type WorkflowApprovalInput = {
   taskId: string;
   requesterAgentId?: string | null;
   toolId: string;
-  risk: "high" | "critical";
+  risk: "moderate" | "high" | "critical";
   actionSummary: string;
   actionPayload: Record<string, unknown>;
   idempotencyKey: string;
@@ -64,7 +64,7 @@ function validateIdentity(input: Pick<WorkflowApprovalInput, "ownerUserId" | "wo
 /** Creates an approval bound to an exact, hashed action while the owner task is live. */
 export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowApprovalInput) {
   validateIdentity(input);
-  if (!TOOL_RE.test(input.toolId) || !["high", "critical"].includes(input.risk)
+  if (!TOOL_RE.test(input.toolId) || !["moderate", "high", "critical"].includes(input.risk)
     || typeof input.actionSummary !== "string" || !input.actionSummary.trim()
     || input.actionSummary.length > 1200 || /[\u0000-\u001f\u007f]/.test(input.actionSummary)
     || !IDEMPOTENCY_RE.test(input.idempotencyKey)
