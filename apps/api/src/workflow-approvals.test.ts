@@ -48,7 +48,7 @@ describe("durable workflow approvals", () => {
     expect(calls[0].query).toContain("action_payload");
     expect(calls[0].values).toContain(JSON.stringify({ repository: "orghobanik11-ops/demo", force: false }));
     expect(calls[0].query).toContain("set status = 'waiting_approval'");
-    expect(decisionQuery.values).toContain(owner);
+    expect(calls[0].values).toContain(owner);
     expect(calls[0].values).toContain(workflow);
     expect(calls[0].values).toContain(task);
   });
