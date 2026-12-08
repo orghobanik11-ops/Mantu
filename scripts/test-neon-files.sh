@@ -46,6 +46,22 @@ JWT_A="$(get_jwt "$TMP_DIR/a.cookies" "$TMP_DIR/a.headers" "$TMP_DIR/a.session.j
 [[ -n "$JWT_A" ]] || { echo "Neon Auth did not return Set-Auth-Jwt for test user A"; cat "$TMP_DIR/a.session.json"; exit 1; }
 USER_A_ID="$(node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(x.user?.id || x.id || "")' "$TMP_DIR/a.signup.json")"
 
+status="$(curl -sS -o "$TMP_DIR/a.signout.json" -w '%{http_code}' -X POST \
+  -b "$TMP_DIR/a.cookies" -c "$TMP_DIR/a.cookies" -H "Origin: $ORIGIN" "$AUTH_BASE/sign-out")"
+[[ "$status" == "200" || "$status" == "204" ]] || { echo "Sign-out failed ($status)"; cat "$TMP_DIR/a.signout.json"; exit 1; }
+curl -sS -D "$TMP_DIR/a.signedout.headers" -o "$TMP_DIR/a.signedout.json" \
+  -b "$TMP_DIR/a.cookies" -H "Origin: $ORIGIN" "$AUTH_BASE/get-session"
+if grep -qi '^set-auth-jwt:' "$TMP_DIR/a.signedout.headers"; then
+  echo "Session still active after sign-out"
+  exit 1
+fi
+status="$(curl -sS -o "$TMP_DIR/a.signin.json" -w '%{http_code}' \
+  -b "$TMP_DIR/a.cookies" -c "$TMP_DIR/a.cookies" -H 'Content-Type: application/json' -H "Origin: $ORIGIN" \
+  --data-binary "{\"email\":\"$EMAIL_A\",\"password\":\"$PASSWORD_A\"}" "$AUTH_BASE/sign-in/email")"
+[[ "$status" == "200" ]] || { echo "Sign-in failed ($status)"; cat "$TMP_DIR/a.signin.json"; exit 1; }
+JWT_A="$(get_jwt "$TMP_DIR/a.cookies" "$TMP_DIR/a.headers" "$TMP_DIR/a.session.json")"
+[[ -n "$JWT_A" ]] || { echo "Session restore after sign-in did not return Set-Auth-Jwt"; cat "$TMP_DIR/a.session.json"; exit 1; }
+
 printf 'Mantu Phase 1 storage smoke test\n' > "$TMP_DIR/sample.txt"
 status="$(curl -sS -o "$TMP_DIR/upload.json" -w '%{http_code}' \
   -H "Authorization: Bearer $JWT_A" \
