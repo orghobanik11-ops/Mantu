@@ -10,6 +10,7 @@ export type WorkflowApprovalInput = {
   ownerUserId: string;
   workflowRunId: string;
   taskId: string;
+  leaseToken: string;
   requesterAgentId?: string | null;
   toolId: string;
   risk: "moderate" | "high" | "critical";
@@ -54,9 +55,9 @@ async function digestAction(input: Pick<WorkflowApprovalInput, "toolId" | "risk"
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function validateIdentity(input: Pick<WorkflowApprovalInput, "ownerUserId" | "workflowRunId" | "taskId" | "requesterAgentId">) {
+function validateIdentity(input: Pick<WorkflowApprovalInput, "ownerUserId" | "workflowRunId" | "taskId" | "leaseToken" | "requesterAgentId">) {
   if (!UUID_RE.test(input.ownerUserId) || !UUID_RE.test(input.workflowRunId) || !UUID_RE.test(input.taskId)
-    || (input.requesterAgentId != null && !UUID_RE.test(input.requesterAgentId))) {
+    || !UUID_RE.test(input.leaseToken) || (input.requesterAgentId != null && !UUID_RE.test(input.requesterAgentId))) {
     throw new Error("approval_identity_invalid");
   }
 }
@@ -84,7 +85,10 @@ export async function createWorkflowApproval(sql: ApprovalSql, input: WorkflowAp
       where w.id = ${input.workflowRunId}::uuid
         and w.user_id = ${input.ownerUserId}::uuid
         and t.id = ${input.taskId}::uuid
+        and t.lease_token = ${input.leaseToken}::uuid
+        and t.lease_expires_at > now()
         and w.status = 'running'
+        and w.deadline_at > now()
         and t.status in ('running','reviewing')
       for update of w, t
     ), inserted as (
