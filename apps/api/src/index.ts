@@ -421,6 +421,61 @@ export default {
       } catch (error) { return json({ error: "task_status_failed", detail: safeError(error) }, 502); }
     }
 
+    const cancelWorkflowMatch = url.pathname.match(/^\/workflows\/([0-9a-f-]{36})\/cancel$/i);
+    if (cancelWorkflowMatch && request.method === "POST") {
+      const identity = await authenticatedUser(request, env);
+      if (!identity) return json({ error: "unauthorized" }, 401);
+      if (!UUID_RE.test(cancelWorkflowMatch[1])) return json({ error: "invalid_workflow_id" }, 400);
+      if (!env.DATABASE_URL) return json({ error: "database_not_configured" }, 503);
+      try {
+        const { sql } = createDatabase(env.DATABASE_URL);
+        const cancelled = await sql`
+          with owned_run as materialized (
+            select w.id, w.user_id
+            from public.workflow_runs w
+            inner join public.app_users u on u.id = w.user_id
+            where w.id = ${cancelWorkflowMatch[1]}::uuid
+              and u.auth_subject = ${identity.subject}
+              and w.status in ('queued','running')
+            for update of w
+          ), cancelled_tasks as (
+            update public.agent_tasks t
+            set status = 'cancelled',
+                error_report = 'Cancelled by owner',
+                completed_at = coalesce(t.completed_at, now())
+            from owned_run r
+            where t.workflow_run_id = r.id
+              and t.status not in ('completed','failed','cancelled')
+            returning t.id
+          ), audit as (
+            insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
+            select r.user_id, 'user', 'workflow.cancelled', 'workflow_run', r.id::text,
+              jsonb_build_object('cancelled_task_count', (select count(*) from cancelled_tasks))
+            from owned_run r
+            returning id
+          ), updated as (
+            update public.workflow_runs w
+            set status = 'cancelled', completed_at = now()
+            from owned_run r
+            where w.id = r.id and exists (select 1 from audit)
+            returning w.id, w.status, w.completed_at
+          )
+          select id, status, completed_at from updated
+        `;
+        if (cancelled.length) return json({ workflow: cancelled[0] });
+        const owned = await sql`
+          select w.status from public.workflow_runs w
+          inner join public.app_users u on u.id = w.user_id
+          where w.id = ${cancelWorkflowMatch[1]}::uuid and u.auth_subject = ${identity.subject}
+          limit 1
+        `;
+        if (!owned.length) return json({ error: "workflow_not_found" }, 404);
+        return json({ error: "workflow_not_cancellable", status: owned[0].status }, 409);
+      } catch (error) {
+        return json({ error: "workflow_cancel_failed", detail: safeError(error) }, 502);
+      }
+    }
+
     if (url.pathname === "/workflows" && request.method === "GET") {
       const identity = await authenticatedUser(request, env);
       if (!identity) return json({ error: "unauthorized" }, 401);
