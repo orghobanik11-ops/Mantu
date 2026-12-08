@@ -311,9 +311,9 @@ export default {
           returning id, deadline_at
         `;
         const workflowId = workflowRows[0].id as string;
-        const specialistTasks: Array<{ id: string; agent_type: string }> = [];
+        const specialistTasks: Array<{ id: string; agent_type: string; agent_id: string | null; capacity_reserved: boolean }> = [];
         for (const agentType of specialistTypes) {
-          const specialistTaskId = await createQueuedAgentTask(sql, {
+          const specialistAssignment = await createQueuedAgentTask(sql, {
             ownerUserId: userId,
             workflowRunId: workflowId,
             agentType,
@@ -324,9 +324,9 @@ export default {
             deadlineAt: workflowRows[0].deadline_at as Date | string,
             maxAttempts: 3,
           });
-          specialistTasks.push({ id: specialistTaskId, agent_type: agentType });
+          specialistTasks.push({ id: specialistAssignment.taskId, agent_type: agentType, agent_id: specialistAssignment.agentId, capacity_reserved: specialistAssignment.capacityReserved });
         }
-        const taskId = await createQueuedAgentTask(sql, {
+        const masterAssignment = await createQueuedAgentTask(sql, {
           ownerUserId: userId,
           workflowRunId: workflowId,
           agentType: "master_brain",
@@ -337,6 +337,7 @@ export default {
           deadlineAt: workflowRows[0].deadline_at as Date | string,
           maxAttempts: 3,
         });
+        const taskId = masterAssignment.taskId;
         for (const specialist of specialistTasks) {
           await sql`
             insert into public.task_dependencies (task_id, depends_on_task_id)
@@ -344,8 +345,9 @@ export default {
           `;
         }
         let reviewerTaskId: string | undefined;
+        let reviewerAssignment: Awaited<ReturnType<typeof createQueuedAgentTask>> | undefined;
         if (profile.requiresReview) {
-          reviewerTaskId = await createQueuedAgentTask(sql, {
+          reviewerAssignment = await createQueuedAgentTask(sql, {
             ownerUserId: userId,
             workflowRunId: workflowId,
             agentType: "reviewer",
@@ -356,6 +358,7 @@ export default {
             deadlineAt: workflowRows[0].deadline_at as Date | string,
             maxAttempts: 3,
           });
+          reviewerTaskId = reviewerAssignment.taskId;
           await sql`
             insert into public.task_dependencies (task_id, depends_on_task_id)
             values (${reviewerTaskId}::uuid, ${taskId}::uuid)
@@ -369,19 +372,19 @@ export default {
           await recordWorkflowEvent(sql, {
             ownerUserId: userId, workflowRunId: workflowId,
             eventType: "workflow.created", message: "Master Brain workflow queued",
-            payload: { category: profile.category, complexity: profile.complexity, task_count: plan.tasks.length },
+            payload: { category: profile.category, complexity: profile.complexity, task_count: plan.tasks.length, assigned_agent_count: [masterAssignment, ...specialistTasks, ...(reviewerAssignment ? [reviewerAssignment] : [])].filter(assignment => ('agentId' in assignment ? assignment.agentId : assignment.agent_id) !== null).length, unassigned_task_count: [masterAssignment, ...specialistTasks, ...(reviewerAssignment ? [reviewerAssignment] : [])].filter(assignment => ('agentId' in assignment ? assignment.agentId : assignment.agent_id) === null).length },
             idempotencyKey: `workflow.created:${workflowId}`,
           });
           await recordWorkflowEvent(sql, {
             ownerUserId: userId, workflowRunId: workflowId, taskId,
             eventType: "task.queued", message: "Master Brain synthesis queued",
-            payload: { role: "master_brain" }, idempotencyKey: `task.queued:${taskId}`,
+            payload: { role: "master_brain", agent_id: masterAssignment.agentId, capacity_reserved: masterAssignment.capacityReserved }, idempotencyKey: `task.queued:${taskId}`,
           });
           for (const specialist of specialistTasks) {
             await recordWorkflowEvent(sql, {
               ownerUserId: userId, workflowRunId: workflowId, taskId: specialist.id,
               eventType: "task.queued", message: `${specialist.agent_type.replaceAll("_", " ")} queued`,
-              payload: { role: specialist.agent_type },
+              payload: { role: specialist.agent_type, agent_id: specialist.agent_id, capacity_reserved: specialist.capacity_reserved },
               idempotencyKey: `task.queued:${specialist.id}`,
             });
           }
@@ -389,7 +392,7 @@ export default {
             await recordWorkflowEvent(sql, {
               ownerUserId: userId, workflowRunId: workflowId, taskId: reviewerTaskId,
               eventType: "task.queued", message: "Reviewer validation queued",
-              payload: { role: "reviewer" },
+              payload: { role: "reviewer", agent_id: reviewerAssignment?.agentId ?? null, capacity_reserved: reviewerAssignment?.capacityReserved ?? false },
               idempotencyKey: `task.queued:${reviewerTaskId}`,
             });
           }
