@@ -98,7 +98,16 @@ async function callCandidate(route: Candidate, input: RouteRequest, timeoutMs: n
       ...(route.provider === "openrouter" ? { "HTTP-Referer": "https://mantu.local", "X-Title": "Mantu Personal AI OS" } : {}),
     },
     body: JSON.stringify({
-      model: route.model, messages: input.messages,
+      model: route.model,
+      messages: input.messages.map(message => message.role === "assistant" && message.tool_calls?.length
+        ? {
+            ...message,
+            tool_calls: message.tool_calls.map(call => ({
+              id: call.id, type: "function",
+              function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+            })),
+          }
+        : message),
       ...(input.tools?.length ? { tools: input.tools.map(tool => ({
         type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters },
       })), tool_choice: "auto" } : {}),
