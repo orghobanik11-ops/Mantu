@@ -114,7 +114,7 @@ export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50
         and w.status in ('queued','running')
       order by t.lease_expires_at asc, t.id
       limit ${batchSize}
-      for update of t skip locked
+      for update of t, w skip locked
     ), transitioned as (
       update public.agent_tasks t
       set status = case
