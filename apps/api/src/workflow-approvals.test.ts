@@ -174,7 +174,7 @@ describe("durable workflow approvals", () => {
     const count = await expireWorkflowApprovals(sql as any, 25);
     expect(count).toBe(2);
     expect(calls[0].query).toContain("for update skip locked");
-    expect(calls[0].query).toContain("status = 'waiting_approval'");
+    expect(calls[0].query).toContain("t.status not in ('completed','failed','cancelled')");
     expect(calls[0].query).toContain("status = 'failed'");
     expect(calls[0].query).toContain("insert into public.audit_logs");
     expect(calls[0].query).toContain("cancelled_approvals");
