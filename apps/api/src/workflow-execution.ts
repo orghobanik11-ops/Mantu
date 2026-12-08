@@ -97,3 +97,147 @@ export async function recordWorkflowTokenUsage(sql: ExecutionSql, input: TokenUs
     failed: Number(row.failed ?? 0) > 0,
   };
 }
+
+
+
+/** Requeues tasks whose worker lease expired, or fails them when attempts/deadlines are exhausted. */
+export async function recoverExpiredTaskLeases(sql: ExecutionSql, batchSize = 50) {
+  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 200) throw new Error("workflow_lease_batch_invalid");
+  return sql`
+    with candidate as materialized (
+      select t.id, t.workflow_run_id, w.user_id, t.retry_count, t.max_attempts,
+        t.deadline_at, w.deadline_at as workflow_deadline_at, w.tokens_used, w.max_total_tokens,
+        coalesce(t.input->>'role','master_brain') as role
+      from public.agent_tasks t
+      inner join public.workflow_runs w on w.id = t.workflow_run_id
+      where t.status = 'running' and t.lease_expires_at <= now()
+        and w.status in ('queued','running')
+      order by t.lease_expires_at asc, t.id
+      limit ${batchSize}
+      for update of t skip locked
+    ), transitioned as (
+      update public.agent_tasks t
+      set status = case
+            when t.retry_count < t.max_attempts and t.deadline_at > now()
+              and c.workflow_deadline_at > now() and c.tokens_used < c.max_total_tokens
+            then 'queued' else 'failed' end,
+          error_report = case
+            when t.retry_count < t.max_attempts and t.deadline_at > now()
+              and c.workflow_deadline_at > now() and c.tokens_used < c.max_total_tokens
+            then 'Worker lease expired; retry scheduled'
+            else 'Worker lease expired after retry/deadline/budget limit' end,
+          lease_token = null, lease_expires_at = null,
+          completed_at = case
+            when t.retry_count < t.max_attempts and t.deadline_at > now()
+              and c.workflow_deadline_at > now() and c.tokens_used < c.max_total_tokens
+            then null else now() end
+      from candidate c
+      where t.id = c.id and t.status = 'running'
+        and t.lease_expires_at <= now()
+      returning t.id as task_id, t.workflow_run_id, c.user_id,
+        t.status, t.retry_count, c.role
+    ), failed_runs as (
+      update public.workflow_runs w
+      set status = 'failed', completed_at = now()
+      from transitioned t
+      where t.workflow_run_id = w.id and t.status = 'failed'
+        and w.status in ('queued','running')
+      returning w.id, w.user_id
+    ), cancelled_tasks as (
+      update public.agent_tasks t
+      set status = 'cancelled', error_report = 'Workflow stopped after a task lease was exhausted',
+          completed_at = now(), lease_token = null, lease_expires_at = null
+      from failed_runs f
+      where t.workflow_run_id = f.id and t.status not in ('completed','failed','cancelled')
+      returning t.id
+    ), audit as (
+      insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
+      select f.user_id, 'system', 'workflow.lease_expired', 'workflow_run', f.id::text,
+        jsonb_build_object('failed_task_ids', jsonb_agg(t.task_id))
+      from failed_runs f inner join transitioned t on t.workflow_run_id = f.id
+      group by f.user_id, f.id
+      returning id
+    ), events as (
+      insert into public.workflow_events (
+        owner_user_id, workflow_run_id, task_id, event_type, message, payload, idempotency_key
+      )
+      select t.user_id, t.workflow_run_id, t.task_id,
+        case when t.status = 'queued' then 'task.retrying' else 'task.failed' end,
+        case when t.status = 'queued' then 'Worker lease expired; retry scheduled' else 'Task failed after worker lease expiry' end,
+        jsonb_build_object('attempt', t.retry_count, 'role', t.role),
+        'task.lease-expired:' || t.task_id::text || ':' || t.retry_count::text
+      from transitioned t
+      on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
+      returning id
+    ), failed_events as (
+      insert into public.workflow_events (
+        owner_user_id, workflow_run_id, event_type, message, payload, idempotency_key
+      )
+      select f.user_id, f.id, 'workflow.failed', 'Workflow failed after a task lease expired',
+        jsonb_build_object('reason','retry_or_deadline_limit'),
+        'workflow.failed:lease-expired:' || f.id::text
+      from failed_runs f
+      on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
+      returning id
+    )
+    select task_id, workflow_run_id, user_id, status, retry_count, role
+    from transitioned
+  `;
+}
+
+/** Stops workflows that have exceeded their deadline, token ceiling, or task retry ceiling. */
+export async function expireOverdueWorkflowRuns(sql: ExecutionSql, batchSize = 50) {
+  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 200) throw new Error("workflow_expiry_batch_invalid");
+  const rows = await sql`
+    with candidate as materialized (
+      select w.id, w.user_id
+      from public.workflow_runs w
+      where w.status in ('queued','running')
+        and (
+          w.deadline_at <= now()
+          or w.tokens_used >= w.max_total_tokens
+          or exists (
+            select 1 from public.agent_tasks t
+            where t.workflow_run_id = w.id
+              and t.status not in ('completed','failed','cancelled')
+              and (t.deadline_at <= now() or t.retry_count >= t.max_attempts)
+          )
+        )
+      order by w.deadline_at asc, w.id
+      limit ${batchSize}
+      for update skip locked
+    ), failed_runs as (
+      update public.workflow_runs w
+      set status = 'failed', completed_at = now()
+      from candidate c where w.id = c.id and w.status in ('queued','running')
+      returning w.id, w.user_id
+    ), failed_tasks as (
+      update public.agent_tasks t
+      set status = 'failed', error_report = 'Workflow deadline, retry, or token budget exhausted',
+          completed_at = now(), lease_token = null, lease_expires_at = null
+      from failed_runs f
+      where t.workflow_run_id = f.id and t.status not in ('completed','failed','cancelled')
+      returning t.id, t.workflow_run_id
+    ), audit as (
+      insert into public.audit_logs (user_id, actor_type, action, resource_type, resource_id, details)
+      select f.user_id, 'system', 'workflow.execution_limit_exceeded', 'workflow_run', f.id::text,
+        jsonb_build_object('failed_task_count', count(t.id))
+      from failed_runs f left join failed_tasks t on t.workflow_run_id = f.id
+      group by f.user_id, f.id
+      returning id
+    ), events as (
+      insert into public.workflow_events (
+        owner_user_id, workflow_run_id, event_type, message, payload, idempotency_key
+      )
+      select f.user_id, f.id, 'workflow.failed',
+        'Workflow stopped after deadline, retry, or token budget exhaustion',
+        jsonb_build_object('reason','execution_limit_exceeded'),
+        'workflow.failed:execution-limit:' || f.id::text
+      from failed_runs f
+      on conflict (owner_user_id, idempotency_key) where idempotency_key is not null do nothing
+      returning id
+    )
+    select count(*)::int as failed_count from failed_runs
+  `;
+  return Number(rows[0]?.failed_count ?? 0);
+}
