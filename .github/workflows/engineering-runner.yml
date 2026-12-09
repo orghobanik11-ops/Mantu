@@ -117,7 +117,7 @@ jobs:
 
       - name: Install dependencies
         id: dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
 
       - name: Worker API typecheck
         id: typecheck
@@ -162,7 +162,7 @@ jobs:
           import { mkdirSync, writeFileSync } from "node:fs";
           const commands = [
             ["node --check apps/storage-function/src/index.mjs", process.env.STORAGE_SYNTAX],
-            ["npm ci --no-audit --no-fund", process.env.DEPENDENCIES],
+            ["npm install --no-audit --no-fund", process.env.DEPENDENCIES],
             ["npm run typecheck --workspace @mantu/api", process.env.TYPECHECK],
             ["npm run build --workspace @mantu/api", process.env.API_BUILD],
             ["npm run build --workspace @mantu/web", process.env.WEB_BUILD],
