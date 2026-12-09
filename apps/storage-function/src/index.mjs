@@ -32,13 +32,14 @@ const s3 = storageConfigured
 const jwksUrl = process.env.NEON_AUTH_JWKS_URL || "https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/.well-known/jwks.json";
 const JWKS = createRemoteJWKSet(new URL(jwksUrl));
 
-function json(data, status = 200) {
+function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
+      ...extraHeaders,
     },
   });
 }
