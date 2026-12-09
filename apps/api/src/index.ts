@@ -192,8 +192,11 @@ export default {
       for (const message of batch.messages) message.retry({ delaySeconds: 300 });
       return;
     }
+    let sql: ReturnType<typeof createDatabase>["sql"];
+    let executor: ReturnType<typeof createEngineeringAutonomousExecutor>;
     try {
-      const { sql } = createDatabase(env.LEARNING_DATABASE_URL!);
+      const database = createDatabase(env.LEARNING_DATABASE_URL!);
+      sql = database.sql;
       const github = createEngineeringGitHubAppClient({
         appId: env.GITHUB_APP_ID,
         installationId: env.GITHUB_APP_INSTALLATION_ID,
@@ -203,13 +206,18 @@ export default {
         functionUrl: env.NEON_FILES_FUNCTION_URL!,
         serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN!,
       });
-      const executor = createEngineeringAutonomousExecutor({
+      executor = createEngineeringAutonomousExecutor({
         sql: sql as LearningSql,
         github,
         patchBucket,
         routerEnv: env as unknown as RouterEnv,
       });
-      for (const message of batch.messages) {
+    } catch {
+      for (const message of batch.messages) message.retry({ delaySeconds: 60 });
+      return;
+    }
+    for (const message of batch.messages) {
+      try {
         await consumeEngineeringQueueMessage(
           sql as LearningSql,
           message,
@@ -217,9 +225,9 @@ export default {
           executor,
           900,
         );
+      } catch {
+        message.retry({ delaySeconds: 60 });
       }
-    } catch {
-      for (const message of batch.messages) message.retry({ delaySeconds: 60 });
     }
   },
 
