@@ -3,12 +3,24 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, rmSync, existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { applyRunnerPatchPayload, validateRunnerPatchPayload } from "./apply-engineering-runner-patch.mjs";
 
 const runId = "11111111-1111-4111-8111-111111111111";
 const taskId = "22222222-2222-4222-8222-222222222222";
 const targetSha = "a".repeat(40);
-const payload = (patch_set) => ({ session_id: "33333333-3333-4333-8333-333333333333", run_id: runId, task_id: taskId, base_head_sha: targetSha, patch_set });
+const payload = (patch_set) => {
+  const canonicalPatches = patch_set.map((patch) => ({
+    path: patch.path, operation: patch.operation, content: patch.content ?? null,
+  })).sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+  const canonical = JSON.stringify({ baseHeadSha: targetSha, patches: canonicalPatches });
+  return {
+    session_id: "33333333-3333-4333-8333-333333333333",
+    run_id: runId, task_id: taskId, base_head_sha: targetSha,
+    patch_sha256: createHash("sha256").update(canonical, "utf8").digest("hex"),
+    patch_set,
+  };
+};
 const expected = { runId, taskId, targetSha };
 
 test("accepts a valid task-bound patch set", () => {
@@ -22,6 +34,10 @@ test("rejects traversal, protected paths, duplicate paths and unsupported extens
     [{ path: "apps/api/src/a.json", operation: "add", content: "x" }],
     [{ path: "apps/api/wrangler.toml", operation: "add", content: "x" }],
   ]) assert.throws(() => validateRunnerPatchPayload(payload(patch), expected));
+});
+test("rejects a patch set whose canonical digest was altered", () => {
+  const claim = payload([{ path: "apps/api/src/a.ts", operation: "add", content: "x" }]);
+  assert.throws(() => validateRunnerPatchPayload({ ...claim, patch_sha256: "f".repeat(64) }, expected), /runner_patch_canonical_digest_mismatch/);
 });
 test("rejects mismatched task and base commit", () => {
   assert.throws(() => validateRunnerPatchPayload({ ...payload([{ path: "apps/api/src/a.ts", operation: "add", content: "x" }]), task_id: "44444444-4444-4444-8444-444444444444" }, expected));
