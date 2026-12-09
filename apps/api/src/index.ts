@@ -33,6 +33,7 @@ import { createQueuedAgentTask } from "./workflow-agent-assignment.js";
 
 type Env = {
   ENGINEERING_CONSUMER_ENABLED?: string;
+  ENGINEERING_QUEUE_CONSUMER_CONFIGURED?: string;
   GITHUB_APP_ID?: string;
   GITHUB_APP_INSTALLATION_ID?: string;
   GITHUB_APP_PRIVATE_KEY?: string;
@@ -178,6 +179,7 @@ export default {
     env: Env,
   ): Promise<void> {
     const required = env.ENGINEERING_CONSUMER_ENABLED === "true"
+      && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true"
       && Boolean(env.ENGINEERING_QUEUE)
       && Boolean(env.LEARNING_DATABASE_URL)
       && Boolean(env.NEON_FILES_FUNCTION_URL)
@@ -260,6 +262,9 @@ export default {
             functionUrl: env.NEON_FILES_FUNCTION_URL,
             serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN,
           }),
+          completionQueueConfigured: Boolean(env.ENGINEERING_QUEUE)
+            && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true",
+          reviewConsumerEnabled: env.ENGINEERING_CONSUMER_ENABLED === "true",
         });
       } catch {
         return json({ error: "engineering_runner_session_claim_unavailable" }, 503);
