@@ -128,20 +128,19 @@ jobs:
           if (![200, 401].includes(auth.status)) throw new Error("Production Neon Auth proxy returned " + auth.status);
           const social = await fetch(base + "/api/auth/sign-in/social", {
             method: "POST",
-            redirect: "manual",
+            redirect: "follow",
             headers: { origin: base, "content-type": "application/json", accept: "application/json" },
             body: JSON.stringify({ provider: "google", callbackURL: base + "/" }),
           });
-          let authorizationUrl = social.headers.get("location");
-          if (!authorizationUrl && social.ok) {
-            const payload = await social.json();
-            authorizationUrl = payload.url ?? payload.data?.url ?? null;
+          let authorizationUrl = social.url;
+          if (social.ok && social.headers.get("content-type")?.includes("application/json")) {
+            const payload = await social.clone().json();
+            authorizationUrl = payload.url ?? payload.data?.url ?? authorizationUrl;
           }
-          if (![200, 302, 303].includes(social.status) || !authorizationUrl) {
-            throw new Error("Production Google OAuth initiation failed with HTTP " + social.status);
-          }
-          if (new URL(authorizationUrl).hostname !== "accounts.google.com") {
-            throw new Error("Production Google OAuth did not redirect to accounts.google.com");
+          if (!social.ok) throw new Error("Production Google OAuth initiation failed with HTTP " + social.status);
+          const finalHost = new URL(authorizationUrl).hostname;
+          if (finalHost !== "accounts.google.com") {
+            throw new Error("Production Google OAuth redirect chain ended at " + finalHost);
           }
           console.log("Production web, Neon Auth session proxy and Google OAuth initiation passed.");
           '
