@@ -148,7 +148,7 @@ export async function planEngineeringPatchSet(
         head.commitSha,
         "RELEVANT SOURCE FILES:",
         JSON.stringify(sourceFiles),
-      ].join("\\n"),
+      ].join("\n"),
     },
   ], 8192, callModel);
   const parsed = parseModelJson(patchContent);
