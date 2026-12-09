@@ -1,6 +1,6 @@
 # Phase 3 — GitHub Actions OIDC runner trust model
 
-Status: OIDC claim verifier and tests are present on the Phase 3 branch; workflow finalization and Worker callback are not wired yet.
+Status: OIDC claim verifier and tests, plus Worker-only Ed25519 attestation signer and tests, are present on the Phase 3 branch. Workflow finalization, task-session binding, Worker callback, and replay persistence are not wired yet.
 
 ## Decision
 
