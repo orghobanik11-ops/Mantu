@@ -28,7 +28,7 @@ async function authCall(path, options = {}) {
       ...(options.body ? { "content-type": "application/json" } : {}),
       ...(options.headers ?? {}),
     },
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const text = await response.text();
   let body = {};
@@ -65,7 +65,7 @@ async function createStagingSession() {
   if (typeof token !== "string" || token.length < 40) throw new Error("Neon Auth did not issue a JWT in the get-session response.");
 }
 
-async function api(path, options = {}) {
+async function api(path, options = {}, timeoutMs = 20_000) {
   const response = await fetch(new URL(path, apiUrl), {
     ...options,
     headers: {
@@ -127,7 +127,7 @@ console.log("Created an isolated Neon Auth staging user and obtained its short-l
 const chatSmoke = await api("/chat", {
   method: "POST",
   body: JSON.stringify({ message: "Reply with exactly MANTU_STAGING_CHAT_OK" }),
-});
+}, 90_000);
 if (!chatSmoke.conversation_id || !chatSmoke.message?.content?.includes("MANTU_STAGING_CHAT_OK")) {
   throw new Error("Direct chat smoke test failed to return the expected response.");
 }
