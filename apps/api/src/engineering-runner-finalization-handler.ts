@@ -192,7 +192,8 @@ export async function handleEngineeringRunnerSessionFinalization(
       }
       const evidenceIssuedAt = new Date(Date.parse(evidence.completed_at)).toISOString();
       const evidenceExpiresAt = new Date(Date.parse(evidenceIssuedAt) + 15 * 60_000).toISOString();
-      if (Date.parse(evidenceExpiresAt) <= Date.now()) return json({ error: "runner_finalization_evidence_expired" }, 409);
+      const verificationNowMs = dependencies.nowMs ?? Date.now();
+      if (Date.parse(evidenceExpiresAt) <= verificationNowMs) return json({ error: "runner_finalization_evidence_expired" }, 409);
       const payload = {
         version: 1 as const,
         attestationId: artifact.attestationId,
