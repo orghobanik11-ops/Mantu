@@ -1,0 +1,93 @@
+import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+
+export const ENGINEERING_RUNNER_OIDC_AUDIENCE = "mantu-engineering-runner";
+export const ENGINEERING_RUNNER_GITHUB_REPOSITORY = "orghobanik11-ops/Mantu";
+export const ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID = "1480627544";
+export const ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF =
+  "orghobanik11-ops/Mantu/.github/workflows/engineering-runner.yml@refs/heads/main";
+export const ENGINEERING_RUNNER_GITHUB_SUBJECT =
+  "repo:orghobanik11-ops/Mantu:environment:mantu-engineering-runner";
+
+const GITHUB_ISSUER = "https://token.actions.githubusercontent.com";
+const GITHUB_JWKS = createRemoteJWKSet(new URL("https://token.actions.githubusercontent.com/.well-known/jwks"));
+const SHA40 = /^[a-f0-9]{40}$/i;
+
+export type VerifiedEngineeringRunnerIdentity = {
+  repository: string;
+  repositoryId: string;
+  workflowRef: string;
+  workflowSha: string;
+  ref: string;
+  eventName: "schedule" | "workflow_dispatch";
+  environment: string;
+  runnerEnvironment: string;
+  runId: number;
+  runAttempt: number;
+  actor: string;
+  jobWorkflowRef: string | null;
+};
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+export async function verifyEngineeringRunnerOidcToken(
+  token: string,
+  options: {
+    verify?: typeof jwtVerify;
+    jwks?: ReturnType<typeof createRemoteJWKSet>;
+  } = {},
+): Promise<VerifiedEngineeringRunnerIdentity | null> {
+  if (typeof token !== "string" || token.length < 100 || token.length > 16_384) return null;
+  try {
+    const verify = options.verify ?? jwtVerify;
+    const jwks = options.jwks ?? GITHUB_JWKS;
+    const { payload } = await verify(token, jwks, {
+      issuer: GITHUB_ISSUER,
+      audience: ENGINEERING_RUNNER_OIDC_AUDIENCE,
+      clockTolerance: 5,
+    });
+    const repository = nonEmptyString(payload.repository);
+    const repositoryId = nonEmptyString(payload.repository_id);
+    const workflowRef = nonEmptyString(payload.workflow_ref);
+    const workflowSha = nonEmptyString(payload.workflow_sha);
+    const ref = nonEmptyString(payload.ref);
+    const eventName = nonEmptyString(payload.event_name);
+    const environment = nonEmptyString(payload.environment);
+    const runnerEnvironment = nonEmptyString(payload.runner_environment);
+    const subject = nonEmptyString(payload.sub);
+    const actor = nonEmptyString(payload.actor);
+    const runId = Number(payload.run_id);
+    const runAttempt = Number(payload.run_attempt);
+    if (repository !== ENGINEERING_RUNNER_GITHUB_REPOSITORY
+      || repositoryId !== ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID
+      || workflowRef !== ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF
+      || subject !== ENGINEERING_RUNNER_GITHUB_SUBJECT
+      || ref !== "refs/heads/main"
+      || (eventName !== "schedule" && eventName !== "workflow_dispatch")
+      || environment !== "mantu-engineering-runner"
+      || runnerEnvironment !== "github-hosted"
+      || !workflowSha || !SHA40.test(workflowSha)
+      || !Number.isSafeInteger(runId) || runId < 1
+      || !Number.isSafeInteger(runAttempt) || runAttempt < 1
+      || !actor) {
+      return null;
+    }
+    return {
+      repository,
+      repositoryId,
+      workflowRef,
+      workflowSha,
+      ref,
+      eventName,
+      environment,
+      runnerEnvironment,
+      runId,
+      runAttempt,
+      actor,
+      jobWorkflowRef: nonEmptyString(payload.job_workflow_ref),
+    };
+  } catch {
+    return null;
+  }
+}
