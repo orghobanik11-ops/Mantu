@@ -1,3 +1,5 @@
+import { createEngineeringGitHubAdapter } from "./engineering-github-adapter.js";
+
 const API_ROOT = "https://api.github.com";
 const API_VERSION = "2022-11-28";
 const REPOSITORY = "orghobanik11-ops/Mantu";
@@ -187,6 +189,11 @@ export function createEngineeringGitHubAppClient(
           target_sha: input.targetSha.toLowerCase(),
         },
       });
+    },
+
+    async createRepositoryAdapter() {
+      const token = await installationToken({ contents: "write" });
+      return createEngineeringGitHubAdapter({ owner: "orghobanik11-ops", repository: "Mantu", token });
     },
 
     async createEngineeringBranch(branch: string, baseSha: string): Promise<void> {
