@@ -74,6 +74,18 @@ function safeIdentifier(value: string | undefined, label: string): string {
   return value;
 }
 
+async function readJsonArrayBounded(response: Response, maxBytes = 64 * 1024): Promise<Record<string, unknown>[]> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error("github_app_response_too_large");
+  const raw = await response.text();
+  if (new TextEncoder().encode(raw).byteLength > maxBytes) throw new Error("github_app_response_too_large");
+  try {
+    const value = JSON.parse(raw);
+    if (!Array.isArray(value) || value.some((item) => !item || typeof item !== "object" || Array.isArray(item))) throw new Error();
+    return value as Record<string, unknown>[];
+  } catch { throw new Error("github_app_response_invalid"); }
+}
+
 async function readJsonBounded(response: Response, maxBytes = 64 * 1024): Promise<Record<string, unknown>> {
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > maxBytes) throw new Error("github_app_response_too_large");
@@ -173,6 +185,21 @@ export function createEngineeringGitHubAppClient(
     return readJsonBounded(response);
   }
 
+  async function apiRequestArray(token: string, path: string): Promise<Record<string, unknown>[]> {
+    const response = await fetcher(API_ROOT + path, {
+      method: "GET",
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: "Bearer " + token,
+        "x-github-api-version": API_VERSION,
+      },
+    });
+    if (!response.ok) throw new Error(`github_app_api_http_${response.status}`);
+    return readJsonArrayBounded(response);
+  }
+
   return {
     async dispatchEngineeringWorkflow(input: {
       runId: string; taskId: string; targetRef: string; targetSha: string;
@@ -248,17 +275,36 @@ export function createEngineeringGitHubAppClient(
         throw new Error("github_app_pull_request_input_invalid");
       }
       const token = await installationToken({ contents: "read", pull_requests: "write" });
-      const result = await apiRequest(token, "POST", `/repos/${REPOSITORY}/pulls`, {
-        title: input.title.trim(),
-        head: input.branch,
+      const query = new URLSearchParams({
+        state: "open",
+        head: "orghobanik11-ops:" + input.branch,
         base: DEFAULT_BRANCH,
-        body: input.body,
-        draft: input.draft ?? true,
+        per_page: "1",
       });
-      if (!Number.isSafeInteger(result.number) || typeof result.html_url !== "string") {
-        throw new Error("github_app_pull_request_response_invalid");
+      const listPath = `/repos/${REPOSITORY}/pulls?${query.toString()}`;
+      const existing = await apiRequestArray(token, listPath);
+      const asPullRequest = (value: Record<string, unknown>) => {
+        if (!Number.isSafeInteger(value.number) || typeof value.html_url !== "string") {
+          throw new Error("github_app_pull_request_response_invalid");
+        }
+        return { number: Number(value.number), url: value.html_url };
+      };
+      if (existing.length > 0) return asPullRequest(existing[0]);
+      try {
+        const result = await apiRequest(token, "POST", `/repos/${REPOSITORY}/pulls`, {
+          title: input.title.trim(),
+          head: input.branch,
+          base: DEFAULT_BRANCH,
+          body: input.body,
+          draft: input.draft ?? true,
+        });
+        return asPullRequest(result);
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "github_app_api_http_422") throw error;
+        const raced = await apiRequestArray(token, listPath);
+        if (raced.length === 0) throw error;
+        return asPullRequest(raced[0]);
       }
-      return { number: Number(result.number), url: result.html_url };
     },
   };
 }
