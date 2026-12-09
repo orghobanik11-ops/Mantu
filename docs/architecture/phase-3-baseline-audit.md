@@ -15,7 +15,7 @@ Reviewed the repository tree, API Worker routes and environment contract, Wrangl
 | Queue claim, lease, checkpoint, retry and metering | `engineering-worker.ts`, `engineering-consumer.ts` | Consumer core implemented; no live executor wired |
 | Recovery and budget/dependency reconciliation | `engineering-recovery.ts`, `engineering-run-reconciliation.ts`, `engineering-dependency-propagation.ts` | Scheduled maintenance wired in Worker |
 | Runner evidence schema and Ed25519 verification | `engineering-runner-attestation.ts`, `engineering-runner-attestation-store.ts` | Verification primitives and persistence tests |
-| Artifact manifest/read/upload/capability | `engineering-runner-artifact*.ts`, `engineering-runner-upload*.ts` | Worker routes and bounded R2 adapters implemented in source; infrastructure not configured |
+| Artifact manifest/read/upload/capability | `engineering-runner-artifact*.ts`, `engineering-runner-upload*.ts`, `engineering-runner-neon-storage.ts`, `apps/storage-function/src/engineering-evidence.mjs` | Worker routes and bounded Neon private-storage adapter/gateway implemented; service token and staging runtime verification remain open |
 | Independent reviewer gate | `engineering-review-gate.ts`, `engineering-review-provider.ts`, `engineering-review-store.ts`, `engineering-review-executor.ts` | Two-reviewer primitives and durable persistence |
 | GitHub branch-only patch commit | `engineering-patch-policy.ts`, `engineering-github-executor.ts`, `engineering-github-adapter.ts` | Source primitives; live scoped GitHub App identity not wired |
 | Queue consumer handler | `apps/api/src/index.ts` | Explicitly fail-closed; `ENGINEERING_CONSUMER_WIRED = false`; messages retry |
@@ -35,7 +35,7 @@ Reviewed the repository tree, API Worker routes and environment contract, Wrangl
 | Runner workflow | GitHub Actions workflow and exact checked-out SHA | Current workflow grants only `contents: read`; checkout credentials disabled; no application/provider/database/cloud secrets | Manual dispatch only; CI has not exercised this workflow |
 | GitHub branch commit | Trusted API/control plane only | Requires scoped GitHub App installation token; must never enter model prompt or runner | Adapter exists; App token issuance and live execution not wired |
 | Reviewer persistence | Lease-fenced DB writes for exact base SHA + patch digest | Provider credentials stay in trusted Worker; usage recorded under lease | Unit-tested primitives; full live orchestration not verified |
-| Evidence store | Private R2 bucket intended; Neon manifest is durable index | Worker-only R2 binding and HMAC; artifact content is untrusted until independently read/hash-checked | R2 unavailable/not configured; Neon private object storage exists but current R2 adapter expects R2 |
+| Evidence store | Existing private Neon `mantu-files` bucket via `mantufiles` Neon Function; Neon manifest is durable index | Worker-only service token and HMAC; Neon Function keeps S3 credentials; artifact content is untrusted until independently read/hash-checked | Gateway and adapter implemented on Phase 3 branch; staging service token and runtime verification not configured |
 
 ## Verified safety invariants and limits
 
@@ -86,7 +86,7 @@ Reviewed the repository tree, API Worker routes and environment contract, Wrangl
 
 ## Open implementation gates (not waived by this audit)
 
-1. Configure and verify a private evidence bucket and Worker-side secrets without exposing values; current source expects R2 but R2 is not enabled/configured. Evaluate adapting the storage adapter to the existing Neon private bucket before enabling another paid/extra service.
+1. Configure the same random `ENGINEERING_EVIDENCE_SERVICE_TOKEN` on the staging API Worker and staging `mantufiles` Neon Function, plus the existing upload HMAC secret; then verify bounded PUT/GET, unauthorized access, digest mismatch, and immutable retry behavior. No R2 activation is required.
 2. Implement a trusted runner-control identity and workflow dispatch from the Worker using a narrowly scoped GitHub App; no dispatch-capable action is available in this connected GitHub tool session, so this cannot be tested from this session alone.
 3. Produce application-level signed runner attestations without putting the signing key in the untrusted job. The signature boundary must remain outside arbitrary repository scripts/tests.
 4. Wire the Cloudflare Queue consumer only after the above evidence callback and cancellation/lease/retry invariants are tested.
