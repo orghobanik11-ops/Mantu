@@ -195,15 +195,21 @@ export async function claimVerifiedEngineeringTaskForReview(
     UPDATE learning.engineering_tasks t
     SET status = 'reviewing',
         worker_id = ${workerId},
+        attempts = CASE WHEN t.status = 'retry_wait' THEN t.attempts + 1 ELSE t.attempts END,
+        lease_token = COALESCE(t.lease_token, gen_random_uuid()),
         lease_expires_at = clock_timestamp() + (${leaseSeconds}::text || ' seconds')::interval,
+        next_run_at = NULL,
         updated_at = now()
     FROM learning.engineering_runs r
     WHERE t.id = ${envelope.task_id}::uuid
       AND t.run_id = ${envelope.run_id}::uuid
       AND t.owner_user_id = ${envelope.owner_user_id}::uuid
-      AND t.lease_token IS NOT NULL
-      AND t.lease_expires_at > clock_timestamp()
-      AND t.status IN ('implementing', 'testing')
+      AND (
+        (t.status IN ('implementing', 'testing') AND t.lease_token IS NOT NULL
+          AND t.lease_expires_at > clock_timestamp())
+        OR (t.status = 'retry_wait' AND t.lease_token IS NULL
+          AND t.next_run_at <= clock_timestamp() AND t.attempts < t.max_attempts)
+      )
       AND r.id = t.run_id AND r.owner_user_id = t.owner_user_id AND r.status = 'running'
       AND EXISTS (
         SELECT 1 FROM learning.engineering_runner_sessions s
