@@ -101,9 +101,6 @@ export async function handleInternalRunnerEvidence(request, dependencies) {
     if (objectKey.startsWith("runner-patches/") && !objectKey.endsWith(`/${actualDigest}.json`)) {
       return json({ error: "patch_object_key_digest_mismatch" }, 400);
     }
-    if (objectKey.startsWith("runner-patches/") && !objectKey.endsWith(`/${actualDigest}.json`)) {
-      return json({ error: "patch_object_key_digest_mismatch" }, 400);
-    }
 
     try {
       const existing = await dependencies.s3.send(new HeadObjectCommand({ Bucket: bucket, Key: objectKey }));
@@ -146,6 +143,9 @@ export async function handleInternalRunnerEvidence(request, dependencies) {
       if (!object.Body || !Number.isSafeInteger(expectedSize) || expectedSize < 1
         || expectedSize > MAX_ENGINEERING_EVIDENCE_BYTES || !SHA256_HEX.test(expectedDigest)) {
         return json({ error: "stored_object_metadata_invalid" }, 502);
+      }
+      if (objectKey.startsWith("runner-patches/") && !objectKey.endsWith(`/${expectedDigest}.json`)) {
+        return json({ error: "stored_patch_key_digest_mismatch" }, 502);
       }
       const bytes = await object.Body.transformToByteArray();
       if (bytes.byteLength !== expectedSize

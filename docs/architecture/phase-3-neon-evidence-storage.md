@@ -11,18 +11,19 @@ Neon already hosts the database and a private, branch-scoped `mantu-files` bucke
 ## Request flow
 
 1. The API Worker verifies the task-scoped HMAC upload capability and the live DB lease.
-2. The API Worker recomputes the evidence SHA-256 and exact size before calling the Neon Function over HTTPS.
+2. The API Worker recomputes the evidence or patch SHA-256 and exact size before calling the Neon Function over HTTPS.
 3. The API Worker authenticates to the Neon Function using `ENGINEERING_EVIDENCE_SERVICE_TOKEN`. This secret is shared only by the trusted Worker and the Neon Function.
 4. The Neon Function validates the canonical `runner-evidence/` or `runner-patches/` key, token, byte limit (10 MiB), content type, expected byte count, and SHA-256.
 5. The Neon Function checks that the key does not already exist. It refuses all existing-key writes; retries must read the existing bytes and verify them against the immutable DB manifest.
 6. Reads return bytes only after the Neon Function checks stored metadata, actual length, and SHA-256. The Worker reader also enforces the manifest's exact byte ceiling.
-7. The Neon DB manifest remains the authority. An object without a ready manifest is never accepted by the reviewer/executor.
+7. The Neon DB manifest remains the authority for evidence objects; patch objects are accepted only when their immutable key/digest matches the task lease-bound `runnerPatch` checkpoint.
 
 ## Code added
 
 - `apps/storage-function/src/engineering-evidence.mjs`: bounded, authenticated private-object PUT/GET gateway.
 - `apps/storage-function/src/index.mjs`: internal route registration; user file routes remain JWT-authenticated and separate.
 - `apps/api/src/engineering-runner-neon-storage.ts`: Worker-side adapter; no AWS SDK credentials in the Worker.
+- `apps/api/src/engineering-runner-patch-store.ts`: immutable patch object persistence and task-checkpoint digest binding; runner patch objects are capped at 512 KiB.
 - `apps/api/src/engineering-runner-neon-storage.test.ts`: adapter tests.
 - `apps/storage-function/src/engineering-evidence.test.ts`: service auth, size/digest validation, immutable conflict, verified read, and missing-object tests. The bundle is deployed only to the isolated development Neon branch for later live verification.
 - `.github/workflows/engineering-runner.yml`: Node syntax check for the new storage gateway and full regression suite.

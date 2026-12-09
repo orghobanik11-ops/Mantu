@@ -9,7 +9,7 @@ This function runs on the Neon main branch beside Postgres and the private `mant
 - `POST /files` — multipart upload with field name `file`; maximum 25 MB.
 - `GET /files/:id/download` — returns a 10-minute presigned download URL.
 - `DELETE /files/:id` — deletes the authenticated user's object and metadata row.
-- `PUT /internal/engineering/runner-objects` — internal service-token-only, bounded, digest-verified, create-only runner object upload; requires `x-object-key`, `x-evidence-size-bytes`, and `x-content-sha256` headers.
+- `PUT /internal/engineering/runner-objects` — internal service-token-only, bounded, digest-verified, create-only runner object upload for immutable `runner-evidence/` and `runner-patches/` keys; requires `x-object-key`, `x-evidence-size-bytes`, and `x-content-sha256` headers.
 - `GET /internal/engineering/runner-objects` — internal service-token-only evidence and patch read; verifies stored size and SHA-256 before returning bytes.
 
 ## Runtime
