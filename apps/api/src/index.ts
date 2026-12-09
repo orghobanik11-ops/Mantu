@@ -228,6 +228,13 @@ export default {
       return;
     }
     for (const message of batch.messages) {
+      const messageStage = message.body && typeof message.body === "object" && !Array.isArray(message.body)
+        ? (message.body as Record<string, unknown>).stage
+        : undefined;
+      if (messageStage !== "runner-completed" && env.ENGINEERING_DISPATCH_ENABLED !== "true") {
+        message.retry({ delaySeconds: 300 });
+        continue;
+      }
       try {
         await consumeEngineeringQueueMessage(
           sql as LearningSql,
