@@ -434,3 +434,58 @@ export async function completeEngineeringRunnerSessionFinalization(
     && Array.isArray(saved) && saved.length === ENGINEERING_REQUIRED_RUNNER_COMMANDS.length) return;
   throw new Error("engineering_runner_session_complete_conflict");
 }
+
+
+/** Load the Worker-signed evidence set for the task's current live lease. */
+export async function loadEngineeringRunnerSignedAttestations(
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
+): Promise<EngineeringRunnerAttestation[]> {
+  if (!UUID.test(task.task_id) || !UUID.test(task.run_id)
+    || !UUID.test(task.owner_user_id) || !UUID.test(task.lease_token)) {
+    throw new Error("engineering_runner_attestation_load_identity_invalid");
+  }
+  const rows = await sql`
+    SELECT s.signed_attestations
+    FROM learning.engineering_runner_sessions s
+    JOIN learning.engineering_tasks t
+      ON t.id = s.task_id AND t.run_id = s.run_id AND t.owner_user_id = s.owner_user_id
+    JOIN learning.engineering_runs r
+      ON r.id = s.run_id AND r.owner_user_id = s.owner_user_id
+    WHERE s.task_id = ${task.task_id}::uuid
+      AND s.run_id = ${task.run_id}::uuid
+      AND s.owner_user_id = ${task.owner_user_id}::uuid
+      AND s.status = 'verified'
+      AND s.expires_at > now()
+      AND t.lease_token = ${task.lease_token}::uuid
+      AND t.lease_expires_at > now()
+      AND t.status IN ('implementing', 'testing', 'reviewing')
+      AND r.status = 'running'
+    ORDER BY s.created_at DESC
+    LIMIT 1
+  `;
+  if (rows.length !== 1) throw new Error("engineering_runner_verified_attestations_not_found");
+  const raw = rows[0].signed_attestations;
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try { parsed = JSON.parse(raw); } catch { throw new Error("engineering_runner_signed_attestations_invalid"); }
+  }
+  if (!Array.isArray(parsed) || parsed.length !== ENGINEERING_REQUIRED_RUNNER_COMMANDS.length) {
+    throw new Error("engineering_runner_signed_attestations_invalid");
+  }
+  const commands = new Set<string>();
+  for (const item of parsed) {
+    if (!item || typeof item !== "object" || Array.isArray(item)
+      || !item.payload || typeof item.payload !== "object" || typeof item.signature !== "string"
+      || !(ENGINEERING_REQUIRED_RUNNER_COMMANDS as readonly string[]).includes(item.payload.command)
+      || commands.has(item.payload.command)) {
+      throw new Error("engineering_runner_signed_attestations_invalid");
+    }
+    commands.add(item.payload.command);
+  }
+  if (commands.size !== ENGINEERING_REQUIRED_RUNNER_COMMANDS.length
+    || ENGINEERING_REQUIRED_RUNNER_COMMANDS.some((command) => !commands.has(command))) {
+    throw new Error("engineering_runner_signed_attestations_incomplete");
+  }
+  return parsed as EngineeringRunnerAttestation[];
+}
