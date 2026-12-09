@@ -9,6 +9,7 @@ import { loadEngineeringReviewsForCommit, persistEngineeringReview, type Persist
 import type { ClaimedEngineeringTask, EngineeringQueueEnvelope } from "./engineering-worker.js";
 import {
   claimEngineeringTask,
+  claimVerifiedEngineeringTaskForReview,
   completeEngineeringTask,
   parseEngineeringQueueEnvelope,
   renewEngineeringTaskLease,
@@ -26,6 +27,7 @@ export type EngineeringQueueMessage = {
 };
 export type EngineeringExecutionContext = {
   task: ClaimedEngineeringTask;
+  stage: EngineeringQueueEnvelope["stage"];
   renewLease(): Promise<boolean>;
   saveCheckpoint(checkpoint: Record<string, unknown>): Promise<boolean>;
   recordUsage(usage: EngineeringProviderUsage): Promise<{ recorded: boolean; budgetUsed: number }>;
@@ -111,7 +113,9 @@ export async function consumeEngineeringQueueMessage(
 
   let task: ClaimedEngineeringTask | null;
   try {
-    task = await claimEngineeringTask(sql, envelope, workerId, leaseSeconds);
+    task = envelope.stage === "runner-completed"
+      ? await claimVerifiedEngineeringTaskForReview(sql, envelope, workerId, leaseSeconds)
+      : await claimEngineeringTask(sql, envelope, workerId, leaseSeconds);
   } catch {
     message.retry({ delaySeconds: 30 });
     return { status: "infrastructure_error" };
@@ -123,6 +127,7 @@ export async function consumeEngineeringQueueMessage(
 
   const context: EngineeringExecutionContext = {
     task,
+    stage: envelope.stage,
     renewLease: () => renewEngineeringTaskLease(sql, task!, leaseSeconds),
     saveCheckpoint: (checkpoint) => saveEngineeringCheckpoint(sql, task!, checkpoint),
     recordUsage: (usage) => recordEngineeringProviderUsage(sql, task!, usage),
