@@ -27,12 +27,14 @@ function constantTimeSecretMatch(expected, provided) {
   return difference === 0;
 }
 
-export function validRunnerEvidenceKey(value) {
+export function validEngineeringRunnerObjectKey(value) {
   return typeof value === "string"
     && /^runner-evidence\/[A-Za-z0-9/._-]{16,480}$/.test(value)
     && !value.includes("..")
     && !value.split("/").some((part) => part === "." || part === "");
 }
+
+export const validRunnerEvidenceKey = validEngineeringRunnerObjectKey;
 
 async function readRunnerEvidenceBody(request, expectedSize) {
   if (!request.body) return null;
@@ -85,7 +87,9 @@ export async function handleInternalRunnerEvidence(request, dependencies) {
     const expectedSize = Number(request.headers.get("x-evidence-size-bytes"));
     const expectedDigest = request.headers.get("x-content-sha256") || "";
     const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-    if (contentType !== "application/octet-stream") return json({ error: "content_type_invalid" }, 415);
+    if (contentType !== "application/octet-stream" && contentType !== "application/json") {
+      return json({ error: "content_type_invalid" }, 415);
+    }
     if (!Number.isSafeInteger(expectedSize) || expectedSize < 1
       || expectedSize > MAX_ENGINEERING_EVIDENCE_BYTES || !SHA256_HEX.test(expectedDigest)) {
       return json({ error: "evidence_metadata_invalid" }, 400);
@@ -94,6 +98,9 @@ export async function handleInternalRunnerEvidence(request, dependencies) {
     if (!bytes) return json({ error: "evidence_body_invalid" }, 400);
     const actualDigest = createHash("sha256").update(bytes).digest("hex");
     if (actualDigest !== expectedDigest.toLowerCase()) return json({ error: "evidence_digest_mismatch" }, 400);
+    if (objectKey.startsWith("runner-patches/") && !objectKey.endsWith(`/${actualDigest}.json`)) {
+      return json({ error: "patch_object_key_digest_mismatch" }, 400);
+    }
     if (objectKey.startsWith("runner-patches/") && !objectKey.endsWith(`/${actualDigest}.json`)) {
       return json({ error: "patch_object_key_digest_mismatch" }, 400);
     }
@@ -119,7 +126,7 @@ export async function handleInternalRunnerEvidence(request, dependencies) {
         Key: objectKey,
         Body: bytes,
         ContentLength: expectedSize,
-        ContentType: "application/octet-stream",
+        ContentType: contentType,
         Metadata: { sha256: actualDigest },
       }));
       return json({ status: "created", size_bytes: expectedSize }, 201, {
@@ -148,7 +155,9 @@ export async function handleInternalRunnerEvidence(request, dependencies) {
       return new Response(bytes, {
         status: 200,
         headers: {
-          "content-type": "application/octet-stream",
+          "content-type": ["application/octet-stream", "application/json"].includes(
+            String(object.ContentType || "").split(";")[0].trim().toLowerCase(),
+          ) ? String(object.ContentType).split(";")[0].trim().toLowerCase() : "application/octet-stream",
           "content-length": String(bytes.byteLength),
           "cache-control": "no-store",
           "x-content-sha256": expectedDigest,

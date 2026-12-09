@@ -113,6 +113,8 @@ describe("Neon private runner evidence gateway", () => {
     expect(validRunnerEvidenceKey("runner-evidence/../secret")).toBe(false);
     expect(validEngineeringRunnerObjectKey("runner-patches/22222222-2222-4222-8222-222222222222/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json")).toBe(true);
     expect(validEngineeringRunnerObjectKey("runner-patches/../../secret.json")).toBe(false);
+    expect(validEngineeringRunnerObjectKey("runner-patches/22222222-2222-4222-8222-222222222222/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json")).toBe(true);
+    expect(validEngineeringRunnerObjectKey("runner-patches/../../secret.json")).toBe(false);
   });
 
   it("rejects patch object keys that do not contain the uploaded digest", async () => {

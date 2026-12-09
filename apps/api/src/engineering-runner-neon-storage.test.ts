@@ -83,7 +83,7 @@ describe("Engineering runner Neon object-storage adapter", () => {
     const bytes = new TextEncoder().encode("{\"patches\":[]}");
     const digest = createHash("sha256").update(bytes).digest("hex");
     const key = `runner-patches/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333/${digest}.json`;
-    const fetcher = vi.fn(async () => new Response(null, { status: 201, headers: { etag: "patch-etag" } }));
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 201, headers: { etag: "patch-etag" } }));
     const bucket = createEngineeringRunnerNeonBucket({
       functionUrl: "https://files.example.test",
       serviceToken: "test-only-internal-service-token-with-32-bytes",
