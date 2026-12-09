@@ -36,7 +36,7 @@ const required = [
   "/engineering/runner/session/claim",
   "needs: [runner-session-claim]",
   "ENGINEERING_RUNNER_CLAIM_B64",
-  "node --test scripts/apply-engineering-runner-patch.test.mjs",
+  "node --test scripts/apply-engineering-runner-patch.node-test.mjs",
   "node .mantu-runner-tools/scripts/apply-engineering-runner-patch.mjs",
 ];
 for (const value of required) {
