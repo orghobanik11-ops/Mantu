@@ -28,6 +28,7 @@ import { listWorkflowDeadLetters, retryWorkflowDeadLetter } from "./workflow-dea
 import { createQueuedAgentTask } from "./workflow-agent-assignment.js";
 
 type Env = {
+  ENGINEERING_QUEUE?: { send(message: unknown): Promise<unknown> };
   [key: string]: unknown;
   DATABASE_URL?: string;
   LEARNING_DATABASE_URL?: string;
@@ -210,6 +211,7 @@ export default {
           artifactReader,
           privateKeyPkcs8Base64: env.ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY,
           publicKeyBase64: env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY,
+          completionQueue: env.ENGINEERING_QUEUE,
         });
       } catch {
         return json({ error: "engineering_runner_session_finalization_unavailable" }, 503);
