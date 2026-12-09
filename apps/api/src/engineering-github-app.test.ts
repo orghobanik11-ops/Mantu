@@ -68,6 +68,20 @@ describe("Engineering GitHub App client", () => {
       ref: "refs/heads/mantu/engineering/11111111-22222222", sha: "a".repeat(40),
     });
   });
+  it("returns an existing draft PR instead of creating a duplicate", async () => {
+    const pem = await testKeyPem();
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({ token: "ghs_short_lived_installation_token", expires_at: "2026-12-09T19:00:00Z" }))
+      .mockResolvedValueOnce(response([{ number: 42, html_url: "https://github.com/orghobanik11-ops/Mantu/pull/42" }], 200));
+    const client = createEngineeringGitHubAppClient({ appId: "12345", installationId: "67890", privateKeyPem: pem }, { fetcher, now: () => Date.parse("2026-12-09T18:00:00Z") });
+    await expect(client.createEngineeringPullRequest({
+      branch: "mantu/engineering/11111111-22222222",
+      title: "Montu engineering task",
+      body: "Automated, reviewed change.",
+      draft: true,
+    })).resolves.toEqual({ number: 42, url: "https://github.com/orghobanik11-ops/Mantu/pull/42" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
   it("rejects non-engineering refs and invalid workflow inputs before network access", async () => {
     const fetcher = vi.fn();
     const client = createEngineeringGitHubAppClient({ appId: "12345", installationId: "67890", privateKeyPem: "invalid" }, { fetcher });
