@@ -122,7 +122,7 @@ export async function persistEngineeringRunnerPatchCheckpoint(
   });
   if (stored === null) {
     const existing = await readEngineeringRunnerPatch(bucket, checkpoint);
-    if (createHash("sha256").update(existing.bytes).digest("hex") !== patchSha256) {
+    if (await sha256Hex(existing.bytes) !== patchSha256) {
       throw new Error("engineering_runner_patch_object_conflict");
     }
   }
