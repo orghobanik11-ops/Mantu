@@ -2,7 +2,10 @@ import type { createDatabase } from "@mantu/db";
 
 export type LearningSql = ReturnType<typeof createDatabase>["sql"];
 
-export type EngineeringQueueEnvelope = { outbox_id: string; owner_user_id: string; run_id: string; task_id: string; idempotency_key: string };
+export type EngineeringQueueEnvelope = {
+  outbox_id: string; owner_user_id: string; run_id: string; task_id: string; idempotency_key: string;
+  stage: "execute" | "runner-completed";
+};
 export type ClaimedEngineeringTask = { task_id: string; run_id: string; owner_user_id: string; lease_token: string; attempts: number; lease_expires_at: string };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -172,6 +175,54 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
   `;
   if (!rows.length) return null;
   return { task_id: String(rows[0].task_id), run_id: String(rows[0].run_id), owner_user_id: String(rows[0].owner_user_id), lease_token: String(rows[0].lease_token), attempts: Number(rows[0].attempts), lease_expires_at: String(rows[0].lease_expires_at) };
+}
+
+/** Claims the completion callback for a task whose OIDC runner evidence is verified. */
+export async function claimVerifiedEngineeringTaskForReview(
+  sql: LearningSql,
+  message: EngineeringQueueEnvelope,
+  workerId: string,
+  leaseSeconds = 300,
+): Promise<ClaimedEngineeringTask | null> {
+  const envelope = parseEngineeringQueueEnvelope(message);
+  if (envelope.stage !== "runner-completed") throw new Error("engineering_runner_review_stage_required");
+  if (typeof workerId !== "string" || !workerId.trim() || workerId.length > 128
+    || /[\\u0000-\\u001f\\u007f]/.test(workerId)) throw new Error("engineering_worker_id_invalid");
+  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) {
+    throw new Error("engineering_lease_duration_invalid");
+  }
+  const rows = await sql`
+    UPDATE learning.engineering_tasks t
+    SET status = 'reviewing',
+        worker_id = ${workerId},
+        lease_expires_at = clock_timestamp() + (${leaseSeconds}::text || ' seconds')::interval,
+        updated_at = now()
+    FROM learning.engineering_runs r
+    WHERE t.id = ${envelope.task_id}::uuid
+      AND t.run_id = ${envelope.run_id}::uuid
+      AND t.owner_user_id = ${envelope.owner_user_id}::uuid
+      AND t.lease_token IS NOT NULL
+      AND t.lease_expires_at > clock_timestamp()
+      AND t.status IN ('implementing', 'testing')
+      AND r.id = t.run_id AND r.owner_user_id = t.owner_user_id AND r.status = 'running'
+      AND EXISTS (
+        SELECT 1 FROM learning.engineering_runner_sessions s
+        WHERE s.task_id = t.id AND s.run_id = t.run_id AND s.owner_user_id = t.owner_user_id
+          AND s.status = 'verified' AND s.expires_at > clock_timestamp()
+          AND jsonb_typeof(s.signed_attestations) = 'array'
+          AND jsonb_array_length(s.signed_attestations) = 7
+      )
+    RETURNING t.id AS task_id, t.run_id, t.owner_user_id, t.lease_token, t.attempts, t.lease_expires_at
+  `;
+  if (!rows.length) return null;
+  return {
+    task_id: String(rows[0].task_id),
+    run_id: String(rows[0].run_id),
+    owner_user_id: String(rows[0].owner_user_id),
+    lease_token: String(rows[0].lease_token),
+    attempts: Number(rows[0].attempts),
+    lease_expires_at: String(rows[0].lease_expires_at),
+  };
 }
 
 /** Moves a claimed task into the isolated runner stage under its current lease. */
