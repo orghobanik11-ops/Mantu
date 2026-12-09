@@ -33,7 +33,9 @@ export function createEngineeringRunnerNeonBucket(input: {
       if (options?.onlyIf?.etagDoesNotMatch !== "*") {
         throw new Error("engineering_runner_neon_immutable_create_required");
       }
-      const digest = await crypto.subtle.digest("SHA-256", value);
+      const ownedBytes = new Uint8Array(value.byteLength);
+      ownedBytes.set(value);
+      const digest = await crypto.subtle.digest("SHA-256", ownedBytes.buffer);
       const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
       const response = await fetcher(endpoint, {
         method: "PUT",
@@ -44,7 +46,7 @@ export function createEngineeringRunnerNeonBucket(input: {
           "x-object-key": key,
           "x-content-sha256": sha256,
         },
-        body: value,
+        body: ownedBytes.buffer,
         signal: AbortSignal.timeout(30_000),
       });
       if (response.status === 409) return null;
