@@ -49,8 +49,11 @@ CREATE TABLE IF NOT EXISTS learning.engineering_runner_sessions (
       OR (
         finalize_jti IS NOT NULL
         AND evidence_bundle_sha256 IS NOT NULL
-        AND jsonb_typeof(signed_attestations) = 'array'
-        AND jsonb_array_length(signed_attestations) = 7
+        AND CASE
+          WHEN jsonb_typeof(signed_attestations) = 'array'
+            THEN jsonb_array_length(signed_attestations) = 7
+          ELSE false
+        END
         AND finalized_at IS NOT NULL
       )
     ),
