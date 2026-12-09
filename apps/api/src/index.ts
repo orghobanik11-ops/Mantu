@@ -178,7 +178,6 @@ export default {
     env: Env,
   ): Promise<void> {
     const required = env.ENGINEERING_CONSUMER_ENABLED === "true"
-      && env.ENGINEERING_DISPATCH_ENABLED === "true"
       && Boolean(env.ENGINEERING_QUEUE)
       && Boolean(env.LEARNING_DATABASE_URL)
       && Boolean(env.NEON_FILES_FUNCTION_URL)
@@ -210,12 +209,18 @@ export default {
         sql as LearningSql,
         createEngineeringRunnerR2ObjectStore(patchBucket),
       );
-      executor = createEngineeringAutonomousExecutor({
+      const autonomousExecutor = createEngineeringAutonomousExecutor({
         sql: sql as LearningSql,
         github,
         patchBucket,
         routerEnv: env as unknown as RouterEnv,
       });
+      executor = async (task, context) => {
+        if (context.stage === "execute" && env.ENGINEERING_DISPATCH_ENABLED !== "true") {
+          throw new Error("engineering_dispatch_disabled");
+        }
+        return autonomousExecutor(task, context);
+      };
     } catch {
       for (const message of batch.messages) message.retry({ delaySeconds: 60 });
       return;
