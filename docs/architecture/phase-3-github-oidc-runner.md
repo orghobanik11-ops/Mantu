@@ -1,0 +1,43 @@
+# Phase 3 — GitHub Actions OIDC runner trust model
+
+Status: OIDC claim verifier and tests are present on the Phase 3 branch; workflow finalization and Worker callback are not wired yet.
+
+## Decision
+
+Do not put a GitHub PAT, GitHub App private key, Neon S3 key, Cloudflare token, or general control secret into the test runner. Use GitHub Actions OIDC for runner-to-Worker identity, and keep the test job itself secretless.
+
+The repo was created after GitHub's immutable OIDC subject rollout date. The verifier therefore binds both the immutable repository and owner IDs, not just the mutable names:
+- repository: `orghobanik11-ops/Mantu`
+- repository ID: `1480627544`
+- owner ID: `337343749`
+- expected subject for the `mantu-engineering-runner` environment: `repo:orghobanik11-ops@337343749/Mantu@1480627544:environment:mantu-engineering-runner`
+
+The verifier also checks issuer, dedicated audience, exact workflow path on `main`, `refs/heads/main`, event type, GitHub-hosted runner, environment, workflow SHA, run ID and attempt. It uses GitHub's published OIDC JWKS and rejects malformed, expired, mismatched, or unverifiable tokens.
+
+## Intended workflow separation
+
+1. **Claim/control job:** trusted workflow code only; obtains OIDC and asks the Worker for one eligible task. It does not execute repository code or receive provider, DB, storage, or write credentials.
+2. **Test job:** checks out the exact base SHA, applies a task patch supplied by the Worker, and runs the fixed validation allowlist. It has read-only repository permissions, no OIDC permission, and no secrets.
+3. **Evidence finalizer:** runs only after successful tests; obtains a fresh OIDC token, submits the evidence bundle, and lets the Worker verify the run/task binding, persist the immutable artifact, and sign attestations with a Worker-held private key.
+4. **Branch commit job:** separate and only after Reviewer approval; receives a narrowly scoped, short-lived `GITHUB_TOKEN` with `contents: write`, fetches the approved patch again from the Worker, and writes only to the dedicated `mantu/engineering/<run-id>` branch. It never executes the candidate code.
+
+The Worker remains the source of truth for task leases, budgets, patch digests, reviewer decisions, artifact manifests, and attestation signatures. The GitHub OIDC token proves which trusted workflow run is calling; it does not itself prove tests passed. The finalizer can only run after the GitHub job dependency succeeds.
+
+## Trigger strategy
+
+For the first no-GitHub-App version, use a GitHub Actions scheduled poller plus manual `workflow_dispatch`. The Worker exposes a claim endpoint and records the GitHub run ID/attempt against the task lease. A poller can run no more frequently than every five minutes, and GitHub documents that scheduled runs may be delayed or dropped during high load. If that latency becomes unacceptable, add a GitHub App dispatcher later rather than a long-lived personal access token.
+
+## Release gates
+
+- OIDC verifier unit tests must pass.
+- A real workflow run from `main` must present the expected immutable subject and environment claims.
+- Worker must reject PR tokens, fork tokens, other workflows, other branches, wrong repository IDs, wrong environment, stale run attempts, and replayed `jti` values.
+- Test job must have no `id-token: write`, no write token, and no secrets.
+- Evidence finalizer must be a separate job with no checkout of candidate code.
+- The Worker must sign Ed25519 attestations itself; the runner never receives the signing private key.
+- Branch commit must be a separate Reviewer-gated job with only `contents: write` and no test execution.
+
+## References
+
+- GitHub OIDC token claims and immutable subject format: https://docs.github.com/en/actions/concepts/security/openid-connect-token-claims
+- GitHub scheduled workflow limits and delayed runs: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
