@@ -124,7 +124,7 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - name: Require trusted workflow ref
         if: github.event_name == 'workflow_dispatch'
@@ -357,7 +357,7 @@ jobs:
       actions: read
       contents: read
       id-token: write
-    timeout-minutes: 10
+    timeout-minutes: 3
     container:
       image: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
     steps:
