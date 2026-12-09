@@ -537,7 +537,9 @@ export async function loadEngineeringTaskSpecification(
     LIMIT 1
   `;
   if (rows.length !== 1 || typeof rows[0].title !== "string"
-    || typeof rows[0].instructions !== "string") {
+    || !rows[0].title.trim() || rows[0].title.length > 200
+    || typeof rows[0].instructions !== "string" || !rows[0].instructions.trim()
+    || rows[0].instructions.length > 12_000) {
     throw new Error("engineering_task_specification_not_found");
   }
   let acceptanceCriteria: unknown = rows[0].acceptance_criteria;
