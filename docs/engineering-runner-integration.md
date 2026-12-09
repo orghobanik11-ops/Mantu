@@ -16,6 +16,21 @@ A second Worker endpoint, `POST /engineering/runner/artifacts/capability/oidc`, 
 
 **Manual-dispatch prerequisites:** create/use the GitHub Environment `mantu-engineering-runner` and set the repository Actions variable `MANTU_ENGINEERING_API_URL` to the HTTPS origin of the isolated staging Worker. The staging Worker must first contain the matching API code and have its Learning DB, Neon object-storage service token, and upload HMAC secret configured. Do not point this variable at production while validating Phase 3. The OIDC claim job is intentionally fail-closed when the variable or staging dependencies are absent.
 
+### Required staging-only configuration before a live dispatch
+
+The Worker-side GitHub App client now creates repository-restricted installation tokens for three separate operations: Actions workflow dispatch (`actions: write`), engineering branch writes (`contents: write`), and draft PR creation (`contents: read`, `pull_requests: write`). Tokens are minted only inside the Worker, restricted to repository ID `1480627544`, cached only by permission set, and never passed to the runner. Configure a dedicated GitHub App installed only on `orghobanik11-ops/Mantu`, then store `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, and `GITHUB_APP_PRIVATE_KEY` as Worker secrets. Do not use a broad personal access token.
+
+The isolated staging Worker still needs the following bindings/secrets before the manual OIDC workflow can run end to end:
+
+- `LEARNING_DATABASE_URL` pointing to the isolated branch that contains the `learning.engineering_runs`, `learning.engineering_tasks`, and runner-session schema. Do not assume the existing `DATABASE_URL` is the same database.
+- `ENGINEERING_EVIDENCE_SERVICE_TOKEN` for the Worker-only Neon object-storage service.
+- `ENGINEERING_UPLOAD_HMAC_SECRET` (at least 32 random characters) for one-object, short-lived upload capabilities.
+- `ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY` (base64 PKCS#8 Ed25519 private key) and `ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY` (base64 raw Ed25519 public key).
+- A GitHub Actions repository variable `MANTU_ENGINEERING_API_URL` set to the staging Worker HTTPS origin, plus the GitHub Environment `mantu-engineering-runner`.
+- The `ENGINEERING_QUEUE` binding and a queue consumer only after the reviewed executor and callback/lease lifecycle are wired.
+
+Read-only Cloudflare inspection on 2026-12-09 found that the existing staging Worker currently has only the database/provider secrets, has `ENGINEERING_DISPATCH_ENABLED=false`, and does not have the Learning DB, evidence-service, upload-HMAC, runner-attestation, or GitHub App bindings. The `mantu-engineering` queue exists but has zero consumers. Therefore the OIDC claim/upload/finalize workflow is implemented in source and tested, but cannot yet be run against the live staging Worker without the above configuration and a staging deployment. No production secrets or production deployments were changed.
+
 This is still not a live autonomous engineering consumer. The queue consumer is not wired, the scheduled outbox dispatcher remains gated, and the workflow is not yet dispatched from the durable queue. The signed attestation set is now persisted on the runner session, but it is not yet consumed by the feature-branch executor/reviewer pipeline. GitHub App branch/PR writes are implemented as a scoped client but are not yet wired into the queue consumer or configured with an installed App. Keep `ENGINEERING_CONSUMER_WIRED = false` and the dispatch gate closed until the remaining end-to-end path and staging concurrency tests pass.
 
 ## Task-count budget invariant
