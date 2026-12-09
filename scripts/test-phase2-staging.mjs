@@ -124,6 +124,21 @@ for (const [signal, exitCode] of [["SIGINT", 130], ["SIGTERM", 143]]) {
 
 await createStagingSession();
 console.log("Created an isolated Neon Auth staging user and obtained its short-lived JWT.");
+const chatSmoke = await api("/chat", {
+  method: "POST",
+  body: JSON.stringify({ message: "Reply with exactly MANTU_STAGING_CHAT_OK" }),
+});
+if (!chatSmoke.conversation_id || !chatSmoke.message?.content?.includes("MANTU_STAGING_CHAT_OK")) {
+  throw new Error("Direct chat smoke test failed to return the expected response.");
+}
+const chatHistory = await api(`/conversations/${chatSmoke.conversation_id}/messages`);
+if (!Array.isArray(chatHistory.messages)
+  || !chatHistory.messages.some(message => message.role === "user")
+  || !chatHistory.messages.some(message => message.role === "assistant")) {
+  throw new Error("Direct chat history was not persisted.");
+}
+console.log("Direct chat and conversation history passed.");
+
 
 try {
   const providerCheck = await api("/providers/verify", { method: "POST" });
