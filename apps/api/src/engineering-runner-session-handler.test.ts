@@ -29,7 +29,8 @@ const claim = {
   patchCheckpoint: {
     baseHeadSha: "c".repeat(40),
     patchSha256: "d".repeat(64),
-    patchObjectKey: `runner-patches/${runId}/${taskId}/${"d".repeat(64)}.json`,
+    patchObjectSha256: "e".repeat(64),
+    patchObjectKey: `runner-patches/${runId}/${taskId}/${"e".repeat(64)}.json`,
     patchCount: 1,
     changedFiles: ["apps/api/src/example.ts"],
     createdAt: "2026-12-09T12:00:00.000Z",
