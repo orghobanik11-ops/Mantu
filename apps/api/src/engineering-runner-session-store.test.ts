@@ -6,6 +6,7 @@ import {
   loadEngineeringRunnerSessionForFinalization,
 } from "./engineering-runner-session-store.js";
 import type { VerifiedEngineeringRunnerIdentity } from "./engineering-runner-oidc.js";
+import { ENGINEERING_REQUIRED_RUNNER_COMMANDS } from "./engineering-runner-attestation.js";
 
 const runId = "11111111-1111-4111-8111-111111111111";
 const taskId = "22222222-2222-4222-8222-222222222222";
@@ -140,17 +141,21 @@ describe("OIDC-bound engineering runner sessions", () => {
   });
 
   it("begins and completes finalization idempotently", async () => {
+    const signedAttestations = ENGINEERING_REQUIRED_RUNNER_COMMANDS.map((command, index) => ({
+      payload: { command, attestationId: `66666666-6666-4666-8666-${String(index + 1).padStart(12, "0")}` },
+      signature: "trusted-signature",
+    })) as any;
     const beginSql = vi.fn() as any;
     beginSql.mockResolvedValueOnce([{ id: sessionId, finalize_jti: identity.jti }]);
     const begun = await beginEngineeringRunnerSessionFinalization(beginSql, sessionId, identity, evidenceSha256);
     expect(begun.alreadyVerified).toBe(false);
 
     const completeSql = vi.fn(async () => [{ id: sessionId }]) as any;
-    await expect(completeEngineeringRunnerSessionFinalization(completeSql, sessionId, identity, evidenceSha256)).resolves.toBeUndefined();
+    await expect(completeEngineeringRunnerSessionFinalization(completeSql, sessionId, identity, evidenceSha256, signedAttestations)).resolves.toBeUndefined();
 
     const retrySql = vi.fn() as any;
     retrySql.mockResolvedValueOnce([]);
-    retrySql.mockResolvedValueOnce([{ status: "verified", evidence_bundle_sha256: evidenceSha256, finalize_jti: identity.jti }]);
+    retrySql.mockResolvedValueOnce([{ status: "verified", evidence_bundle_sha256: evidenceSha256, finalize_jti: identity.jti, signed_attestations: signedAttestations }]);
     const retry = await beginEngineeringRunnerSessionFinalization(retrySql, sessionId, identity, evidenceSha256);
     expect(retry.alreadyVerified).toBe(true);
   });
