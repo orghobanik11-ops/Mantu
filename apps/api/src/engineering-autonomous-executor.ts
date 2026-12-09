@@ -3,7 +3,7 @@ import {
   evaluateEngineeringIndependentReview,
   type EngineeringReviewEvidence,
 } from "./engineering-review-gate.js";
-import { commitEngineeringPatchesToBranch } from "./engineering-github-executor.js";
+import { commitEngineeringPatchesToBranch, type EngineeringGitHubRepositoryAdapter } from "./engineering-github-executor.js";
 import { createEngineeringRunnerDispatchExecutor } from "./engineering-consumer.js";
 import { executeAndPersistEngineeringReviews } from "./engineering-review-executor.js";
 import {
@@ -19,7 +19,6 @@ import {
 } from "./engineering-worker.js";
 import type { EngineeringExecutionContext, EngineeringTaskExecutor } from "./engineering-consumer.js";
 import type { EngineeringGitHubRunnerDispatcher } from "./engineering-runner-dispatch.js";
-import type { EngineeringGitHubRepositoryAdapter } from "./engineering-github-adapter.js";
 
 export type EngineeringAutonomousGitHubClient = EngineeringGitHubRunnerDispatcher & {
   createRepositoryAdapter(): Promise<EngineeringGitHubRepositoryAdapter>;
