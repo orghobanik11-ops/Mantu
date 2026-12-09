@@ -30,7 +30,7 @@ async function keys() {
 describe("Worker-side engineering runner attestation signer", () => {
   it("signs the canonical payload and verifies against the matching public key", async () => {
     const keyPair = await keys();
-    const signed = await signEngineeringRunnerAttestation(payload, keyPair.privateKey);
+    const signed = await signEngineeringRunnerAttestation(payload, keyPair.privateKey, Date.parse(payload.issuedAt) + 1);
     const verified = await verifyEngineeringRunnerAttestation(signed, {
       runId: payload.runId,
       taskId: payload.taskId,
@@ -44,7 +44,7 @@ describe("Worker-side engineering runner attestation signer", () => {
 
   it("rejects tampered payloads and malformed signing keys", async () => {
     const keyPair = await keys();
-    const signed = await signEngineeringRunnerAttestation(payload, keyPair.privateKey);
+    const signed = await signEngineeringRunnerAttestation(payload, keyPair.privateKey, Date.parse(payload.issuedAt) + 1);
     const tampered = { ...signed, payload: { ...signed.payload, command: "rm -rf /" } };
     await expect(verifyEngineeringRunnerAttestation(tampered, {
       runId: payload.runId,
@@ -58,11 +58,11 @@ describe("Worker-side engineering runner attestation signer", () => {
 
   it("rejects invalid evidence command and expiry windows before signing", async () => {
     const keyPair = await keys();
-    await expect(signEngineeringRunnerAttestation({ ...payload, command: "echo unsafe" }, keyPair.privateKey))
+    await expect(signEngineeringRunnerAttestation({ ...payload, command: "echo unsafe" }, keyPair.privateKey, Date.parse(payload.issuedAt) + 1))
       .rejects.toThrow("attestation_payload_invalid");
     await expect(signEngineeringRunnerAttestation({
       ...payload,
       expiresAt: "2026-12-09T12:30:00.000Z",
-    }, keyPair.privateKey)).rejects.toThrow("attestation_time_invalid");
+    }, keyPair.privateKey, Date.parse(payload.issuedAt) + 1)).rejects.toThrow("attestation_time_invalid");
   });
 });
