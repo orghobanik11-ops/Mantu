@@ -27,7 +27,7 @@ describe("Engineering runner Neon object-storage adapter", () => {
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer " + token);
     expect(new Headers(init?.headers).get("x-object-key")).toBe(key);
     expect(new Headers(init?.headers).get("x-content-sha256")).toBe(
-      "d8b1f8e3b4f7c7d47a1c6ef9e5d47f0e9e9f8f6a2e5e4d9c3e4d8d5c2a6c4a2a",
+      "762eae78c6f230f3e1ebea889e8e57ef06b80a5cf3a062e19a6dd569dbe772f9",
     );
   });
 
