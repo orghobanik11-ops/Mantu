@@ -46,7 +46,7 @@ jobs:
       - name: Verify security contract
         run: node scripts/validate-engineering-runner-workflow.mjs
       - name: Test task-scoped patch application
-        run: node --test scripts/apply-engineering-runner-patch.test.mjs
+        run: node --test scripts/apply-engineering-runner-patch.node-test.mjs
 
   runner-session-claim:
     if: github.event_name == 'workflow_dispatch'
@@ -168,7 +168,7 @@ jobs:
       - name: Test task-scoped patch application
         id: patch_tests
         if: github.event_name == 'workflow_dispatch'
-        run: node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.test.mjs
+        run: node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs
 
       - name: Apply only the claimed task patch set
         id: patch_apply
@@ -275,7 +275,7 @@ jobs:
             ["npm run build --workspace @mantu/web", process.env.WEB_BUILD],
             ["npm run typecheck --workspace @mantu/learning-core", process.env.LEARNING_TYPECHECK],
             ["npm test", process.env.FULL_TESTS],
-            ["node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.test.mjs", process.env.PATCH_HELPER_TESTS],
+            ["node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs", process.env.PATCH_HELPER_TESTS],
             ["apply task-bound patch set", process.env.PATCH_APPLY],
           ];
           const outcomes = Object.fromEntries(commands.map(([command, outcome]) => [command, outcome ?? "unknown"]));
