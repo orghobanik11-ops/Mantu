@@ -32,6 +32,8 @@ type Env = {
   LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   ENGINEERING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   ENGINEERING_EVIDENCE_SERVICE_TOKEN?: string;
+  ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY?: string;
+  ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY?: string;
   ENGINEERING_UPLOAD_HMAC_SECRET?: string;
   ENGINEERING_RUNNER_CONTROL_SECRET?: string;
   ENGINEERING_DISPATCH_ENABLED?: string;
