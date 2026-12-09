@@ -53,6 +53,7 @@ export async function verifyEngineeringRunnerOidcToken(
     const repositoryOwnerId = nonEmptyString(payload.repository_owner_id);
     const workflowRef = nonEmptyString(payload.workflow_ref);
     const workflowSha = nonEmptyString(payload.workflow_sha);
+    const sourceSha = nonEmptyString(payload.sha);
     const ref = nonEmptyString(payload.ref);
     const eventName = nonEmptyString(payload.event_name);
     const environment = nonEmptyString(payload.environment);
@@ -71,6 +72,7 @@ export async function verifyEngineeringRunnerOidcToken(
       || environment !== "mantu-engineering-runner"
       || runnerEnvironment !== "github-hosted"
       || !workflowSha || !SHA40.test(workflowSha)
+      || !sourceSha || !SHA40.test(sourceSha) || sourceSha !== workflowSha
       || !Number.isSafeInteger(runId) || runId < 1
       || !Number.isSafeInteger(runAttempt) || runAttempt < 1
       || !actor) {
