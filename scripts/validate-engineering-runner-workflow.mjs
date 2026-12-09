@@ -38,6 +38,12 @@ const required = [
   "ENGINEERING_RUNNER_CLAIM_B64",
   "node --test scripts/apply-engineering-runner-patch.node-test.mjs",
   "node .mantu-runner-tools/scripts/apply-engineering-runner-patch.mjs",
+  "runner-evidence-upload:",
+  "actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0",
+  "ENGINEERING_SESSION_ID",
+  "/engineering/runner/artifacts/capability/oidc",
+  "runner-evidence/",
+  "actions: read",
 ];
 for (const value of required) {
   if (!source.includes(value)) throw new Error(`engineering_runner_workflow_contract_missing:${value}`);
@@ -45,22 +51,31 @@ for (const value of required) {
 if (/\$\{\{\s*secrets\./i.test(source)) {
   throw new Error("engineering_runner_workflow_must_not_receive_secrets");
 }
-const oidcPermissionCount = (source.match(/id-token:\s*write/g) ?? []).length;
+const oidcPermissionCount = (source.match(/id-token:\\s*write/g) ?? []).length;
 const claimJobStart = source.indexOf("  runner-session-claim:");
 const validationJobStart = source.indexOf("  isolated-validation:");
+const uploadJobStart = source.indexOf("  runner-evidence-upload:");
 const claimJob = claimJobStart >= 0 && validationJobStart > claimJobStart
   ? source.slice(claimJobStart, validationJobStart)
   : "";
-if (oidcPermissionCount !== 1 || !claimJob.includes("id-token: write")
-  || !claimJob.includes("environment:\n      name: mantu-engineering-runner")
+const validationJob = validationJobStart >= 0 && uploadJobStart > validationJobStart
+  ? source.slice(validationJobStart, uploadJobStart)
+  : "";
+const uploadJob = uploadJobStart >= 0 ? source.slice(uploadJobStart) : "";
+const hasOidcEnvironment = (job) => job.includes("environment:\\n      name: mantu-engineering-runner")
+  && job.includes("id-token: write");
+if (oidcPermissionCount !== 2 || !hasOidcEnvironment(claimJob) || !hasOidcEnvironment(uploadJob)
   || source.slice(0, claimJobStart).includes("id-token: write")
-  || source.slice(validationJobStart).includes("id-token: write")) {
-  throw new Error("engineering_runner_oidc_permission_must_be_scoped_to_claim_job");
+  || validationJob.includes("id-token: write")) {
+  throw new Error("engineering_runner_oidc_permission_must_be_scoped_to_trusted_control_jobs");
 }
 if (!claimJob.includes("ACTIONS_ID_TOKEN_REQUEST_URL") || !claimJob.includes("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
   || !claimJob.includes('tokenUrl.searchParams.set("audience", "mantu-engineering-runner")')
-  || !claimJob.includes("/engineering/runner/session/claim")) {
-  throw new Error("engineering_runner_oidc_claim_exchange_missing");
+  || !claimJob.includes("/engineering/runner/session/claim")
+  || !uploadJob.includes("ACTIONS_ID_TOKEN_REQUEST_URL")
+  || !uploadJob.includes("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+  || !uploadJob.includes("/engineering/runner/artifacts/capability/oidc")) {
+  throw new Error("engineering_runner_oidc_exchange_or_upload_missing");
 }
 const actionRefs = [...source.matchAll(/^\s*uses:\s*[^@\s]+@([^\s#]+).*$/gm)];
 if (actionRefs.length < 3 || actionRefs.some((match) => !/^[a-f0-9]{40}$/i.test(match[1]))) {
