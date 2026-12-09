@@ -7,6 +7,7 @@ import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { handleEngineeringRunnerUpload } from "./engineering-runner-upload-handler.js";
 import { handleEngineeringRunnerCapabilityRequest } from "./engineering-runner-capability-handler.js";
+import { handleEngineeringRunnerOidcCapabilityRequest } from "./engineering-runner-oidc-capability-handler.js";
 import { handleEngineeringRunnerSessionClaim } from "./engineering-runner-session-handler.js";
 import { createEngineeringRunnerNeonBucket } from "./engineering-runner-neon-storage.js";
 import type { LearningSql } from "./engineering-worker.js";
@@ -178,6 +179,23 @@ export default {
         });
       } catch {
         return json({ error: "engineering_runner_session_claim_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/engineering/runner/artifacts/capability/oidc") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
+      if (!env.ENGINEERING_UPLOAD_HMAC_SECRET || env.ENGINEERING_UPLOAD_HMAC_SECRET.length < 32) {
+        return json({ error: "engineering_upload_secret_not_configured" }, 503);
+      }
+      try {
+        const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
+        return await handleEngineeringRunnerOidcCapabilityRequest(request, {
+          sql: sql as LearningSql,
+          uploadHmacSecret: env.ENGINEERING_UPLOAD_HMAC_SECRET,
+        });
+      } catch {
+        return json({ error: "engineering_oidc_capability_unavailable" }, 503);
       }
     }
 
