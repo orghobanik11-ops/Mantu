@@ -1,12 +1,12 @@
 # Phase 3 runner decision — budget-first execution
 
-Status: proposed implementation decision for Phase 3.1; validate in CI before enabling queue dispatch.
+Status: implementation in progress. The secretless PR runner smoke test passed on an earlier commit; latest Neon evidence gateway changes are awaiting a fresh CI run. No queue dispatch is enabled.
 
 Date: 2026-12-09
 
 ## Decision
 
-Use a standard GitHub-hosted Ubuntu Actions runner as the first disposable task-validation environment for Montu's public repository. Keep the existing Cloudflare Worker as the browser-facing API/control plane and Neon as the durable task/run store.
+Use a standard GitHub-hosted Ubuntu Actions runner with a digest-pinned Node container as the first disposable task-validation environment for Montu's public repository. Pin the host label to `ubuntu-24.04`, the container to `node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844`, and record host image, Node, and npm versions in the evidence manifest. Keep the existing Cloudflare Worker as the browser-facing API/control plane and Neon as the durable task/run store.
 
 Do not provision a dedicated VM, always-on worker, or paid Cloudflare Container for the first milestone. Revisit Cloudflare Containers only if the task workload requires capabilities or resource limits that Actions cannot safely provide.
 
@@ -25,7 +25,7 @@ Official references:
 
 ## Trust boundaries and non-negotiable controls
 
-1. The runner workflow is dispatched from the trusted default branch; it checks out only an exact, validated 40-character commit SHA.
+1. Production `workflow_dispatch` is accepted only from the trusted `main` workflow ref and checks out only an exact 40-character SHA that is the current head of `main` or a dedicated `mantu/engineering/<run-id>` branch. Pull-request CI runs a separate secretless validation mode and its output is never trusted.
 2. The runner receives no provider API keys, database credentials, Cloudflare token, GitHub App private key, or write-capable token.
 3. Workflow permissions are read-only (contents: read); checkout credential persistence is disabled.
 4. No arbitrary shell command, package script, branch name, or test command is accepted as workflow input.
@@ -48,8 +48,9 @@ Consider Cloudflare Containers or another dedicated sandbox only when measured w
 
 ## Acceptance gates
 
-- Workflow dispatch rejects malformed UUIDs and non-hex commit IDs.
-- Workflow can validate an exact commit using only read-only permissions and no secrets.
+- PR CI parses the workflow YAML and checks its static security contract.
+- Workflow checks out an exact commit using only read-only permissions and no secrets.
+- The runner container image is pinned by full immutable digest; host OS image version and toolchain versions are recorded.
 - Runner timeout and failure are visible in the job result.
 - Evidence artifacts are scoped to run/task and have short retention.
 - Control plane independently verifies evidence bytes and metadata before accepting it.
