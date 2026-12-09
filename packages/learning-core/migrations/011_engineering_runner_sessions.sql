@@ -17,54 +17,13 @@ CREATE TABLE IF NOT EXISTS learning.engineering_runner_sessions (
   status text NOT NULL DEFAULT 'claimed'
     CHECK (status IN ('claimed', 'running', 'finalizing', 'verified', 'failed', 'expired')),
   evidence_bundle_sha256 text
-    CHECK (evidence_bundle_sha256 IS NULL OR evidence_bundle_sha256 ~ '^[a-fA-F0-9]{64} timestamptz NOT NULL,
-  finalized_at timestamptz,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-
-  CONSTRAINT engineering_runner_sessions_run_owner_fkey
-    FOREIGN KEY (run_id, owner_user_id)
-    REFERENCES learning.engineering_runs(id, owner_user_id) ON DELETE CASCADE,
-  CONSTRAINT engineering_runner_sessions_task_run_owner_fkey
-    FOREIGN KEY (task_id, run_id, owner_user_id)
-    REFERENCES learning.engineering_tasks(id, run_id, owner_user_id) ON DELETE CASCADE,
-  CONSTRAINT engineering_runner_sessions_run_attempt_key
-    UNIQUE (github_run_id, github_run_attempt),
-  CONSTRAINT engineering_runner_sessions_claim_jti_key
-    UNIQUE (claim_jti),
-  CONSTRAINT engineering_runner_sessions_finalize_jti_key
-    UNIQUE (finalize_jti),
-  CONSTRAINT engineering_runner_sessions_expiry_check
-    CHECK (expires_at > created_at AND expires_at <= created_at + interval '15 minutes'),
-  CONSTRAINT engineering_runner_sessions_finalized_check
-    CHECK (
-      (status = 'verified'
-        AND finalize_jti IS NOT NULL
-        AND evidence_bundle_sha256 IS NOT NULL
-        AND jsonb_array_length(signed_attestations) = 7
-        AND finalized_at IS NOT NULL)
-      OR status <> 'verified'
-    ),
-  CONSTRAINT engineering_runner_sessions_finalizing_check
-    CHECK (
-      status <> 'finalizing'
-      OR (finalize_jti IS NOT NULL AND evidence_bundle_sha256 IS NOT NULL AND finalized_at IS NULL)
-    )
-);
-
-CREATE INDEX IF NOT EXISTS engineering_runner_sessions_status_expiry_idx
-  ON learning.engineering_runner_sessions(status, expires_at);
-
-CREATE INDEX IF NOT EXISTS engineering_runner_sessions_task_idx
-  ON learning.engineering_runner_sessions(run_id, task_id, created_at DESC);
-
-REVOKE ALL ON TABLE learning.engineering_runner_sessions FROM PUBLIC;
-GRANT SELECT, INSERT, UPDATE ON TABLE learning.engineering_runner_sessions TO mantu_app;
-
-COMMIT;
-),
+    CHECK (evidence_bundle_sha256 IS NULL OR evidence_bundle_sha256 ~ '^[a-fA-F0-9]{64}$'),
   signed_attestations jsonb NOT NULL DEFAULT '[]'::jsonb
-    CHECK (jsonb_typeof(signed_attestations) = 'array' AND jsonb_array_length(signed_attestations) <= 20),
+    CHECK (CASE
+      WHEN jsonb_typeof(signed_attestations) = 'array'
+        THEN jsonb_array_length(signed_attestations) <= 20
+      ELSE false
+    END),
   expires_at timestamptz NOT NULL,
   finalized_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -86,11 +45,14 @@ COMMIT;
     CHECK (expires_at > created_at AND expires_at <= created_at + interval '15 minutes'),
   CONSTRAINT engineering_runner_sessions_finalized_check
     CHECK (
-      (status = 'verified'
-        AND finalize_jti IS NOT NULL
+      status <> 'verified'
+      OR (
+        finalize_jti IS NOT NULL
         AND evidence_bundle_sha256 IS NOT NULL
-        AND finalized_at IS NOT NULL)
-      OR status <> 'verified'
+        AND jsonb_typeof(signed_attestations) = 'array'
+        AND jsonb_array_length(signed_attestations) = 7
+        AND finalized_at IS NOT NULL
+      )
     ),
   CONSTRAINT engineering_runner_sessions_finalizing_check
     CHECK (
