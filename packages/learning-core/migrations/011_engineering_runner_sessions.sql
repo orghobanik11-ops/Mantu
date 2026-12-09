@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS learning.engineering_runner_sessions (
   CONSTRAINT engineering_runner_sessions_finalize_jti_key
     UNIQUE (finalize_jti),
   CONSTRAINT engineering_runner_sessions_expiry_check
-    CHECK (expires_at > created_at AND expires_at <= created_at + interval '15 minutes'),
+    CHECK (expires_at > created_at AND expires_at <= created_at + interval '30 minutes'),
   CONSTRAINT engineering_runner_sessions_finalized_check
     CHECK (
       status <> 'verified'
