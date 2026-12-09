@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { claimEngineeringTask, claimVerifiedEngineeringTaskForReview, completeEngineeringTask, parseEngineeringQueueEnvelope, recordEngineeringProviderUsage, renewEngineeringTaskLease, retryEngineeringTask, saveEngineeringCheckpoint, startEngineeringTaskImplementation } from "./engineering-worker.js";
+import { claimEngineeringTask, claimVerifiedEngineeringTaskForReview, completeEngineeringTask, loadEngineeringTaskSpecification, parseEngineeringQueueEnvelope, recordEngineeringProviderUsage, renewEngineeringTaskLease, retryEngineeringTask, saveEngineeringCheckpoint, startEngineeringTaskImplementation } from "./engineering-worker.js";
 
 const envelope = {
   outbox_id: "12", owner_user_id: "11111111-1111-4111-8111-111111111111",
@@ -275,5 +275,21 @@ describe("claimVerifiedEngineeringTaskForReview", () => {
     await expect(claimVerifiedEngineeringTaskForReview(sql, envelope, "review-worker"))
       .rejects.toThrow("engineering_runner_review_stage_required");
     expect(sql).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("loadEngineeringTaskSpecification", () => {
+  it("loads title, instructions, and bounded acceptance criteria under a live lease", async () => {
+    const sql = mockSql([[{ title: "Implement feature", instructions: "Update the API safely", acceptance_criteria: ["Add tests", "Keep owner isolation"] }]]);
+    await expect(loadEngineeringTaskSpecification(sql, { ...lease, run_id: envelope.run_id }))
+      .resolves.toEqual({ title: "Implement feature", instructions: "Update the API safely", acceptanceCriteria: ["Add tests", "Keep owner isolation"] });
+    expect(sql.mock.calls[0][0].join("")).toContain("lease_expires_at > clock_timestamp()");
+  });
+
+  it("rejects malformed acceptance criteria", async () => {
+    const sql = mockSql([[{ title: "Task", instructions: "Instructions", acceptance_criteria: ["ok", ""] }]]);
+    await expect(loadEngineeringTaskSpecification(sql, { ...lease, run_id: envelope.run_id }))
+      .rejects.toThrow("engineering_task_acceptance_criteria_invalid");
   });
 });
