@@ -5,6 +5,7 @@ const source = readFileSync(path, "utf8");
 const required = [
   "contents: read",
   "persist-credentials: false",
+  "git config --global --add safe.directory \"$GITHUB_WORKSPACE\"",
   "target_ref:",
   "git ls-remote --exit-code origin refs/heads/$TARGET_REF",
   "mantu\\/engineering\\/",
