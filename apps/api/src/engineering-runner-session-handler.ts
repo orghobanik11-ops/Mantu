@@ -126,7 +126,7 @@ export async function handleEngineeringRunnerSessionClaim(
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "engineering_runner_claim_failed";
-    const conflict = /not_found|not_active|lease_(?:expired|lost|invalid)|session_conflict|patch_(?:key_mismatch|digest_mismatch|object_missing|object_conflict|manifest_mismatch)/.test(message);
+    const conflict = /not_found|not_active|lease_(?:expired|lost|invalid)|session_conflict|patch_(?:key_mismatch|digest_mismatch|object_digest_mismatch|canonical_digest_mismatch|object_missing|object_conflict|manifest_mismatch)/.test(message);
     return json({ error: message.startsWith("engineering_runner_") ? message : "engineering_runner_claim_failed" }, conflict ? 409 : 503);
   }
 }
