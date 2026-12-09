@@ -155,6 +155,19 @@ if (!migration.startsWith("BEGIN;\n") || !migration.endsWith("COMMIT;\n")
   throw new Error("engineering_runner_migration_sql_structure_invalid");
 }
 
+const ttlMigrationPath = "packages/learning-core/migrations/013_engineering_runner_session_ttl.sql";
+const ttlMigration = readFileSync(ttlMigrationPath, "utf8");
+if (!ttlMigration.includes("interval '30 minutes'")
+  || !ttlMigration.includes("engineering_runner_sessions_expiry_check")) {
+  throw new Error("engineering_runner_session_ttl_migration_contract_missing");
+}
+const workerSource = readFileSync("apps/api/src/engineering-worker.ts", "utf8");
+const sessionStoreSource = readFileSync("apps/api/src/engineering-runner-session-store.ts", "utf8");
+if (!workerSource.includes("leaseSeconds > 1800")
+  || !sessionStoreSource.includes("interval '30 minutes'")) {
+  throw new Error("engineering_runner_lease_window_contract_missing");
+}
+
 const signedMigrationPath = "packages/learning-core/migrations/012_engineering_runner_signed_attestations.sql";
 const signedMigration = readFileSync(signedMigrationPath, "utf8");
 const requiredSignedMigration = [
