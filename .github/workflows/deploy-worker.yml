@@ -78,11 +78,11 @@ jobs:
             const engineering = queues.get("mantu-engineering");
             if (!tasks || !dlq || !engineering) throw new Error("A required platform queue is missing");
             const hasProducer = queue => (queue.producers || []).some(p => p.type === "worker" && p.script === "mantu");
-            const hasConsumer = queue => (queue.consumers || []).some(c => c.type === "worker" && c.script_name === "mantu");
+            const hasConsumer = queue => (queue.consumers || []).some(c => c.type === "worker" && (c.script_name ?? c.script) === "mantu");
             if (!hasProducer(tasks) || !hasConsumer(tasks) || !hasConsumer(dlq)) throw new Error("Mantu task queue producer/consumer is not bound");
             if (!hasProducer(engineering)) throw new Error("Mantu Engineering queue producer is not bound");
             const learning = queues.get("mantu-learning");
-            if (learning && ((learning.producers || []).some(p => p.script === "mantu") || (learning.consumers || []).some(c => c.script_name === "mantu"))) {
+            if (learning && ((learning.producers || []).some(p => p.script === "mantu") || (learning.consumers || []).some(c => (c.script_name ?? c.script) === "mantu"))) {
               throw new Error("Learning Master queue must remain separate from the platform release");
             }
             console.log("Production platform queues are connected; Learning Master remains unbound.");
