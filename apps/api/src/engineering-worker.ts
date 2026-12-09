@@ -174,6 +174,31 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
   return { task_id: String(rows[0].task_id), run_id: String(rows[0].run_id), owner_user_id: String(rows[0].owner_user_id), lease_token: String(rows[0].lease_token), attempts: Number(rows[0].attempts), lease_expires_at: String(rows[0].lease_expires_at) };
 }
 
+/** Moves a claimed task into the isolated runner stage under its current lease. */
+export async function startEngineeringTaskImplementation(
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
+): Promise<boolean> {
+  validateLeaseIdentity(task);
+  if (!UUID_RE.test(task.run_id)) throw new Error("engineering_lease_run_identity_invalid");
+  const rows = await sql`
+    UPDATE learning.engineering_tasks t
+    SET status = 'implementing', updated_at = now()
+    WHERE t.id = ${task.task_id}::uuid
+      AND t.run_id = ${task.run_id}::uuid
+      AND t.owner_user_id = ${task.owner_user_id}::uuid
+      AND t.lease_token = ${task.lease_token}::uuid
+      AND t.lease_expires_at > clock_timestamp()
+      AND t.status IN ('claimed', 'implementing')
+      AND EXISTS (
+        SELECT 1 FROM learning.engineering_runs r
+        WHERE r.id = t.run_id AND r.owner_user_id = t.owner_user_id AND r.status = 'running'
+      )
+    RETURNING t.id
+  `;
+  return rows.length > 0;
+}
+
 /** Extends a lease only while the current worker still owns an unexpired lease. */
 export async function renewEngineeringTaskLease(sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, leaseSeconds = 300): Promise<boolean> {
   validateLeaseIdentity(task);
