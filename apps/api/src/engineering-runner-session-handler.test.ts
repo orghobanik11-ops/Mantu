@@ -60,6 +60,8 @@ describe("Engineering runner OIDC claim handler", () => {
     const response = await handleEngineeringRunnerSessionClaim(request({ runId, taskId }), {
       sql: vi.fn() as any,
       bucket: {} as any,
+      completionQueueConfigured: true,
+      reviewConsumerEnabled: true,
       verifyToken: vi.fn(async () => identity) as any,
       claimSession: claimSession as any,
       readPatch: readPatch as any,
@@ -74,6 +76,16 @@ describe("Engineering runner OIDC claim handler", () => {
     });
     expect(claimSession).toHaveBeenCalledOnce();
     expect(readPatch).toHaveBeenCalledOnce();
+  });
+
+  it("fails closed until the review queue is configured and enabled", async () => {
+    const response = await handleEngineeringRunnerSessionClaim(request({ runId, taskId }), {
+      sql: vi.fn() as any,
+      bucket: {} as any,
+      verifyToken: vi.fn(async () => identity) as any,
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "engineering_review_queue_not_ready" });
   });
 
   it("rejects malformed or extra request fields", async () => {
