@@ -1,0 +1,76 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  ENGINEERING_RUNNER_GITHUB_REPOSITORY,
+  ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID,
+  ENGINEERING_RUNNER_GITHUB_SUBJECT,
+  ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF,
+  verifyEngineeringRunnerOidcToken,
+} from "./engineering-runner-oidc.js";
+
+const payload = {
+  repository: ENGINEERING_RUNNER_GITHUB_REPOSITORY,
+  repository_id: ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID,
+  repository_owner: "orghobanik11-ops",
+  workflow_ref: ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF,
+  workflow_sha: "a".repeat(40),
+  ref: "refs/heads/main",
+  event_name: "workflow_dispatch",
+  environment: "mantu-engineering-runner",
+  runner_environment: "github-hosted",
+  sub: ENGINEERING_RUNNER_GITHUB_SUBJECT,
+  actor: "orghobanik11",
+  run_id: "123456789",
+  run_attempt: "2",
+  job_workflow_ref: ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF,
+};
+
+function verifier(returned: Record<string, unknown> = payload) {
+  return vi.fn(async (_token: string, _jwks: unknown, options: unknown) => ({
+    payload: returned,
+    protectedHeader: { alg: "RS256" },
+  }));
+}
+
+describe("GitHub Actions runner OIDC verification", () => {
+  it("accepts only a signed token from the trusted repository, workflow, branch, event and environment", async () => {
+    const verify = verifier();
+    const result = await verifyEngineeringRunnerOidcToken("x".repeat(200), { verify: verify as any });
+    expect(result).toMatchObject({
+      repository: ENGINEERING_RUNNER_GITHUB_REPOSITORY,
+      repositoryId: ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID,
+      workflowRef: ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF,
+      ref: "refs/heads/main",
+      eventName: "workflow_dispatch",
+      environment: "mantu-engineering-runner",
+      runnerEnvironment: "github-hosted",
+      runId: 123456789,
+      runAttempt: 2,
+    });
+    expect(verify).toHaveBeenCalledWith("x".repeat(200), expect.anything(), expect.objectContaining({
+      issuer: "https://token.actions.githubusercontent.com",
+      audience: "mantu-engineering-runner",
+    }));
+  });
+
+  it.each([
+    ["wrong repository", { repository: "attacker/repo" }],
+    ["wrong repository id", { repository_id: "1" }],
+    ["wrong workflow", { workflow_ref: "attacker/repo/.github/workflows/evil.yml@refs/heads/main" }],
+    ["wrong workflow ref", { ref: "refs/heads/feature" }],
+    ["pull request event", { event_name: "pull_request" }],
+    ["wrong environment", { environment: "production" }],
+    ["wrong runner", { runner_environment: "self-hosted" }],
+    ["wrong subject", { sub: "repo:attacker/repo:environment:mantu-engineering-runner" }],
+    ["malformed run id", { run_id: "0" }],
+    ["malformed workflow sha", { workflow_sha: "not-a-sha" }],
+  ])("rejects %s", async (_label, override) => {
+    const verify = verifier({ ...payload, ...override });
+    await expect(verifyEngineeringRunnerOidcToken("x".repeat(200), { verify: verify as any })).resolves.toBeNull();
+  });
+
+  it("rejects malformed or unverifiable tokens", async () => {
+    await expect(verifyEngineeringRunnerOidcToken("short")).resolves.toBeNull();
+    const verify = vi.fn(async () => { throw new Error("invalid_signature"); });
+    await expect(verifyEngineeringRunnerOidcToken("x".repeat(200), { verify: verify as any })).resolves.toBeNull();
+  });
+});
