@@ -7,7 +7,7 @@ import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { handleEngineeringRunnerUpload } from "./engineering-runner-upload-handler.js";
 import { handleEngineeringRunnerCapabilityRequest } from "./engineering-runner-capability-handler.js";
-import type { EngineeringRunnerR2WritableBucket } from "./engineering-runner-r2-upload.js";
+import { createEngineeringRunnerNeonBucket } from "./engineering-runner-neon-storage.js";
 import type { LearningSql } from "./engineering-worker.js";
 import { engineeringDispatchGateStatus, isEngineeringDispatchAllowed } from "./engineering-dispatch-gate.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
@@ -31,7 +31,7 @@ type Env = {
   TASK_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   ENGINEERING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
-  ENGINEERING_EVIDENCE_BUCKET?: EngineeringRunnerR2WritableBucket;
+  ENGINEERING_EVIDENCE_SERVICE_TOKEN?: string;
   ENGINEERING_UPLOAD_HMAC_SECRET?: string;
   ENGINEERING_RUNNER_CONTROL_SECRET?: string;
   ENGINEERING_DISPATCH_ENABLED?: string;
@@ -179,7 +179,9 @@ export default {
 
     if (url.pathname === "/engineering/runner/artifacts") {
       if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
-      if (!env.ENGINEERING_EVIDENCE_BUCKET) return json({ error: "engineering_evidence_storage_not_configured" }, 503);
+      if (!env.NEON_FILES_FUNCTION_URL || !env.ENGINEERING_EVIDENCE_SERVICE_TOKEN || env.ENGINEERING_EVIDENCE_SERVICE_TOKEN.length < 32) {
+        return json({ error: "engineering_evidence_storage_not_configured" }, 503);
+      }
       if (!env.ENGINEERING_UPLOAD_HMAC_SECRET || env.ENGINEERING_UPLOAD_HMAC_SECRET.length < 32) {
         return json({ error: "engineering_upload_secret_not_configured" }, 503);
       }
@@ -187,7 +189,10 @@ export default {
         const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
         return await handleEngineeringRunnerUpload(request, {
           sql: sql as LearningSql,
-          bucket: env.ENGINEERING_EVIDENCE_BUCKET,
+          bucket: createEngineeringRunnerNeonBucket({
+            functionUrl: env.NEON_FILES_FUNCTION_URL,
+            serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN,
+          }),
           hmacSecret: env.ENGINEERING_UPLOAD_HMAC_SECRET,
         });
       } catch {
