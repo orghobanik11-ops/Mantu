@@ -62,6 +62,7 @@ describe("Engineering runner OIDC claim handler", () => {
       bucket: {} as any,
       completionQueueConfigured: true,
       reviewConsumerEnabled: true,
+      dispatchEnabled: true,
       verifyToken: vi.fn(async () => identity) as any,
       claimSession: claimSession as any,
       readPatch: readPatch as any,
