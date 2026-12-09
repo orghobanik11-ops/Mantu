@@ -89,6 +89,19 @@ describe("Engineering runner OIDC claim handler", () => {
     expect(await response.json()).toEqual({ error: "engineering_review_queue_not_ready" });
   });
 
+  it("does not claim a runner session while engineering dispatch is paused", async () => {
+    const claimSession = vi.fn();
+    const response = await handleEngineeringRunnerSessionClaim(request({ runId, taskId }), {
+      sql: vi.fn() as any, bucket: {} as any,
+      completionQueueConfigured: true, reviewConsumerEnabled: true, dispatchEnabled: false,
+      verifyToken: vi.fn(async () => identity) as any,
+      claimSession: claimSession as any,
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "engineering_dispatch_disabled" });
+    expect(claimSession).not.toHaveBeenCalled();
+  });
+
   it("rejects malformed or extra request fields", async () => {
     const deps: any = { sql: vi.fn(), bucket: {}, verifyToken: vi.fn(async () => identity) };
     expect((await handleEngineeringRunnerSessionClaim(request({ runId, taskId, ownerUserId: "spoof" }), deps)).status).toBe(400);
