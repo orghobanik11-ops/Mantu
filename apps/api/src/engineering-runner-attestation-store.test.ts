@@ -46,10 +46,14 @@ describe("durable runner attestation consumption", () => {
     expect(query.join(" ")).toContain("on conflict do nothing");
   });
 
-  it("rejects replay when the attestation ID was already consumed", async () => {
-    const sql = vi.fn(async () => []) as any;
+  it("accepts an exact duplicate of the same signed evidence idempotently", async () => {
+    const sql = vi.fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ attestation_id: "55555555-5555-4555-8555-555555555555" }]) as any;
     await expect(recordVerifiedEngineeringRunnerAttestation(sql, task, evidence()))
-      .resolves.toEqual({ recorded: false });
+      .resolves.toEqual({ recorded: true });
+    expect(sql).toHaveBeenCalledTimes(2);
+    expect(sql.mock.calls[1][0].join(" ")).toContain("evidence_sha256");
   });
 
   it("treats a duplicate evidence digest as an unrecorded replay", async () => {
