@@ -10,8 +10,8 @@ const task = {
   lease_expires_at: "2026-12-09T19:00:00.000Z",
 };
 const checkpoint = {
-  baseHeadSha: "a".repeat(40), patchSha256: "b".repeat(64),
-  patchObjectKey: `runner-patches/${task.run_id}/${task.task_id}/${"b".repeat(64)}.json`,
+  baseHeadSha: "a".repeat(40), patchSha256: "b".repeat(64), patchObjectSha256: "c".repeat(64),
+  patchObjectKey: `runner-patches/${task.run_id}/${task.task_id}/${"c".repeat(64)}.json`,
   patchCount: 2, changedFiles: ["apps/api/src/a.ts", "packages/core/src/b.ts"],
   createdAt: "2026-12-09T18:00:00.000Z",
 };
