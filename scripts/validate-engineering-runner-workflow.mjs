@@ -28,6 +28,16 @@ const required = [
   "npm install --no-audit --no-fund",
   "npm test",
   "Unsigned runner report",
+  "runner-session-claim:",
+  "environment:",
+  "name: mantu-engineering-runner",
+  "id-token: write",
+  "vars.MANTU_ENGINEERING_API_URL",
+  "/engineering/runner/session/claim",
+  "needs: [runner-session-claim]",
+  "ENGINEERING_RUNNER_CLAIM_B64",
+  "node --test scripts/apply-engineering-runner-patch.test.mjs",
+  "node .mantu-runner-tools/scripts/apply-engineering-runner-patch.mjs",
 ];
 for (const value of required) {
   if (!source.includes(value)) throw new Error(`engineering_runner_workflow_contract_missing:${value}`);
@@ -35,8 +45,22 @@ for (const value of required) {
 if (/\$\{\{\s*secrets\./i.test(source)) {
   throw new Error("engineering_runner_workflow_must_not_receive_secrets");
 }
-if (/id-token:\s*write/.test(source)) {
-  throw new Error("engineering_runner_workflow_must_not_mint_oidc_tokens");
+const oidcPermissionCount = (source.match(/id-token:\\s*write/g) ?? []).length;
+const claimJobStart = source.indexOf("  runner-session-claim:");
+const validationJobStart = source.indexOf("  isolated-validation:");
+const claimJob = claimJobStart >= 0 && validationJobStart > claimJobStart
+  ? source.slice(claimJobStart, validationJobStart)
+  : "";
+if (oidcPermissionCount !== 1 || !claimJob.includes("id-token: write")
+  || !claimJob.includes("environment:\\n      name: mantu-engineering-runner")
+  || source.slice(0, claimJobStart).includes("id-token: write")
+  || source.slice(validationJobStart).includes("id-token: write")) {
+  throw new Error("engineering_runner_oidc_permission_must_be_scoped_to_claim_job");
+}
+if (!claimJob.includes("ACTIONS_ID_TOKEN_REQUEST_URL") || !claimJob.includes("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+  || !claimJob.includes('tokenUrl.searchParams.set("audience", "mantu-engineering-runner")')
+  || !claimJob.includes("/engineering/runner/session/claim")) {
+  throw new Error("engineering_runner_oidc_claim_exchange_missing");
 }
 const actionRefs = [...source.matchAll(/^\s*uses:\s*[^@\s]+@([^\s#]+).*$/gm)];
 if (actionRefs.length < 3 || actionRefs.some((match) => !/^[a-f0-9]{40}$/i.test(match[1]))) {
