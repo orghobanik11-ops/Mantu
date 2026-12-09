@@ -12,10 +12,15 @@ const task = {
 };
 const patches = [{ path: "apps/api/src/example.ts", operation: "create", content: "export const ok = true;" }];
 const patchBytes = new TextEncoder().encode(JSON.stringify(patches));
-const patchSha = createHash("sha256").update(patchBytes).digest("hex");
+const patchObjectSha = createHash("sha256").update(patchBytes).digest("hex");
+const baseHeadSha = "a".repeat(40);
+const patchSha = createHash("sha256").update(JSON.stringify({
+  baseHeadSha,
+  patches: [{ path: "apps/api/src/example.ts", operation: "create", content: "export const ok = true;" }],
+})).digest("hex");
 const patchCheckpoint = {
-  baseHeadSha: "a".repeat(40), patchSha256: patchSha,
-  patchObjectKey: `runner-patches/${task.run_id}/${task.task_id}/${patchSha}.json`,
+  baseHeadSha, patchSha256: patchSha, patchObjectSha256: patchObjectSha,
+  patchObjectKey: `runner-patches/${task.run_id}/${task.task_id}/${patchObjectSha}.json`,
   patchCount: 1, changedFiles: ["apps/api/src/example.ts"], createdAt: "2026-12-09T18:00:00.000Z",
 };
 const attestations = ENGINEERING_REQUIRED_RUNNER_COMMANDS.map((command, index) => ({
