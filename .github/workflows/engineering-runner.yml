@@ -80,9 +80,13 @@ jobs:
         id: storage_syntax
         run: node --check apps/storage-function/src/index.mjs
 
+      - name: Install dependencies
+        id: dependencies
+        run: npm ci --no-audit --no-fund
+
       - name: Worker API typecheck
         id: typecheck
-        run: npm ci --no-audit --no-fund && npm run typecheck --workspace @mantu/api
+        run: npm run typecheck --workspace @mantu/api
 
       - name: Worker API build
         id: api_build
@@ -109,6 +113,7 @@ jobs:
           CHECKED_OUT_SHA: ${{ env.CHECKED_OUT_SHA }}
           RUNNER_STARTED_AT: ${{ env.RUNNER_STARTED_AT }}
           STORAGE_SYNTAX: ${{ steps.storage_syntax.outcome }}
+          DEPENDENCIES: ${{ steps.dependencies.outcome }}
           TYPECHECK: ${{ steps.typecheck.outcome }}
           API_BUILD: ${{ steps.api_build.outcome }}
           WEB_BUILD: ${{ steps.web_build.outcome }}
@@ -121,6 +126,7 @@ jobs:
           import { mkdirSync, writeFileSync } from "node:fs";
           const commands = [
             ["node --check apps/storage-function/src/index.mjs", process.env.STORAGE_SYNTAX],
+            ["npm ci --no-audit --no-fund", process.env.DEPENDENCIES],
             ["npm run typecheck --workspace @mantu/api", process.env.TYPECHECK],
             ["npm run build --workspace @mantu/api", process.env.API_BUILD],
             ["npm run build --workspace @mantu/web", process.env.WEB_BUILD],
