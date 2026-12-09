@@ -1,4 +1,4 @@
-import type { EngineeringRunnerAttestation, EngineeringRunnerAttestationPayload } from "./engineering-runner-attestation.js";
+import { ENGINEERING_REQUIRED_RUNNER_COMMANDS, type EngineeringRunnerAttestation, type EngineeringRunnerAttestationPayload } from "./engineering-runner-attestation.js";
 
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -11,12 +11,13 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
-function canonicalPayload(value: EngineeringRunnerAttestationPayload): EngineeringRunnerAttestationPayload {
+function canonicalPayload(value: EngineeringRunnerAttestationPayload, nowMs: number): EngineeringRunnerAttestationPayload {
   if (!value || value.version !== 1 || !UUID.test(value.attestationId)
     || !UUID.test(value.runId) || !UUID.test(value.taskId) || !UUID.test(value.ownerUserId)
     || !SHA1.test(value.baseHeadSha) || !SHA256.test(value.patchSha256)
     || !SHA256.test(value.evidenceSha256) || typeof value.command !== "string"
     || !value.command.trim() || value.command.length > 500
+    || !(ENGINEERING_REQUIRED_RUNNER_COMMANDS as readonly string[]).includes(value.command)
     || /[\u0000-\u001f\u007f]/.test(value.command) || value.exitCode !== 0
     || typeof value.issuedAt !== "string" || typeof value.expiresAt !== "string") {
     throw new Error("engineering_runner_attestation_payload_invalid");
@@ -26,6 +27,7 @@ function canonicalPayload(value: EngineeringRunnerAttestationPayload): Engineeri
   if (!Number.isFinite(issuedAt) || !Number.isFinite(expiresAt)
     || new Date(issuedAt).toISOString() !== value.issuedAt
     || new Date(expiresAt).toISOString() !== value.expiresAt
+    || issuedAt > nowMs + 60_000 || expiresAt <= nowMs
     || expiresAt <= issuedAt || expiresAt - issuedAt > 15 * 60_000) {
     throw new Error("engineering_runner_attestation_time_invalid");
   }
@@ -52,6 +54,7 @@ function canonicalPayload(value: EngineeringRunnerAttestationPayload): Engineeri
 export async function signEngineeringRunnerAttestation(
   payload: EngineeringRunnerAttestationPayload,
   privateKeyPkcs8Base64: string,
+  nowMs = Date.now(),
 ): Promise<EngineeringRunnerAttestation> {
   if (typeof privateKeyPkcs8Base64 !== "string" || !BASE64.test(privateKeyPkcs8Base64)) {
     throw new Error("engineering_runner_signing_key_invalid");
@@ -65,7 +68,7 @@ export async function signEngineeringRunnerAttestation(
   if (privateKeyBytes.length < 32 || privateKeyBytes.length > 256) {
     throw new Error("engineering_runner_signing_key_invalid");
   }
-  const canonical = canonicalPayload(payload);
+  const canonical = canonicalPayload(payload, nowMs);
   let privateKey: CryptoKey;
   try {
     privateKey = await crypto.subtle.importKey(
