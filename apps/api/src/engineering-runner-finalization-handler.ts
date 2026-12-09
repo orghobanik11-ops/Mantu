@@ -117,6 +117,7 @@ export async function handleEngineeringRunnerSessionFinalization(
     signAttestation?: typeof signEngineeringRunnerAttestation;
     verifyAttestation?: typeof verifyEngineeringRunnerAttestation;
     nowMs?: number;
+    completionQueue?: { send(message: unknown): Promise<unknown> };
   },
 ): Promise<Response> {
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -159,7 +160,16 @@ export async function handleEngineeringRunnerSessionFinalization(
         || context.session.signed_attestations.length !== ENGINEERING_REQUIRED_RUNNER_COMMANDS.length) {
         return json({ error: "runner_finalization_already_completed_with_different_evidence" }, 409);
       }
-      return json({ status: "verified", attestation_count: context.session.signed_attestations.length, attestations: context.session.signed_attestations });
+      if (!dependencies.completionQueue) return json({ error: "engineering_review_queue_not_configured" }, 503);
+      await dependencies.completionQueue.send({
+        outbox_id: String(context.session.github_run_id),
+        owner_user_id: context.session.owner_user_id,
+        run_id: body.runId,
+        task_id: body.taskId,
+        idempotency_key: `runner-completed:${body.runId}:${body.taskId}:${context.session.github_run_id}:${context.session.github_run_attempt}`,
+        stage: "runner-completed",
+      });
+      return json({ status: "verified", review_queued: true, attestation_count: context.session.signed_attestations.length, attestations: context.session.signed_attestations });
     }
 
     const signed: EngineeringRunnerAttestation[] = [];
@@ -230,7 +240,16 @@ export async function handleEngineeringRunnerSessionFinalization(
     }
     const complete = dependencies.completeFinalization ?? completeEngineeringRunnerSessionFinalization;
     await complete(dependencies.sql, context.session.id, identity, bundleSha256, signed);
-    return json({ status: "verified", attestation_count: signed.length, attestations: signed });
+    if (!dependencies.completionQueue) return json({ error: "engineering_review_queue_not_configured" }, 503);
+    await dependencies.completionQueue.send({
+      outbox_id: String(identity.runId),
+      owner_user_id: context.task.owner_user_id,
+      run_id: body.runId,
+      task_id: body.taskId,
+      idempotency_key: `runner-completed:${body.runId}:${body.taskId}:${identity.runId}:${identity.runAttempt}`,
+      stage: "runner-completed",
+    });
+    return json({ status: "verified", review_queued: true, attestation_count: signed.length, attestations: signed });
   } catch (error) {
     const code = error instanceof Error && error.message.startsWith("engineering_runner_")
       ? error.message : "runner_session_finalization_failed";
