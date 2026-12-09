@@ -118,6 +118,30 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 8bce093018af0f96b547eccf476d7214
         run: npm run deploy:vinext:production --workspace @mantu/web
-      - name: Verify production web and Neon Auth proxy
+      - name: Verify production web, Neon Auth and Google OAuth proxy
         run: |
-          node --input-type=module -e 'const base="https://mantu-web.orghobanik11.workers.dev"; const page=await fetch(base); if(!page.ok) throw new Error("Production web returned "+page.status); const auth=await fetch(base+"/api/auth/get-session"); if(auth.status>=500) throw new Error("Production Neon Auth proxy returned "+auth.status); console.log("Production web and Neon Auth proxy smoke checks passed.");'
+          node --input-type=module -e '
+          const base = "https://mantu-web.orghobanik11.workers.dev";
+          const page = await fetch(base);
+          if (!page.ok) throw new Error("Production web returned " + page.status);
+          const auth = await fetch(base + "/api/auth/get-session");
+          if (![200, 401].includes(auth.status)) throw new Error("Production Neon Auth proxy returned " + auth.status);
+          const social = await fetch(base + "/api/auth/sign-in/social", {
+            method: "POST",
+            redirect: "manual",
+            headers: { origin: base, "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ provider: "google", callbackURL: base + "/" }),
+          });
+          let authorizationUrl = social.headers.get("location");
+          if (!authorizationUrl && social.ok) {
+            const payload = await social.json();
+            authorizationUrl = payload.url ?? payload.data?.url ?? null;
+          }
+          if (![200, 302, 303].includes(social.status) || !authorizationUrl) {
+            throw new Error("Production Google OAuth initiation failed with HTTP " + social.status);
+          }
+          if (new URL(authorizationUrl).hostname !== "accounts.google.com") {
+            throw new Error("Production Google OAuth did not redirect to accounts.google.com");
+          }
+          console.log("Production web, Neon Auth session proxy and Google OAuth initiation passed.");
+          '
