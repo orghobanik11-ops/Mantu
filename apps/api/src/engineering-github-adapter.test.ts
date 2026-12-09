@@ -48,6 +48,29 @@ describe("engineering GitHub REST adapter", () => {
     expect(fetcher.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("reads the default branch and bounded UTF-8 blobs for patch planning", async () => {
+    const content = "export const safe = true;\n";
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        commit: { sha: SHA, commit: { tree: { sha: TREE } } },
+      }))
+      .mockResolvedValueOnce(jsonResponse({ encoding: "base64", content: btoa(content) }));
+    const adapter = createEngineeringGitHubAdapter({
+      owner: "orghobanik11-ops", repository: "Mantu", token: "test-token", fetcher,
+    });
+    await expect(adapter.readDefaultBranchHead()).resolves.toEqual({ commitSha: SHA, treeSha: TREE });
+    await expect(adapter.readBlob(SHA)).resolves.toBe(content);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects non-UTF8 repository blobs", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ encoding: "base64", content: btoa(String.fromCharCode(255)) }));
+    const adapter = createEngineeringGitHubAdapter({
+      owner: "orghobanik11-ops", repository: "Mantu", token: "test-token", fetcher,
+    });
+    await expect(adapter.readBlob(SHA)).rejects.toThrow("engineering_repository_blob_not_utf8");
+  });
+
   it("creates blobs, trees, commits, and updates refs without force", async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(jsonResponse({ sha: SHA }))
