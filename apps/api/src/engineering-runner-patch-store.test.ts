@@ -95,3 +95,36 @@ describe("Engineering runner patch object store", () => {
       .rejects.toThrow("checkpoint_lease_invalid");
   });
 });
+
+
+describe("loadEngineeringRunnerPatchCheckpoint", () => {
+  const task = {
+    task_id: "11111111-1111-4111-8111-111111111111",
+    run_id: "22222222-2222-4222-8222-222222222222",
+    owner_user_id: "33333333-3333-4333-8333-333333333333",
+    lease_token: "44444444-4444-4444-8444-444444444444",
+    attempts: 1,
+    lease_expires_at: "2026-12-09T19:00:00.000Z",
+  };
+  const checkpoint = {
+    baseHeadSha: "a".repeat(40),
+    patchSha256: "b".repeat(64),
+    patchObjectKey: `runner-patches/${task.run_id}/${task.task_id}/${"b".repeat(64)}.json`,
+    patchCount: 1,
+    changedFiles: ["apps/api/src/example.ts"],
+    createdAt: "2026-12-09T18:00:00.000Z",
+  };
+
+  it("loads only a checkpoint bound to the active task lease and running run", async () => {
+    const sql = vi.fn(async () => [{ runner_patch: checkpoint }]) as any;
+    await expect(loadEngineeringRunnerPatchCheckpoint(sql, task)).resolves.toMatchObject(checkpoint);
+    expect(sql.mock.calls[0][0].join("")).toContain("lease_expires_at > clock_timestamp()");
+    expect(sql.mock.calls[0][0].join("")).toContain("t.status IN ('implementing', 'testing')");
+  });
+
+  it("rejects missing checkpoints and invalid task identity", async () => {
+    const sql = vi.fn(async () => []) as any;
+    await expect(loadEngineeringRunnerPatchCheckpoint(sql, task)).rejects.toThrow("engineering_runner_patch_checkpoint_not_found");
+    await expect(loadEngineeringRunnerPatchCheckpoint(sql, { ...task, lease_token: "invalid" })).rejects.toThrow("engineering_runner_patch_identity_invalid");
+  });
+});
