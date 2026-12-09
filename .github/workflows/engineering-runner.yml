@@ -92,6 +92,7 @@ jobs:
           TARGET_REF: ${{ inputs.target_ref || github.event.pull_request.head.ref || 'main' }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           ACTUAL_SHA="$(git rev-parse HEAD)"
           if [ "$ACTUAL_SHA" != "$TARGET_SHA" ]; then
             echo "::error::Checked out commit does not match requested target SHA."
