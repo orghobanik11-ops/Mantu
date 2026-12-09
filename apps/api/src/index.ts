@@ -1441,9 +1441,9 @@ export default {
         const database = createDatabase(env.LEARNING_DATABASE_URL!);
         sql = database.sql;
         const github = createEngineeringGitHubAppClient({
-          appId: env.GITHUB_APP_ID,
-          installationId: env.GITHUB_APP_INSTALLATION_ID,
-          privateKeyPem: env.GITHUB_APP_PRIVATE_KEY,
+          appId: env.GITHUB_APP_ID!,
+          installationId: env.GITHUB_APP_INSTALLATION_ID!,
+          privateKeyPem: env.GITHUB_APP_PRIVATE_KEY!,
         });
         const patchBucket = createEngineeringRunnerNeonBucket({
           functionUrl: env.NEON_FILES_FUNCTION_URL!,
