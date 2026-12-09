@@ -24,6 +24,7 @@ export type VerifiedEngineeringRunnerIdentity = {
   runnerEnvironment: string;
   runId: number;
   runAttempt: number;
+  jti: string;
   actor: string;
   jobWorkflowRef: string | null;
 };
@@ -60,6 +61,7 @@ export async function verifyEngineeringRunnerOidcToken(
     const runnerEnvironment = nonEmptyString(payload.runner_environment);
     const subject = nonEmptyString(payload.sub);
     const actor = nonEmptyString(payload.actor);
+    const jti = nonEmptyString(payload.jti);
     const runId = Number(payload.run_id);
     const runAttempt = Number(payload.run_attempt);
     if (repository !== ENGINEERING_RUNNER_GITHUB_REPOSITORY
@@ -75,7 +77,7 @@ export async function verifyEngineeringRunnerOidcToken(
       || !sourceSha || !SHA40.test(sourceSha) || sourceSha !== workflowSha
       || !Number.isSafeInteger(runId) || runId < 1
       || !Number.isSafeInteger(runAttempt) || runAttempt < 1
-      || !actor) {
+      || !jti || jti.length > 256 || !actor) {
       return null;
     }
     return {
@@ -89,6 +91,7 @@ export async function verifyEngineeringRunnerOidcToken(
       runnerEnvironment,
       runId,
       runAttempt,
+      jti,
       actor,
       jobWorkflowRef: nonEmptyString(payload.job_workflow_ref),
     };
