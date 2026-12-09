@@ -7,7 +7,7 @@ compatibility_date = "2026-12-02"
 XAI_API_ENABLED = "false"
 LEARNING_AUTORUN_ENABLED = "false"
 ENGINEERING_DISPATCH_ENABLED = "false"
-NEON_FILES_FUNCTION_URL = "https://br-green-poetry-bif4ealm-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech/"
+NEON_FILES_FUNCTION_URL = "https://br-wispy-truth-bifce53z-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech/"
 
 [observability]
 enabled = true
