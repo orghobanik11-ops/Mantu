@@ -15,6 +15,7 @@ const payload = {
   repository_owner: "orghobanik11-ops",
   workflow_ref: ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF,
   workflow_sha: "a".repeat(40),
+  sha: "a".repeat(40),
   ref: "refs/heads/main",
   event_name: "workflow_dispatch",
   environment: "mantu-engineering-runner",
@@ -66,6 +67,7 @@ describe("GitHub Actions runner OIDC verification", () => {
     ["wrong subject", { sub: "repo:attacker/repo:environment:mantu-engineering-runner" }],
     ["malformed run id", { run_id: "0" }],
     ["malformed workflow sha", { workflow_sha: "not-a-sha" }],
+    ["workflow sha mismatch", { sha: "b".repeat(40) }],
   ])("rejects %s", async (_label, override) => {
     const verify = verifier({ ...payload, ...override });
     await expect(verifyEngineeringRunnerOidcToken("x".repeat(200), { verify: verify as any })).resolves.toBeNull();
