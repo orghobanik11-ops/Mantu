@@ -175,9 +175,13 @@ function specialistSystemPrompt(role: string, profile: ReturnType<typeof assessT
 
 export default {
   async queue(
-    batch: { messages: Array<{ body: unknown; ack(): void; retry(options?: { delaySeconds?: number }): void }> },
+    batch: { queue: string; messages: Array<{ body: unknown; ack(): void; retry(options?: { delaySeconds?: number }): void }> },
     env: Env,
   ): Promise<void> {
+    if (batch.queue !== "mantu-engineering" && batch.queue !== "mantu-staging-engineering") {
+      for (const message of batch.messages) message.retry({ delaySeconds: 300 });
+      return;
+    }
     const required = env.ENGINEERING_CONSUMER_ENABLED === "true"
       && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true"
       && Boolean(env.ENGINEERING_QUEUE)
