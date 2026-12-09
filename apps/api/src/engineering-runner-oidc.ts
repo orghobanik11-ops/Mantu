@@ -8,6 +8,8 @@ export const ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF =
   "orghobanik11-ops/Mantu/.github/workflows/engineering-runner.yml@refs/heads/main";
 export const ENGINEERING_RUNNER_GITHUB_SUBJECT =
   "repo:orghobanik11-ops@337343749/Mantu@1480627544:environment:mantu-engineering-runner";
+export const ENGINEERING_RUNNER_GITHUB_LEGACY_SUBJECT =
+  "repo:orghobanik11-ops/Mantu:environment:mantu-engineering-runner";
 
 const GITHUB_ISSUER = "https://token.actions.githubusercontent.com";
 const GITHUB_JWKS = createRemoteJWKSet(new URL("https://token.actions.githubusercontent.com/.well-known/jwks"));
@@ -69,7 +71,7 @@ export async function verifyEngineeringRunnerOidcToken(
       || repositoryId !== ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID
       || repositoryOwnerId !== ENGINEERING_RUNNER_GITHUB_OWNER_ID
       || workflowRef !== ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF
-      || subject !== ENGINEERING_RUNNER_GITHUB_SUBJECT
+      || (subject !== ENGINEERING_RUNNER_GITHUB_SUBJECT && subject !== ENGINEERING_RUNNER_GITHUB_LEGACY_SUBJECT)
       || ref !== "refs/heads/main"
       || (eventName !== "schedule" && eventName !== "workflow_dispatch")
       || environment !== "mantu-engineering-runner"
