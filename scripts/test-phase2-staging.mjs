@@ -28,7 +28,7 @@ async function authCall(path, options = {}) {
       ...(options.body ? { "content-type": "application/json" } : {}),
       ...(options.headers ?? {}),
     },
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: AbortSignal.timeout(20_000),
   });
   const text = await response.text();
   let body = {};
