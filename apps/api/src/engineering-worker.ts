@@ -120,7 +120,7 @@ export function parseEngineeringQueueEnvelope(value: unknown): EngineeringQueueE
 export async function claimEngineeringTask(sql: LearningSql, message: EngineeringQueueEnvelope, workerId: string, leaseSeconds = 300): Promise<ClaimedEngineeringTask | null> {
   const envelope = parseEngineeringQueueEnvelope(message);
   if (typeof workerId !== "string" || !workerId.trim() || workerId.length > 128 || /[\u0000-\u001f\u007f]/.test(workerId)) throw new Error("engineering_worker_id_invalid");
-  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) throw new Error("engineering_lease_duration_invalid");
+  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 1800) throw new Error("engineering_lease_duration_invalid");
   const rows = await sql`
     with candidate as materialized (
       select t.id, t.run_id, t.owner_user_id
@@ -188,7 +188,7 @@ export async function claimVerifiedEngineeringTaskForReview(
   if (envelope.stage !== "runner-completed") throw new Error("engineering_runner_review_stage_required");
   if (typeof workerId !== "string" || !workerId.trim() || workerId.length > 128
     || /[\\u0000-\\u001f\\u007f]/.test(workerId)) throw new Error("engineering_worker_id_invalid");
-  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) {
+  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 1800) {
     throw new Error("engineering_lease_duration_invalid");
   }
   const rows = await sql`
@@ -254,7 +254,7 @@ export async function startEngineeringTaskImplementation(
 /** Extends a lease only while the current worker still owns an unexpired lease. */
 export async function renewEngineeringTaskLease(sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, leaseSeconds = 300): Promise<boolean> {
   validateLeaseIdentity(task);
-  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) throw new Error("engineering_lease_duration_invalid");
+  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 1800) throw new Error("engineering_lease_duration_invalid");
   const rows = await sql`
     with locked_task as materialized (
       select t.id, t.run_id, t.owner_user_id
