@@ -45,7 +45,7 @@ describe("Worker-side engineering runner attestation signer", () => {
   it("rejects tampered payloads and malformed signing keys", async () => {
     const keyPair = await keys();
     const signed = await signEngineeringRunnerAttestation(payload, keyPair.privateKey, Date.parse(payload.issuedAt) + 1);
-    const tampered = { ...signed, payload: { ...signed.payload, command: "rm -rf /" } };
+    const tampered = { ...signed, payload: { ...signed.payload, evidenceSha256: "d".repeat(64) } };
     await expect(verifyEngineeringRunnerAttestation(tampered, {
       runId: payload.runId,
       taskId: payload.taskId,
