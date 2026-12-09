@@ -1,8 +1,8 @@
 # Phase 3 — Autonomous Engineering Agent
 
-Status: active implementation. Phase 3.0 source-level reconciliation, ownership matrix, and threat model are documented in `docs/architecture/phase-3-baseline-audit.md`; its infrastructure verification items remain open. A budget-first manual-dispatch runner slice exists, but the workflow itself has not yet been dispatched or accepted.
+Status: active implementation. Phase 3.0 source-level reconciliation, ownership matrix, and threat model are documented; the production/staging Neon storage branch mapping is corrected on this branch. Phase 3.1's secretless PR runner smoke test passed on commit `f3e4f14508c05344d9276bd46bcd559618eca165` (all six required validation commands, YAML/security contract, artifact upload); the evidence sidecar SHA-256 was independently recomputed and matched. Later Neon storage gateway changes are awaiting a fresh CI run. No trusted workflow_dispatch, queue integration, Worker evidence verification, or signed attestation has been accepted yet.
 
-Base: `main` at `c97f878b434aff1f998e54f3085d84ee0f0d6e23` (Phase 1 + Phase 2 CI run 3725 passed).
+Base: `main` at `de5240de1d121313e210948b4475c17ec21120f6` (Phase 1 + Phase 2 baseline).
 
 ## Goal
 
@@ -21,7 +21,7 @@ Already present on `main`:
 - Staging/CI regression coverage for these framework-neutral components.
 
 Still explicitly missing or unverified:
-- A real isolated build/test runner and its immutable artifact/evidence flow.
+- A trusted runner-to-Worker evidence callback and Worker-signed attestation; the current PR runner emits unsigned artifacts only.
 - Live Cloudflare Queue handler wired to the consumer and reviewed executor.
 - Worker-controlled trust configuration and a secure attestation-signing boundary.
 - Scoped GitHub App credentials and end-to-end branch-only executor wiring.
@@ -47,11 +47,11 @@ Acceptance: source inventory, ownership matrix, threat model, and testable secur
 3. For the GitHub-hosted runner MVP, outbound network cannot be default-denied; compensate by allowing only public repository snapshots and providing no provider, database, GitHub App or Cloudflare secrets. A later network-isolated sandbox must enforce default-deny egress.
 4. Load only the approved repository snapshot and validated patch; reject symlinks, path traversal, oversized files and incomplete Git trees.
 5. Execute the exact allowlisted CI commands separately with hard CPU, memory, process, disk, output and wall-time limits.
-6. The workflow emits a bounded JSON command-outcome manifest plus SHA-256 sidecar and uploads it as a task-scoped artifact with one-day retention. This is unsigned transport only, not trusted evidence; the control plane must verify GitHub run identity/status and download/recompute hashes from retrieved bytes before acceptance. Durable private evidence storage remains to be wired.
+6. The workflow emits a bounded JSON command-outcome manifest plus SHA-256 sidecar and uploads it as a task-scoped artifact with one-day retention. The PR smoke test passed all six required commands and the sidecar digest matched the downloaded artifact. This remains unsigned transport only, not trusted evidence. A Neon private-storage gateway and Worker adapter now exist in source; the shared staging service token and live PUT/GET verification remain open.
 7. Finalize the signing architecture. The signing key must not be readable by generated code, repository tests, dependencies or the sandbox's untrusted processes. If that cannot be demonstrated, keep runner attestations disabled.
 8. Add adversarial tests for command injection, network exfiltration, cross-task access, artifact substitution, replay, timeout, cancellation and sandbox cleanup.
 
-Acceptance: PR CI must parse the workflow and pass the static security-contract test. A real workflow_dispatch from `main`, all six commands, artifact retrieval, trusted Worker verification, failure/timeout paths, and adversarial cases remain unverified until the workflow is present on the default branch and the control-plane integration is implemented.
+Acceptance: PR CI has parsed the workflow and passed the secretless runner smoke test (run `48300171108`). A fresh run must validate the latest Neon gateway code. A real workflow_dispatch from `main`, Worker-side GitHub OIDC verification, task-bound upload callback, trusted Worker-signed attestation, failure/timeout paths, and adversarial cases remain unverified.
 
 ### Phase 3.2 — Live queue-to-worker integration
 1. Wire the dedicated `mantu-engineering` queue handler to the existing lease-aware consumer.
