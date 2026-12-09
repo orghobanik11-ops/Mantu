@@ -210,6 +210,14 @@ try {
   const { messages } = await api(`/conversations/${created.conversation_id}/messages`);
   const finalMessage = [...(messages ?? [])].reverse().find(message => message.role === "assistant" && typeof message.content === "string" && message.content.trim());
   if (!finalMessage) throw new Error("No persisted assistant response found in the workflow conversation.");
+  const memoryState = await api("/memories");
+  if (!Array.isArray(memoryState.memories) || !memoryState.memories.some(item =>
+    item.content === "Mantu Phase 2 staging E2E test completed its approval and handoff verification."
+  )) {
+    throw new Error("memory.save did not persist the expected owner-scoped memory.");
+  }
+  console.log("Memory save persistence passed for the owning user.");
+
 
   console.log(JSON.stringify({
     workflow_run_id: completed.id,
