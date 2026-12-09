@@ -57,7 +57,7 @@ type GitHubBranchResponse = {
 type GitHubTreeResponse = {
   sha?: string;
   truncated?: boolean;
-  tree?: Array<{ path?: string; mode?: string; type?: string; sha?: string }>;
+  tree?: Array<{ path?: string; mode?: string; type?: string; sha?: string; size?: number }>;
 };
 
 function assertSlug(value: string): void {
@@ -168,10 +168,11 @@ export function createEngineeringGitHubAdapter(
       }
       const entries = data.tree.map((entry) => {
         if (typeof entry.path !== "string" || typeof entry.mode !== "string"
-          || typeof entry.type !== "string" || typeof entry.sha !== "string") {
+          || typeof entry.type !== "string" || typeof entry.sha !== "string"
+          || (entry.size !== undefined && (!Number.isSafeInteger(entry.size) || entry.size < 0))) {
           throw new Error("engineering_repository_tree_response_invalid");
         }
-        return { path: entry.path, mode: entry.mode, type: entry.type, sha: entry.sha };
+        return { path: entry.path, mode: entry.mode, type: entry.type, sha: entry.sha, ...(entry.size === undefined ? {} : { size: entry.size }) };
       });
       return { sha: data.sha, truncated: data.truncated, entries };
     },
