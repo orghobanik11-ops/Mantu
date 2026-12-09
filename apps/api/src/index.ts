@@ -206,6 +206,10 @@ export default {
         functionUrl: env.NEON_FILES_FUNCTION_URL!,
         serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN!,
       });
+      const artifactReader = createManifestBackedEngineeringRunnerArtifactReader(
+        sql as LearningSql,
+        createEngineeringRunnerR2ObjectStore(patchBucket),
+      );
       executor = createEngineeringAutonomousExecutor({
         sql: sql as LearningSql,
         github,
@@ -224,6 +228,8 @@ export default {
           "mantu-engineering-consumer",
           executor,
           900,
+          env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY,
+          artifactReader,
         );
       } catch {
         message.retry({ delaySeconds: 60 });
