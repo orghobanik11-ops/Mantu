@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ENGINEERING_RUNNER_GITHUB_REPOSITORY,
   ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID,
+  ENGINEERING_RUNNER_GITHUB_OWNER_ID,
   ENGINEERING_RUNNER_GITHUB_SUBJECT,
   ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF,
   verifyEngineeringRunnerOidcToken,
@@ -10,6 +11,7 @@ import {
 const payload = {
   repository: ENGINEERING_RUNNER_GITHUB_REPOSITORY,
   repository_id: ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID,
+  repository_owner_id: ENGINEERING_RUNNER_GITHUB_OWNER_ID,
   repository_owner: "orghobanik11-ops",
   workflow_ref: ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF,
   workflow_sha: "a".repeat(40),
@@ -55,6 +57,7 @@ describe("GitHub Actions runner OIDC verification", () => {
   it.each([
     ["wrong repository", { repository: "attacker/repo" }],
     ["wrong repository id", { repository_id: "1" }],
+    ["wrong owner id", { repository_owner_id: "1" }],
     ["wrong workflow", { workflow_ref: "attacker/repo/.github/workflows/evil.yml@refs/heads/main" }],
     ["wrong workflow ref", { ref: "refs/heads/feature" }],
     ["pull request event", { event_name: "pull_request" }],
