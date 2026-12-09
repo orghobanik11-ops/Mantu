@@ -297,6 +297,8 @@ export default {
           privateKeyPkcs8Base64: env.ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY,
           publicKeyBase64: env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY,
           completionQueue: env.ENGINEERING_QUEUE,
+          completionQueueConfigured: env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true",
+          reviewConsumerEnabled: env.ENGINEERING_CONSUMER_ENABLED === "true",
         });
       } catch {
         return json({ error: "engineering_runner_session_finalization_unavailable" }, 503);
