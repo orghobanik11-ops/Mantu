@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   persistEngineeringRunnerPatchCheckpoint,
   readEngineeringRunnerPatch,
+  loadEngineeringRunnerPatchCheckpoint,
   type EngineeringRunnerObjectStore,
 } from "./engineering-runner-patch-store.js";
 
