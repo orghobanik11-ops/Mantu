@@ -150,7 +150,7 @@ export async function claimEngineeringRunnerSession(
 
   const renewed = await sql`
     UPDATE learning.engineering_tasks t
-    SET lease_expires_at = GREATEST(t.lease_expires_at, now() + interval '15 minutes'),
+    SET lease_expires_at = GREATEST(t.lease_expires_at, now() + interval '30 minutes'),
         updated_at = now()
     WHERE t.id = ${taskId}
       AND t.run_id = ${runId}
