@@ -1,0 +1,51 @@
+# Phase 3 — Neon private evidence storage decision
+
+Status: implementation added on `phase-3/autonomous-engineering-agent`; staging credentials and runtime deployment are not yet configured.
+
+## Decision
+
+Use the existing private Neon Object Storage bucket `mantu-files` through the existing `mantufiles` Neon Function. Do not enable Cloudflare R2 or add a second object-storage provider for Phase 3.
+
+Neon already hosts the database and a private, branch-scoped `mantu-files` bucket. The file function already owns the S3 credentials inside Neon. The Cloudflare API Worker should not receive raw S3 credentials, and the GitHub runner must never receive storage credentials.
+
+## Request flow
+
+1. The API Worker verifies the task-scoped HMAC upload capability and the live DB lease.
+2. The API Worker recomputes the evidence SHA-256 and exact size before calling the Neon Function over HTTPS.
+3. The API Worker authenticates to the Neon Function using `ENGINEERING_EVIDENCE_SERVICE_TOKEN`. This secret is shared only by the trusted Worker and the Neon Function.
+4. The Neon Function validates the canonical `runner-evidence/` key, token, byte limit (10 MiB), content type, expected byte count, and SHA-256.
+5. The Neon Function checks that the key does not already exist. It refuses all existing-key writes; retries must read the existing bytes and verify them against the immutable DB manifest.
+6. Reads return bytes only after the Neon Function checks stored metadata, actual length, and SHA-256. The Worker reader also enforces the manifest's exact byte ceiling.
+7. The Neon DB manifest remains the authority. An object without a ready manifest is never accepted by the reviewer/executor.
+
+## Code added
+
+- `apps/storage-function/src/engineering-evidence.mjs`: bounded, authenticated private-object PUT/GET gateway.
+- `apps/storage-function/src/index.mjs`: internal route registration; user file routes remain JWT-authenticated and separate.
+- `apps/api/src/engineering-runner-neon-storage.ts`: Worker-side adapter; no AWS SDK credentials in the Worker.
+- `apps/api/src/engineering-runner-neon-storage.test.ts`: adapter tests.
+- `apps/storage-function/src/engineering-evidence.test.ts`: service auth, size/digest validation, immutable conflict, verified read, and missing-object tests.
+- `.github/workflows/engineering-runner.yml`: Node syntax check for the new storage gateway and full regression suite.
+
+## Environment isolation
+
+- Production/default API Worker uses production Neon file function: `br-wispy-truth-bifce53z`.
+- Staging API Worker uses staging Neon file function: `br-green-poetry-bif4ealm`.
+- The two endpoints were previously crossed in Wrangler and are now mapped correctly on the Phase 3 branch. No deployment was performed by this change.
+
+## Secrets and release gate
+
+The following values must be configured as secrets, never committed:
+- `ENGINEERING_EVIDENCE_SERVICE_TOKEN` on the staging Neon Function and staging API Worker (same random value, at least 32 bytes).
+- Existing `ENGINEERING_UPLOAD_HMAC_SECRET` on the staging API Worker.
+- Existing `ENGINEERING_RUNNER_CONTROL_SECRET` on the staging API Worker until the OIDC handoff replaces it.
+
+The token must not be placed in workflow inputs, repository files, logs, or the runner environment. Runtime staging tests must verify authorized PUT/GET, unauthorized access, duplicate-key rejection, digest mismatch rejection, and that no production object is touched. Production secrets and production deployments remain out of scope until staging acceptance passes.
+
+## Failure behavior
+
+- Missing/short token: 401/503, no S3 access.
+- Invalid key, size, content type, or digest: 400/413/415, no object write.
+- Existing key: 409; Worker may recover only after re-reading and hashing the exact stored bytes.
+- Storage failure or integrity failure: bounded 502; DB manifest remains pending/untrusted.
+- No delete endpoint is exposed for runner evidence.
