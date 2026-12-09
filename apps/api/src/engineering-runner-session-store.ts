@@ -1,4 +1,5 @@
 import type { VerifiedEngineeringRunnerIdentity } from "./engineering-runner-oidc.js";
+import { ENGINEERING_REQUIRED_RUNNER_COMMANDS, type EngineeringRunnerAttestation } from "./engineering-runner-attestation.js";
 import type { ClaimedEngineeringTask, LearningSql } from "./engineering-worker.js";
 import {
   validateEngineeringRunnerPatchCheckpoint,
@@ -60,6 +61,7 @@ export type EngineeringRunnerSessionContext = {
     expires_at: string;
     finalize_jti: string | null;
     evidence_bundle_sha256: string | null;
+    signed_attestations: EngineeringRunnerAttestation[];
   };
   task: ClaimedEngineeringTask;
   patchCheckpoint: EngineeringRunnerPatchCheckpoint;
@@ -246,6 +248,7 @@ export async function loadEngineeringRunnerSessionForFinalization(
       s.expires_at::text AS session_expires_at,
       s.finalize_jti,
       s.evidence_bundle_sha256,
+      s.signed_attestations,
       t.lease_token::text AS lease_token,
       t.lease_expires_at::text AS lease_expires_at,
       t.attempts,
@@ -296,6 +299,11 @@ export async function loadEngineeringRunnerSessionForFinalization(
     expires_at: String(row.session_expires_at),
     finalize_jti: typeof row.finalize_jti === "string" ? row.finalize_jti : null,
     evidence_bundle_sha256: typeof row.evidence_bundle_sha256 === "string" ? row.evidence_bundle_sha256 : null,
+    signed_attestations: Array.isArray(row.signed_attestations)
+      ? row.signed_attestations as EngineeringRunnerAttestation[]
+      : typeof row.signed_attestations === "string"
+        ? JSON.parse(row.signed_attestations) as EngineeringRunnerAttestation[]
+        : [],
   };
   const task: ClaimedEngineeringTask = {
     task_id: String(row.task_id),
@@ -346,7 +354,7 @@ export async function beginEngineeringRunnerSessionFinalization(
     return { alreadyVerified: false, finalizeJti: typeof rows[0].finalize_jti === "string" ? rows[0].finalize_jti : null };
   }
   const existing = await sql`
-    SELECT status, evidence_bundle_sha256, finalize_jti
+    SELECT status, evidence_bundle_sha256, finalize_jti, signed_attestations
     FROM learning.engineering_runner_sessions
     WHERE id = ${sessionId}
       AND github_run_id = ${identity.runId}
@@ -356,7 +364,13 @@ export async function beginEngineeringRunnerSessionFinalization(
       AND source_sha = ${identity.sourceSha}
     LIMIT 1
   `;
-  if (existing[0]?.status === "verified" && existing[0]?.evidence_bundle_sha256 === evidenceBundleSha256) {
+  const existingAttestations = Array.isArray(existing[0]?.signed_attestations)
+    ? existing[0].signed_attestations
+    : typeof existing[0]?.signed_attestations === "string"
+      ? JSON.parse(existing[0].signed_attestations)
+      : [];
+  if (existing[0]?.status === "verified" && existing[0]?.evidence_bundle_sha256 === evidenceBundleSha256
+    && Array.isArray(existingAttestations) && existingAttestations.length === ENGINEERING_REQUIRED_RUNNER_COMMANDS.length) {
     return { alreadyVerified: true, finalizeJti: typeof existing[0].finalize_jti === "string" ? existing[0].finalize_jti : null };
   }
   throw new Error("engineering_runner_session_finalization_conflict");
@@ -367,14 +381,19 @@ export async function completeEngineeringRunnerSessionFinalization(
   sessionId: string,
   identity: VerifiedEngineeringRunnerIdentity,
   evidenceBundleSha256: string,
+  signedAttestations: readonly EngineeringRunnerAttestation[],
 ): Promise<void> {
   assertIdentity(identity);
-  if (!UUID.test(sessionId) || !SHA256.test(evidenceBundleSha256)) {
+  if (!UUID.test(sessionId) || !SHA256.test(evidenceBundleSha256)
+    || !Array.isArray(signedAttestations) || signedAttestations.length !== ENGINEERING_REQUIRED_RUNNER_COMMANDS.length
+    || new Set(signedAttestations.map((item) => item?.payload?.command)).size !== ENGINEERING_REQUIRED_RUNNER_COMMANDS.length
+    || ENGINEERING_REQUIRED_RUNNER_COMMANDS.some((command) => !signedAttestations.some((item) => item?.payload?.command === command))) {
     throw new Error("engineering_runner_finalization_request_invalid");
   }
   const rows = await sql`
     UPDATE learning.engineering_runner_sessions s
     SET status = 'verified',
+        signed_attestations = ${JSON.stringify(signedAttestations)}::jsonb,
         finalized_at = COALESCE(s.finalized_at, now()),
         updated_at = now()
     WHERE s.id = ${sessionId}
@@ -396,7 +415,7 @@ export async function completeEngineeringRunnerSessionFinalization(
   `;
   if (rows.length) return;
   const existing = await sql`
-    SELECT status, evidence_bundle_sha256
+    SELECT status, evidence_bundle_sha256, signed_attestations
     FROM learning.engineering_runner_sessions
     WHERE id = ${sessionId}
       AND github_run_id = ${identity.runId}
@@ -406,6 +425,12 @@ export async function completeEngineeringRunnerSessionFinalization(
       AND source_sha = ${identity.sourceSha}
     LIMIT 1
   `;
-  if (existing[0]?.status === "verified" && existing[0]?.evidence_bundle_sha256 === evidenceBundleSha256) return;
+  const saved = Array.isArray(existing[0]?.signed_attestations)
+    ? existing[0].signed_attestations
+    : typeof existing[0]?.signed_attestations === "string"
+      ? JSON.parse(existing[0].signed_attestations)
+      : [];
+  if (existing[0]?.status === "verified" && existing[0]?.evidence_bundle_sha256 === evidenceBundleSha256
+    && Array.isArray(saved) && saved.length === ENGINEERING_REQUIRED_RUNNER_COMMANDS.length) return;
   throw new Error("engineering_runner_session_complete_conflict");
 }
