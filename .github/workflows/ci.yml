@@ -48,6 +48,15 @@ jobs:
         run: npm run build:vinext --workspace @mantu/web
       - name: Validate production web Worker build
         run: npm run build:vinext:production --workspace @mantu/web
+      - name: Build bundled Neon private file-storage function
+        run: bash scripts/build-neon-function.sh /tmp/mantu-neon-function
+      - name: Upload Neon file-storage function bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: mantu-neon-storage-function
+          path: /tmp/mantu-neon-function/function.zip
+          if-no-files-found: error
+          retention-days: 3
       - name: Upload API Worker bundle
         uses: actions/upload-artifact@v4
         with:
