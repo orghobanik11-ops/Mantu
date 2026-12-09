@@ -13,7 +13,7 @@ const SHA40 = /^[a-f0-9]{40}$/i;
 
 function validatePath(value) {
   if (typeof value !== "string" || value.length < 1 || value.length > 400
-    || value.includes("\\0") || value.includes("\\\\") || value.startsWith("/") || /^[a-z]:/i.test(value)) {
+    || value.includes("\0") || value.includes("\\") || value.startsWith("/") || /^[a-z]:/i.test(value)) {
     throw new Error("runner_patch_path_invalid");
   }
   const parts = value.split("/");
@@ -59,7 +59,7 @@ export function validateRunnerPatchPayload(payload, expected) {
       if (Object.hasOwn(patch, "content")) throw new Error("runner_patch_delete_content_invalid");
       patches.push({ path: patch.path, operation: patch.operation, parts });
     } else {
-      if (typeof patch.content !== "string" || patch.content.includes("\\0")) throw new Error("runner_patch_content_invalid");
+      if (typeof patch.content !== "string" || patch.content.includes("\0")) throw new Error("runner_patch_content_invalid");
       const bytes = Buffer.byteLength(patch.content, "utf8");
       if (bytes > 128 * 1024) throw new Error("runner_patch_file_too_large");
       total += bytes;
