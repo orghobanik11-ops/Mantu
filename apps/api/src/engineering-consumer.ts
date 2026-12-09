@@ -99,7 +99,7 @@ export async function consumeEngineeringQueueMessage(
   runnerArtifactReader?: EngineeringRunnerArtifactReader,
 ): Promise<EngineeringConsumeResult> {
   if (!executor || !workerId.trim() || workerId.length > 128
-    || !Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) {
+    || !Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 1800) {
     message.retry({ delaySeconds: 60 });
     return { status: "deferred" };
   }
