@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 
 export const ENGINEERING_RUNNER_OIDC_AUDIENCE = "mantu-engineering-runner";
 export const ENGINEERING_RUNNER_GITHUB_REPOSITORY = "orghobanik11-ops/Mantu";
