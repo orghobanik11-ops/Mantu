@@ -33,20 +33,32 @@ export function createEngineeringAutonomousExecutor(options: {
   github: EngineeringAutonomousGitHubClient;
   patchBucket: EngineeringRunnerObjectStore;
   routerEnv: RouterEnv;
+  loadTaskCheckpoint?: typeof loadEngineeringTaskCheckpoint;
+  loadPatchCheckpoint?: typeof loadEngineeringRunnerPatchCheckpoint;
+  loadTaskSpec?: typeof loadEngineeringTaskSpecification;
+  loadPatchBundle?: typeof readEngineeringRunnerPatch;
+  executeReviews?: typeof executeAndPersistEngineeringReviews;
+  commitPatches?: typeof commitEngineeringPatchesToBranch;
 }): EngineeringTaskExecutor {
   const dispatch = createEngineeringRunnerDispatchExecutor(options.sql, options.github);
+  const loadTaskCheckpoint = options.loadTaskCheckpoint ?? loadEngineeringTaskCheckpoint;
+  const loadPatchCheckpoint = options.loadPatchCheckpoint ?? loadEngineeringRunnerPatchCheckpoint;
+  const loadTaskSpec = options.loadTaskSpec ?? loadEngineeringTaskSpecification;
+  const loadPatchBundle = options.loadPatchBundle ?? readEngineeringRunnerPatch;
+  const executeReviews = options.executeReviews ?? executeAndPersistEngineeringReviews;
+  const commitPatches = options.commitPatches ?? commitEngineeringPatchesToBranch;
 
   return async (task: ClaimedEngineeringTask, context: EngineeringExecutionContext) => {
     if (context.stage === "execute") return dispatch(task, context);
     if (context.stage !== "runner-completed") throw new Error("engineering_runner_stage_invalid");
 
     const [taskCheckpoint, patchCheckpoint, taskSpec, attestations] = await Promise.all([
-      loadEngineeringTaskCheckpoint(options.sql, task),
-      loadEngineeringRunnerPatchCheckpoint(options.sql, task),
-      loadEngineeringTaskSpecification(options.sql, task),
+      loadTaskCheckpoint(options.sql, task),
+      loadPatchCheckpoint(options.sql, task),
+      loadTaskSpec(options.sql, task),
       context.loadRunnerAttestations(),
     ]);
-    const bundle = await readEngineeringRunnerPatch(options.patchBucket, patchCheckpoint);
+    const bundle = await loadPatchBundle(options.patchBucket, patchCheckpoint);
     const trustedTestEvidence: EngineeringReviewEvidence[] = attestations.map((item) => ({
       runId: item.payload.runId,
       command: item.payload.command,
@@ -55,7 +67,7 @@ export function createEngineeringAutonomousExecutor(options: {
     }));
     if (attestations.length !== 7) throw new Error("engineering_runner_review_evidence_incomplete");
 
-    await executeAndPersistEngineeringReviews(
+    await executeReviews(
       context,
       options.routerEnv,
       bundle.patches,
@@ -91,7 +103,7 @@ export function createEngineeringAutonomousExecutor(options: {
       if (head.commitSha !== saved.commitSha) throw new Error("engineering_runner_saved_commit_head_mismatch");
       commitSha = saved.commitSha;
     } else {
-      const committed = await commitEngineeringPatchesToBranch(adapter, {
+      const committed = await commitPatches(adapter, {
         branch,
         defaultBranch: "main",
         expectedHeadSha: patchCheckpoint.baseHeadSha,
