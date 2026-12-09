@@ -81,6 +81,7 @@ export async function planEngineeringPatchSet(
 
   const safeEntries = tree.entries
     .filter((entry) => entry.type === "blob" && ["100644", "100755"].includes(entry.mode)
+      && (entry.size === undefined || entry.size <= 32 * 1024)
       && isSafeContextPath(entry.path))
     .sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
     .slice(0, MAX_TREE_PATHS);
