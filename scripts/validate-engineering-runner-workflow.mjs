@@ -51,6 +51,27 @@ for (const value of required) {
   if (!source.includes(value)) throw new Error(`engineering_runner_workflow_contract_missing:${value}`);
 }
 const patchStore = readFileSync("apps/api/src/engineering-runner-patch-store.ts", "utf8");
+const apiIndex = readFileSync("apps/api/src/index.ts", "utf8");
+for (const value of [
+  "createEngineeringAutonomousExecutor",
+  "consumeEngineeringQueueMessage",
+  "ENGINEERING_CONSUMER_ENABLED",
+  "ENGINEERING_QUEUE_CONSUMER_CONFIGURED",
+  "createEngineeringRunnerR2ObjectStore",
+  "ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY",
+]) {
+  if (!apiIndex.includes(value)) throw new Error(`engineering_runner_queue_wiring_contract_missing:${value}`);
+}
+const consumerSource = readFileSync("apps/api/src/engineering-consumer.ts", "utf8");
+if (!consumerSource.includes("claimVerifiedEngineeringTaskForReview")
+  || !consumerSource.includes("loadRunnerAttestations")) {
+  throw new Error("engineering_runner_review_stage_contract_missing");
+}
+const finalizationSource = readFileSync("apps/api/src/engineering-runner-finalization-handler.ts", "utf8");
+if (!finalizationSource.includes('stage: "runner-completed"')
+  || !finalizationSource.includes("completionQueue.send")) {
+  throw new Error("engineering_runner_review_enqueue_contract_missing");
+}
 const patchRunnerScript = readFileSync("scripts/apply-engineering-runner-patch.mjs", "utf8");
 if (!patchRunnerScript.includes("runner_patch_canonical_digest_mismatch")
   || !patchRunnerScript.includes("payload.patch_sha256")) {
