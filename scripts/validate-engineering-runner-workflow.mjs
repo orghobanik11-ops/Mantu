@@ -45,14 +45,14 @@ for (const value of required) {
 if (/\$\{\{\s*secrets\./i.test(source)) {
   throw new Error("engineering_runner_workflow_must_not_receive_secrets");
 }
-const oidcPermissionCount = (source.match(/id-token:\\s*write/g) ?? []).length;
+const oidcPermissionCount = (source.match(/id-token:\s*write/g) ?? []).length;
 const claimJobStart = source.indexOf("  runner-session-claim:");
 const validationJobStart = source.indexOf("  isolated-validation:");
 const claimJob = claimJobStart >= 0 && validationJobStart > claimJobStart
   ? source.slice(claimJobStart, validationJobStart)
   : "";
 if (oidcPermissionCount !== 1 || !claimJob.includes("id-token: write")
-  || !claimJob.includes("environment:\\n      name: mantu-engineering-runner")
+  || !claimJob.includes("environment:\n      name: mantu-engineering-runner")
   || source.slice(0, claimJobStart).includes("id-token: write")
   || source.slice(validationJobStart).includes("id-token: write")) {
   throw new Error("engineering_runner_oidc_permission_must_be_scoped_to_claim_job");
