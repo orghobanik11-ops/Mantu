@@ -72,6 +72,6 @@ describe("planEngineeringPatchSet", () => {
       adapter: adapter as any, task: taskSpec, context: context as any,
       routerEnv: {} as any, sql: vi.fn() as any, patchBucket: { put: vi.fn() } as any,
       callModel: callModel as any,
-    })).rejects.toThrow("engineering_patch_context_selection_invalid");
+    })).rejects.toThrow("engineering_patch_context_path_not_allowed");
   });
 });
