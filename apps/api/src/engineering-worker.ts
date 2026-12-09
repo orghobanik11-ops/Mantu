@@ -475,3 +475,52 @@ export async function retryEngineeringTask(
   `;
   return rows.length ? rows[0].status as "retry_wait" | "failed" : null;
 }
+
+
+export type EngineeringTaskSpecification = {
+  title: string;
+  instructions: string;
+  acceptanceCriteria: string[];
+};
+
+/** Loads only the owner-scoped task specification while the current lease is live. */
+export async function loadEngineeringTaskSpecification(
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
+): Promise<EngineeringTaskSpecification> {
+  validateLeaseIdentity(task);
+  if (!UUID_RE.test(task.run_id)) throw new Error("engineering_lease_run_identity_invalid");
+  const rows = await sql`
+    SELECT t.title, t.instructions, t.acceptance_criteria
+    FROM learning.engineering_tasks t
+    INNER JOIN learning.engineering_runs r
+      ON r.id = t.run_id AND r.owner_user_id = t.owner_user_id
+    WHERE t.id = ${task.task_id}::uuid
+      AND t.run_id = ${task.run_id}::uuid
+      AND t.owner_user_id = ${task.owner_user_id}::uuid
+      AND t.lease_token = ${task.lease_token}::uuid
+      AND t.lease_expires_at > clock_timestamp()
+      AND t.status IN ('implementing', 'testing', 'reviewing')
+      AND r.status = 'running'
+    LIMIT 1
+  `;
+  if (rows.length !== 1 || typeof rows[0].title !== "string"
+    || typeof rows[0].instructions !== "string") {
+    throw new Error("engineering_task_specification_not_found");
+  }
+  let acceptanceCriteria: unknown = rows[0].acceptance_criteria;
+  if (typeof acceptanceCriteria === "string") {
+    try { acceptanceCriteria = JSON.parse(acceptanceCriteria); } catch {
+      throw new Error("engineering_task_acceptance_criteria_invalid");
+    }
+  }
+  if (!Array.isArray(acceptanceCriteria) || acceptanceCriteria.length > 30
+    || acceptanceCriteria.some((item) => typeof item !== "string" || !item.trim() || item.length > 1000)) {
+    throw new Error("engineering_task_acceptance_criteria_invalid");
+  }
+  return {
+    title: rows[0].title,
+    instructions: rows[0].instructions,
+    acceptanceCriteria: acceptanceCriteria as string[],
+  };
+}
