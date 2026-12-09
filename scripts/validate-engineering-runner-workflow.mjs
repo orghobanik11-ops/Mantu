@@ -16,6 +16,7 @@ const required = [
   "npm run build --workspace @mantu/api",
   "npm run build --workspace @mantu/web",
   "npm run typecheck --workspace @mantu/learning-core",
+  "npm install --no-audit --no-fund",
   "npm test",
   "Unsigned runner report",
 ];
