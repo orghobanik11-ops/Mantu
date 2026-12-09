@@ -24,6 +24,7 @@ const payload = {
   actor: "orghobanik11",
   run_id: "123456789",
   run_attempt: "2",
+  jti: "github-oidc-token-jti-1234567890",
   job_workflow_ref: ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF,
 };
 
@@ -66,6 +67,7 @@ describe("GitHub Actions runner OIDC verification", () => {
     ["wrong runner", { runner_environment: "self-hosted" }],
     ["wrong subject", { sub: "repo:attacker/repo:environment:mantu-engineering-runner" }],
     ["malformed run id", { run_id: "0" }],
+    ["missing jti", { jti: "" }],
     ["malformed workflow sha", { workflow_sha: "not-a-sha" }],
     ["workflow sha mismatch", { sha: "b".repeat(40) }],
   ])("rejects %s", async (_label, override) => {
