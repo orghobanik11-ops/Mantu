@@ -17,6 +17,7 @@ type Dependencies = {
   readPatch?: typeof readEngineeringRunnerPatch;
   completionQueueConfigured?: boolean;
   reviewConsumerEnabled?: boolean;
+  dispatchEnabled?: boolean;
 };
 
 const MAX_REQUEST_BYTES = 8 * 1024;
@@ -95,6 +96,7 @@ export async function handleEngineeringRunnerSessionClaim(
   if (!dependencies.completionQueueConfigured || !dependencies.reviewConsumerEnabled) {
     return json({ error: "engineering_review_queue_not_ready" }, 503);
   }
+  if (!dependencies.dispatchEnabled) return json({ error: "engineering_dispatch_disabled" }, 503);
   let body: Record<string, unknown> | null;
   try {
     body = await readJsonBody(request);
