@@ -9,13 +9,13 @@ import {
 describe("routing observability, fallback and evaluation contracts", () => {
   it("does not retry a provider/model pair that already failed", () => {
     const result = selectFallbackCandidate([
-      { provider: "gemini", model: "gemini-2.5-flash" },
+      { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "openrouter", model: "openrouter/free" },
       { provider: "xai", model: "grok-4.7", lifecycle: "deprecated" },
     ], [{ provider: "gemini", model: "GEMINI-2.5-FLASH", failure: "timeout" }], "openrouter");
     expect(result.selected).toMatchObject({ provider: "openrouter" });
-    expect(selectFallbackCandidate([{ provider: "gemini", model: "gemini-2.5-flash" }],
-      [{ provider: "gemini", model: "gemini-2.5-flash", failure: "timeout" }]).reason).toBe("all_candidates_failed");
+    expect(selectFallbackCandidate([{ provider: "gemini", model: "gemini-3.5-flash-lite" }],
+      [{ provider: "gemini", model: "gemini-3.5-flash-lite", failure: "timeout" }]).reason).toBe("all_candidates_failed");
   });
 
   it("validates evaluation fixtures and uncertain scores", () => {
@@ -37,7 +37,7 @@ describe("routing observability, fallback and evaluation contracts", () => {
 
   it("redacts telemetry secrets and bounds diagnostic detail", () => {
     const telemetry = redactRoutingTelemetry({
-      event: "route_failed", provider: "gemini", model: "gemini-2.5-flash", policyVersion: "v1",
+      event: "route_failed", provider: "gemini", model: "gemini-3.5-flash-lite", policyVersion: "v1",
       reasonCode: "timeout", durationMs: 1_000, requestId: "req-1", occurredAt: "2026-12-06T00:00:00Z",
     });
     expect(telemetry).toMatchObject({ event: "route_failed", provider: "gemini", policyVersion: "v1" });
@@ -54,7 +54,7 @@ describe("routing observability, fallback and evaluation contracts", () => {
 
   it("exposes a sorted, secret-free provider/model inventory", () => {
     expect(providerInventory(DEFAULT_PROVIDER_CATALOG)).toEqual([
-      { provider: "gemini", models: [{ id: "gemini-2.5-flash", lifecycle: "default", capabilities: ["chat"] }] },
+      { provider: "gemini", models: [{ id: "gemini-3.5-flash-lite", lifecycle: "default", capabilities: ["chat", "tool_calling"] }] },
       { provider: "xai", models: [{ id: "grok-4.7", lifecycle: "default", capabilities: ["chat"] }] },
       { provider: "openrouter", models: [{ id: "openrouter/free", lifecycle: "default", capabilities: ["chat"] }] },
     ]);
@@ -68,7 +68,7 @@ describe("routing observability, fallback and evaluation contracts", () => {
   it("validates routing decisions and model retirement metadata", () => {
     expect(validateRoutingDecision({
       policyVersion: "v1", selectedProvider: "openrouter", selectedModel: "openrouter/free", reason: "fallback_route",
-      fallbackFrom: { provider: "gemini", model: "gemini-2.5-flash", failure: "timeout" },
+      fallbackFrom: { provider: "gemini", model: "gemini-3.5-flash-lite", failure: "timeout" },
     })).toBe(true);
     expect(isModelRetired({ id: "old", provider: "gemini", capabilities: ["chat"], lifecycle: "deprecated" })).toBe(true);
   });

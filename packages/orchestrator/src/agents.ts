@@ -138,6 +138,8 @@ export type ToolPermissionPolicy = {
   deniedTools?: string[];
   approvalRequiredTools?: string[];
   maxRisk: ToolRisk;
+  version?: number;
+  updatedAt?: string;
 };
 
 export type ToolPermissionDecision = {
@@ -148,17 +150,48 @@ export type ToolPermissionDecision = {
 
 const RISK_RANK: Record<ToolRisk, number> = { safe: 0, moderate: 1, high: 2, critical: 3 };
 
+const TOOL_PERMISSION_ID = /^[a-z][a-z0-9_.:-]{1,95}$/;
+
+/** Validates an explicit allowlist; an empty allowlist is the safe default. */
+export function validateToolPermissionPolicy(value: unknown): asserts value is ToolPermissionPolicy {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("agent_tool_policy_invalid");
+  const policy = value as Record<string, unknown>;
+  if (!Array.isArray(policy.allowedTools) || policy.allowedTools.length > 100
+    || !policy.allowedTools.every(tool => typeof tool === "string" && TOOL_PERMISSION_ID.test(tool))
+    || new Set(policy.allowedTools).size !== policy.allowedTools.length) {
+    throw new Error("agent_tool_policy_allowed_tools_invalid");
+  }
+  for (const field of ["deniedTools", "approvalRequiredTools"] as const) {
+    const tools = policy[field];
+    if (tools !== undefined && (!Array.isArray(tools) || tools.length > 100
+      || !tools.every(tool => typeof tool === "string" && TOOL_PERMISSION_ID.test(tool))
+      || new Set(tools).size !== tools.length)) {
+      throw new Error(`agent_tool_policy_${field}_invalid`);
+    }
+  }
+  if (!["safe", "moderate", "high", "critical"].includes(String(policy.maxRisk))) {
+    throw new Error("agent_tool_policy_max_risk_invalid");
+  }
+  if (policy.version !== undefined && (!Number.isSafeInteger(policy.version) || (policy.version as number) < 1 || (policy.version as number) > 1_000_000)) {
+    throw new Error("agent_tool_policy_version_invalid");
+  }
+  if (policy.updatedAt !== undefined && (typeof policy.updatedAt !== "string" || !Number.isFinite(Date.parse(policy.updatedAt)))) {
+    throw new Error("agent_tool_policy_updated_at_invalid");
+  }
+  const allowed = new Set(policy.allowedTools as string[]);
+  if ((policy.approvalRequiredTools as string[] | undefined)?.some(tool => !allowed.has(tool))) {
+    throw new Error("agent_tool_policy_approval_tool_not_allowed");
+  }
+}
+
 /** Deny-by-default tool authorization. Model output never grants permissions. */
 export function authorizeAgentTool(
   policy: ToolPermissionPolicy,
   toolId: string,
   risk: ToolRisk,
 ): ToolPermissionDecision {
-  if (!policy || !Array.isArray(policy.allowedTools) || !Array.isArray(policy.deniedTools ?? [])
-    || !Array.isArray(policy.approvalRequiredTools ?? []) || !(risk in RISK_RANK)
-    || !(policy.maxRisk in RISK_RANK)) {
-    throw new Error("agent_tool_policy_invalid");
-  }
+  validateToolPermissionPolicy(policy);
+  if (!(risk in RISK_RANK)) throw new Error("agent_tool_risk_invalid");
   if (policy.deniedTools?.includes(toolId)) {
     return { allowed: false, requiresApproval: false, reason: "explicit_deny" };
   }
@@ -184,10 +217,12 @@ export type AgentHandoff = {
   createdAt: number;
   expiresAt: number;
   payload: Record<string, unknown>;
+  evidenceRefs?: string[];
 };
 
 const HANDOFF_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MAX_HANDOFF_TTL_MS = 24 * 60 * 60 * 1000;
+const HANDOFF_EVIDENCE_REF = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
 const MAX_HANDOFF_PAYLOAD_BYTES = 32 * 1024;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -215,6 +250,12 @@ export function parseAgentHandoff(value: unknown, now = Date.now()): AgentHandof
     || expiresAt <= createdAt || expiresAt - createdAt > MAX_HANDOFF_TTL_MS) {
     throw new Error("agent_handoff_expiry_invalid");
   }
+  const evidenceRefs = row.evidenceRefs ?? [];
+  if (!Array.isArray(evidenceRefs) || evidenceRefs.length > 50
+    || evidenceRefs.some(ref => typeof ref !== "string" || !HANDOFF_EVIDENCE_REF.test(ref))
+    || new Set(evidenceRefs).size !== evidenceRefs.length) {
+    throw new Error("agent_handoff_evidence_refs_invalid");
+  }
   if (!isPlainRecord(row.payload)) throw new Error("agent_handoff_payload_invalid");
   let serialized: string;
   try {
@@ -235,6 +276,7 @@ export function parseAgentHandoff(value: unknown, now = Date.now()): AgentHandof
     createdAt,
     expiresAt,
     payload: { ...row.payload },
+    evidenceRefs: [...evidenceRefs] as string[],
   };
 }
 
@@ -251,7 +293,7 @@ export function createAgentHandoff(
 }
 
 
-export type AgentLoad = { activeTasks: number };
+export type AgentLoad = { activeTasks: number; lastAssignedAt?: number };
 
 export type AgentAssignmentResult =
   | { assigned: true; agent: AgentManifest }
@@ -266,12 +308,25 @@ export function assignAgent(
   if (!loads || typeof loads !== "object" || Array.isArray(loads)) throw new Error("agent_loads_invalid");
   const eligible = registry.resolve(requirement);
   if (eligible.length === 0) return { assigned: false, reason: "no_capability_match" };
-  const available = eligible.find(agent => {
-    const active = loads[agent.id]?.activeTasks ?? 0;
-    return Number.isInteger(active) && active >= 0 && active < agent.maxConcurrentTasks;
+  const available = eligible.filter(agent => {
+    const load = loads[agent.id] ?? { activeTasks: 0 };
+    if (!Number.isInteger(load.activeTasks) || load.activeTasks < 0
+      || (load.lastAssignedAt !== undefined && (!Number.isSafeInteger(load.lastAssignedAt) || load.lastAssignedAt < 0))) {
+      throw new Error("agent_load_invalid");
+    }
+    return load.activeTasks < agent.maxConcurrentTasks;
+  }).sort((left, right) => {
+    const leftLoad = loads[left.id] ?? { activeTasks: 0 };
+    const rightLoad = loads[right.id] ?? { activeTasks: 0 };
+    const priority = right.priority - left.priority;
+    if (priority !== 0) return priority;
+    const ratio = leftLoad.activeTasks / left.maxConcurrentTasks - rightLoad.activeTasks / right.maxConcurrentTasks;
+    if (ratio !== 0) return ratio;
+    const lastAssigned = (leftLoad.lastAssignedAt ?? 0) - (rightLoad.lastAssignedAt ?? 0);
+    return lastAssigned || left.id.localeCompare(right.id);
   });
-  return available
-    ? { assigned: true, agent: available }
+  return available.length
+    ? { assigned: true, agent: available[0] }
     : { assigned: false, reason: "all_agents_at_capacity" };
 }
 

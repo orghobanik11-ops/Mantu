@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, MessageSquare, Plus, Send } from "lucide-react";
-import { authClient } from "@/lib/auth-client";
+import { authClient, getApiToken } from "@/lib/auth-client";
 
 type Conversation = { id: string; title: string; updated_at: string; last_message: string | null };
 type ChatMessage = { id: string; role: "user" | "assistant"; content: string; provider?: string | null; model_id?: string | null; verification_status?: string | null; created_at: string };
@@ -19,8 +19,7 @@ export default function LearningMasterChatPage() {
   const [error, setError] = useState("");
 
   const token = useCallback(async () => {
-    const session = await authClient.token() as any;
-    return session?.data?.token as string | undefined;
+    return await getApiToken();
   }, []);
 
   const loadConversations = useCallback(async () => {

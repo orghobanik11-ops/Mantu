@@ -404,7 +404,7 @@ describe("Learning Master source ingestion safety", () => {
   });
 
   it("rejects a response with no content type", async () => {
-    const fetcher = vi.fn(async () => new Response("Learning material. ".repeat(8)));
+    const fetcher = vi.fn(async () => new Response(new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode("Learning material. ".repeat(8))); controller.close(); } })));
     const result = await fetchLearningSource("https://docs.example.org/no-type", ["docs.example.org"], fetcher as any);
     expect(result).toMatchObject({ ok: false, error: "source_content_type_unsupported" });
   });

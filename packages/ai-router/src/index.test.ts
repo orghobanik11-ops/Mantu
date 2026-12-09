@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { chat, providerStatus, verifyProviderKeys, resetProviderCooldownCache } from "./index";
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); resetProviderCooldownCache(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); resetProviderCooldownCache(); });
 
 describe("Mantu eleven-key provider routing", () => {
   const elevenKeys = {
@@ -62,6 +62,19 @@ describe("Mantu eleven-key provider routing", () => {
     expect(result.failed_keys[0]).toMatchObject({ key_name: "GEMINI_API_KEY1", reason: "invalid_or_unauthorized_key" });
     expect(JSON.stringify(result)).not.toContain("secret-");
   });
+  it("allows a bounded 25-second attempt for slower free-tier endpoints", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: { content: "free-tier response" } }],
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ OPEN_ROUTER_KEY1: "free-tier-key" }, {
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(result.content).toBe("free-tier response");
+    expect(timeoutSpy).toHaveBeenCalledWith(25_000);
+  });
+
   it("handles timeouts by moving to the next provider", async () => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(Object.assign(new Error("timeout"), { name: "TimeoutError" }))
@@ -169,6 +182,114 @@ describe("Mantu eleven-key provider routing", () => {
   });
 });
 
+describe("cross-provider tool calling", () => {
+  const tools = [{
+    name: "memory.search", description: "Search the authenticated owner memory store",
+    parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false },
+  }];
+
+  it("parses OpenAI-compatible function calls and serializes tool history", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      id: "tool-call-request",
+      choices: [{ message: { content: null, tool_calls: [{ id: "call-memory-1", type: "function", function: { name: "mantu_memory_search", arguments: '{"query":"photosynthesis"}' } }] } }],
+      usage: { prompt_tokens: 15, completion_tokens: 4 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ OPEN_ROUTER_KEY1: "tool-test-key" }, {
+      messages: [{ role: "system", content: "Use tools safely" }, { role: "user", content: "Find my notes" }], tools,
+    });
+    expect(result.tool_calls).toEqual([{ id: "call-memory-1", name: "memory.search", arguments: { query: "photosynthesis" } }]);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.tools[0].function.name).toBe("mantu_memory_search");
+    expect(body.tool_choice).toBe("auto");
+
+    const followupFetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: { content: "Found two notes." } }],
+      usage: { prompt_tokens: 20, completion_tokens: 6 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", followupFetch);
+    await chat({ OPEN_ROUTER_KEY1: "tool-test-key" }, {
+      messages: [
+        { role: "system", content: "Use tools safely" },
+        { role: "user", content: "Find my notes" },
+        { role: "assistant", content: "", tool_calls: result.tool_calls, provider_message: { parts: [{ functionCall: { name: "mantu_memory_search", args: { query: "photosynthesis" } }, thoughtSignature: "gemini-signature-must-not-leak" }] } },
+        { role: "tool", tool_call_id: "call-memory-1", name: "memory.search", content: '{"matches":[]}' },
+      ], tools,
+    });
+    const followupBody = JSON.parse(followupFetch.mock.calls[0][1].body as string);
+    expect(followupBody.messages[2].tool_calls[0].function.arguments).toBe('{"query":"photosynthesis"}');
+    expect(followupBody.messages[3]).toMatchObject({ role: "tool", tool_call_id: "call-memory-1", name: "mantu_memory_search" });
+    expect(followupBody.messages[2]).not.toHaveProperty("provider_message");
+  });
+
+  it("groups all parallel Gemini function responses in one matching user turn", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "Both searches completed." }] } }],
+      usageMetadata: { promptTokenCount: 14, candidatesTokenCount: 6 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await chat({ GEMINI_API_KEY1: "gemini-tool-key" }, {
+      provider: "gemini",
+      messages: [
+        { role: "user", content: "Search two topics" },
+        {
+          role: "assistant", content: "",
+          tool_calls: [
+            { id: "gem-call-1", name: "memory.search", arguments: { query: "biology" } },
+            { id: "gem-call-2", name: "memory.search", arguments: { query: "chemistry" } },
+          ],
+          provider_message: { parts: [
+            { functionCall: { name: "mantu_memory_search", args: { query: "biology" } }, thoughtSignature: "sig-a" },
+            { functionCall: { name: "mantu_memory_search", args: { query: "chemistry" } }, thoughtSignature: "sig-b" },
+          ] },
+        },
+        { role: "tool", tool_call_id: "gem-call-1", name: "memory.search", content: '{"matches":[{"topic":"biology"}]}' },
+        { role: "tool", tool_call_id: "gem-call-2", name: "memory.search", content: '{"matches":[{"topic":"chemistry"}]}' },
+      ],
+      tools,
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.contents[1].parts).toHaveLength(2);
+    expect(body.contents[2]).toMatchObject({ role: "user" });
+    expect(body.contents[2].parts).toHaveLength(2);
+    expect(body.contents[2].parts.map((part: any) => part.functionResponse.name)).toEqual(["mantu_memory_search", "mantu_memory_search"]);
+  });
+
+  it("parses Gemini function calls and sends function declarations", async () => {
+    const geminiMessage = { role: "model", parts: [{ functionCall: { name: "mantu_memory_search", args: { query: "biology" } }, thoughtSignature: "preserve-this-signature" }] };
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ content: geminiMessage }],
+      usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await chat({ GEMINI_API_KEY1: "gemini-tool-key" }, {
+      provider: "gemini", messages: [{ role: "user", content: "Search memory" }], tools,
+    });
+    expect(result.tool_calls[0]).toMatchObject({ name: "memory.search", arguments: { query: "biology" } });
+    expect(result.provider_message).toEqual(geminiMessage);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.tools[0].functionDeclarations[0].name).toBe("mantu_memory_search");
+
+    const followupFetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "Found the biology note." }] } }],
+      usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 5 },
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", followupFetch);
+    await chat({ GEMINI_API_KEY1: "gemini-tool-key" }, {
+      provider: "gemini",
+      messages: [
+        { role: "user", content: "Search memory" },
+        { role: "assistant", content: "", tool_calls: result.tool_calls, provider_message: result.provider_message! },
+        { role: "tool", tool_call_id: result.tool_calls[0].id, name: "memory.search", content: '{"matches":[]}' },
+      ],
+      tools,
+    });
+    const followupBody = JSON.parse(followupFetch.mock.calls[0][1].body as string);
+    expect(followupBody.contents[1]).toEqual(geminiMessage);
+    expect(followupBody.contents[2].parts[0].functionResponse.name).toBe("mantu_memory_search");
+  });
+});
+
 describe("runtime request admission", () => {
   it("rejects malformed requests before any provider request is sent", async () => {
     const fetchMock = vi.fn();
@@ -209,5 +330,55 @@ describe("provider outage fallback integration", () => {
       fallback_count: 1, usage: { input_tokens: 21, output_tokens: 13, cost_usd: null },
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+
+describe("Gemini function schema compatibility and provider diagnostics", () => {
+  it("strips JSON-Schema-only constraints from Gemini function declarations", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "ready" }] } }],
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await chat({ GEMINI_API_KEY1: "gemini-schema-key" }, {
+      provider: "gemini",
+      messages: [{ role: "user", content: "Use the tool schema" }],
+      tools: [{
+        name: "workflow.handoff",
+        description: "Delegate a task",
+        parameters: {
+          type: "object",
+          properties: {
+            prompt: { type: "string", minLength: 5, maxLength: 4000, pattern: "safe" },
+            context: { type: "object", properties: { note: { type: "string", maxLength: 100 } }, additionalProperties: false },
+            evidence_refs: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 50, uniqueItems: true },
+          },
+          required: ["prompt"],
+          additionalProperties: false,
+        },
+      }],
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    const schema = body.tools[0].functionDeclarations[0].parameters;
+    expect(schema).toEqual({
+      type: "object",
+      properties: {
+        prompt: { type: "string" },
+        context: { type: "object", properties: { note: { type: "string" } } },
+        evidence_refs: { type: "array", items: { type: "string" } },
+      },
+      required: ["prompt"],
+    });
+  });
+
+  it("preserves a bounded safe provider error detail for diagnosing non-retryable requests", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      error: { message: "Invalid JSON payload received. Unknown name \"minLength\" at functionDeclarations[0].parameters.properties.prompt." },
+    }), { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(chat({ GEMINI_API_KEY1: "diagnostic-key" }, {
+      provider: "gemini",
+      messages: [{ role: "user", content: "diagnose" }],
+    })).rejects.toThrow(/request_or_model_not_supported:Invalid JSON payload received/);
   });
 });

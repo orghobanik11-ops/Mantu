@@ -5,6 +5,7 @@ import {
   createAgentHandoff,
   parseAgentHandoff,
   validateAgentManifest,
+  validateToolPermissionPolicy,
   type AgentManifest,
 } from "./agents";
 
@@ -92,6 +93,19 @@ describe("deny-by-default tool authorization", () => {
     expect(authorizeAgentTool({ ...policy, deniedTools: [], approvalRequiredTools: ["github.read"] }, "github.read", "safe"))
       .toMatchObject({ allowed: true, requiresApproval: true });
   });
+  it("rejects malformed allowlists, unknown risks, and approval tools outside the allowlist", () => {
+    expect(() => validateToolPermissionPolicy({ allowedTools: ["Shell.Exec"], maxRisk: "safe" })).toThrow(/allowed_tools/);
+    expect(() => validateToolPermissionPolicy({ allowedTools: ["github.read", "github.read"], maxRisk: "safe" })).toThrow(/allowed_tools/);
+    expect(() => validateToolPermissionPolicy({ allowedTools: ["github.read"], approvalRequiredTools: ["github.delete"], maxRisk: "safe" })).toThrow(/not_allowed/);
+    expect(() => validateToolPermissionPolicy({ allowedTools: [], maxRisk: "unlimited" })).toThrow(/max_risk/);
+  });
+
+  it("validates version and update metadata on permission policies", () => {
+    expect(() => validateToolPermissionPolicy({ ...policy, version: 2, updatedAt: "2026-12-08T13:00:00.000Z" })).not.toThrow();
+    expect(() => validateToolPermissionPolicy({ ...policy, version: 0 })).toThrow(/version/);
+    expect(() => validateToolPermissionPolicy({ ...policy, version: 1_000_001 })).toThrow(/version/);
+    expect(() => validateToolPermissionPolicy({ ...policy, updatedAt: "not-a-date" })).toThrow(/updated_at/);
+  });
   it("allows an explicitly granted low-risk tool without approval", () => {
     expect(authorizeAgentTool(policy, "github.read", "safe"))
       .toMatchObject({ allowed: true, requiresApproval: false, reason: "allowed" });
@@ -127,6 +141,17 @@ describe("bounded agent handoffs", () => {
     expect(() => parseAgentHandoff({ ...handoff, payload: [] }, 10_000)).toThrow(/payload/);
     expect(() => parseAgentHandoff({ ...handoff, payload: { data: "x".repeat(33_000) } }, 10_000)).toThrow(/too_large/);
   });
+  it("preserves bounded evidence references and rejects duplicates or unsafe references", () => {
+    const handoff = createAgentHandoff({ ...base, evidenceRefs: ["task:source-1", "artifact:sha256-abc123"] }, { now: 10_000 });
+    expect(handoff.evidenceRefs).toEqual(["task:source-1", "artifact:sha256-abc123"]);
+    expect(parseAgentHandoff(handoff, 10_001).evidenceRefs).toEqual(handoff.evidenceRefs);
+    expect(() => parseAgentHandoff({ ...handoff, evidenceRefs: ["task:source-1", "task:source-1"] }, 10_001))
+      .toThrow(/evidence_refs/);
+    expect(() => parseAgentHandoff({ ...handoff, evidenceRefs: ["javascript:alert(1)"] }, 10_001))
+      .toThrow(/evidence_refs/);
+    expect(() => parseAgentHandoff({ ...handoff, evidenceRefs: Array.from({ length: 51 }, (_, i) => "ref:" + i) }, 10_001))
+      .toThrow(/evidence_refs/);
+  });
   it("rejects invalid timestamps and zero-length expiry", () => {
     const handoff = createAgentHandoff(base, { now: 10_000 });
     expect(() => parseAgentHandoff({ ...handoff, createdAt: Number.NaN }, 10_000)).toThrow(/timestamp/);
@@ -152,6 +177,22 @@ describe("agent assignment and execution budgets", () => {
     registry.register({ ...builder, id: "backup_builder", priority: 10, maxConcurrentTasks: 3 });
     expect(assignAgent(registry, { capabilities: ["coding"] }, { code_builder: { activeTasks: 2 } }))
       .toMatchObject({ assigned: true, agent: { id: "backup_builder" } });
+  });
+  it("balances equal-priority agents by queue load and oldest assignment", () => {
+    const registry = new AgentRegistry();
+    registry.register(builder);
+    registry.register({ ...builder, id: "backup_builder", priority: 50, maxConcurrentTasks: 4 });
+    expect(assignAgent(registry, { capabilities: ["coding"] }, {
+      code_builder: { activeTasks: 1, lastAssignedAt: 200 },
+      backup_builder: { activeTasks: 2, lastAssignedAt: 100 },
+    })).toMatchObject({ assigned: true, agent: { id: "backup_builder" } });
+    expect(assignAgent(registry, { capabilities: ["coding"] }, {
+      code_builder: { activeTasks: 1, lastAssignedAt: 100 },
+      backup_builder: { activeTasks: 0, lastAssignedAt: 200 },
+    })).toMatchObject({ assigned: true, agent: { id: "backup_builder" } });
+    expect(() => assignAgent(registry, { capabilities: ["coding"] }, {
+      code_builder: { activeTasks: 0, lastAssignedAt: -1 },
+    })).toThrow(/agent_load_invalid/);
   });
   it("returns stable reasons when no capable agent or all are busy", () => {
     const registry = new AgentRegistry();

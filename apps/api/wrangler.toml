@@ -12,7 +12,6 @@ NEON_FILES_FUNCTION_URL = "https://br-green-poetry-bif4ealm-mantufiles.compute.c
 [observability]
 enabled = true
 
-
 [[queues.producers]]
 binding = "TASK_QUEUE"
 queue = "mantu-tasks"
@@ -38,33 +37,48 @@ retry_delay = 60
 binding = "KEY_HEALTH"
 id = "6193e2f75fbf4e54af91259b8015ab5f"
 
-[[queues.producers]]
-binding = "LEARNING_QUEUE"
-queue = "mantu-learning"
-
+# Learning Master queues remain unbound until its separate production release.
 [[queues.producers]]
 binding = "ENGINEERING_QUEUE"
 queue = "mantu-engineering"
 
-[[queues.consumers]]
-queue = "mantu-learning"
+[triggers]
+crons = ["*/5 * * * *"]
+
+
+[env.staging]
+name = "mantu-staging"
+
+
+[env.staging.vars]
+XAI_API_ENABLED = "false"
+LEARNING_AUTORUN_ENABLED = "false"
+ENGINEERING_DISPATCH_ENABLED = "false"
+NEON_FILES_FUNCTION_URL = "https://br-wispy-truth-bifce53z-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech/"
+NEON_AUTH_JWKS_URL = "https://ep-dry-tooth-bitrs33u.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/.well-known/jwks.json"
+
+[[env.staging.queues.producers]]
+binding = "TASK_QUEUE"
+queue = "mantu-staging-tasks"
+
+[[env.staging.queues.consumers]]
+queue = "mantu-staging-tasks"
 max_batch_size = 1
 max_batch_timeout = 0
-max_retries = 5
-dead_letter_queue = "mantu-learning-dlq"
-max_concurrency = 2
-retry_delay = 30
+max_retries = 3
+dead_letter_queue = "mantu-staging-tasks-dlq"
+max_concurrency = 1
+retry_delay = 60
 
-[[queues.consumers]]
-queue = "mantu-learning-dlq"
+[[env.staging.queues.consumers]]
+queue = "mantu-staging-tasks-dlq"
 max_batch_size = 1
 max_batch_timeout = 0
 max_retries = 10
 max_concurrency = 1
 retry_delay = 60
 
-[triggers]
-crons = ["*/5 * * * *"]
+[[env.staging.kv_namespaces]]
+binding = "KEY_HEALTH"
+id = "46fb644df8044823b1063d6f2e320dfd"
 
-[[worker_loaders]]
-binding = "LOADER"

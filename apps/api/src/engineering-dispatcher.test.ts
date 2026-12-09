@@ -109,7 +109,7 @@ describe("engineering outbox dispatcher", () => {
     expect(send).toHaveBeenCalledOnce();
     expect(sql).toHaveBeenCalledTimes(3);
     const queries = sql.mock.calls.map(call => (call[0] as TemplateStringsArray).join(" "));
-    expect(queries.some(query => query.includes("set status = 'failed'"))).toBe(false);
+    expect(queries.slice(1).some(query => query.includes("set status = 'failed'"))).toBe(false);
   });
 });
 

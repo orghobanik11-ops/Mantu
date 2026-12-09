@@ -1,0 +1,40 @@
+name: Build Neon File Function Release Bundle
+
+on:
+  push:
+    branches: ["phase-1/**"]
+    paths:
+      - "apps/storage-function/**"
+      - "scripts/build-neon-function.sh"
+      - "package.json"
+
+permissions:
+  contents: write
+
+jobs:
+  publish-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Phase 1 release candidate
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install monorepo dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build bundled Neon file-storage function
+        run: bash scripts/build-neon-function.sh /tmp/mantu-neon-function
+      - name: Publish temporary deployment payload branch
+        run: |
+          set -euo pipefail
+          artifact_branch="artifact-neon-function-${GITHUB_RUN_ID}"
+          base64 -w0 /tmp/mantu-neon-function/function.zip > /tmp/mantu-neon-function/function.zip.b64
+          git switch --orphan "$artifact_branch"
+          cp /tmp/mantu-neon-function/function.zip.b64 ./function.zip.b64
+          git add function.zip.b64
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "ci: temporary Neon file function deployment bundle"
+          git push origin "HEAD:refs/heads/$artifact_branch"
+          echo "Published temporary bundle branch: $artifact_branch"

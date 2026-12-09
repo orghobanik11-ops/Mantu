@@ -9,6 +9,11 @@ export type LearningJob = { id: string; topic: string; status: LearningJobStatus
 export type CurriculumUnit = { title: string; objective: string; prerequisites: string[]; level: number; practiceTasks: string[] };
 export type TeacherDescriptor = { provider: TeacherProvider; modelId: string; enabled: boolean; role: "instructor" | "critic" | "examiner" | "reviewer" };
 
+function isSafeHttpsUri(value: string): boolean {
+  try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password; }
+  catch { return false; }
+}
+
 const transitions: Record<LearningJobStatus, LearningJobStatus[]> = {
   queued: ["claimed", "failed"], claimed: ["collecting", "queued", "failed"],
   collecting: ["verifying", "queued", "failed"], verifying: ["assessing", "queued", "failed"],
@@ -57,7 +62,7 @@ export function validateKnowledgeCandidate(candidate: KnowledgeCandidate): { acc
     (source.publisher === undefined || (typeof source.publisher === "string" && source.publisher.length <= 200 && !/[\u0000-\u001f\u007f]/.test(source.publisher))) &&
     (source.license === undefined || (typeof source.license === "string" && source.license.length <= 200 && !/[\u0000-\u001f\u007f]/.test(source.license))) &&
     (source.contentHash === undefined || (typeof source.contentHash === "string" && /^[a-f0-9]{64}$/i.test(source.contentHash))) &&
-    (source.uri === undefined || (typeof source.uri === "string" && (() => { try { const url = new URL(source.uri as string); return url.protocol === "https:" && !url.username && !url.password; } catch { return false; } })()));
+    (source.uri === undefined || (typeof source.uri === "string" && isSafeHttpsUri(source.uri))));
   if (validSources.length !== sources.length || validSources.some(source => !source.title.trim() || !source.retrievedAt.trim() || !Number.isFinite(Date.parse(source.retrievedAt))) ||
       new Set(validSources.map(source => source.id.trim().toLowerCase())).size !== validSources.length) {
     reasons.push("incomplete_source_metadata");
@@ -356,9 +361,12 @@ export function summarizePracticalReviews(reviews: PracticalReview[], threshold 
   if (!Number.isFinite(threshold) || threshold < 1 || threshold > 100) throw new Error("practical_review_threshold_invalid");
   const tooManyReviews = Array.isArray(reviews) && reviews.length > 20;
   const valid = Array.isArray(reviews) ? reviews.slice(0, 20).filter(review =>
-    !!review && typeof review.reviewerId === "string" && !!review.reviewerId.trim() &&
-    typeof review.provider === "string" && !!review.provider.trim() &&
-    typeof review.modelId === "string" && !!review.modelId.trim() && review.modelId.length <= 160 && review.reviewerId.length <= 160 && review.provider.length <= 80 &&
+    !!review && typeof review.reviewerId === "string" && !!review.reviewerId.trim() && review.reviewerId.length <= 160 &&
+    !/[\u0000-\u001f\u007f]/.test(review.reviewerId) &&
+    typeof review.provider === "string" && !!review.provider.trim() && review.provider.length <= 80 &&
+    !/[\u0000-\u001f\u007f]/.test(review.provider) &&
+    typeof review.modelId === "string" && !!review.modelId.trim() && review.modelId.length <= 160 &&
+    !/[\u0000-\u001f\u007f]/.test(review.modelId) &&
     Number.isFinite(review.score) && review.score >= 0 && review.score <= 100 &&
     Array.isArray(review.evidence) && review.evidence.length > 0 && review.evidence.length <= 20 &&
     review.evidence.every(item => typeof item === "string" && !!item.trim() && item.length <= 2_000 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(item)) &&

@@ -824,7 +824,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
             ${body.idempotency_key}, ${jobInput}::jsonb)
           on conflict (owner_user_id, idempotency_key) do nothing
           returning id
-        `;
+        ` as Array<{ id: string }>;
       }
       const jobId = inserted.length
         ? String(inserted[0].id)

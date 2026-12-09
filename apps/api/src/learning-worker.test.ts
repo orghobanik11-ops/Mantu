@@ -233,7 +233,9 @@ describe("Learning Master worker lease fencing", () => {
 
     expect(retry).toHaveBeenCalledWith({ delaySeconds: 30 });
     expect(ack).not.toHaveBeenCalled();
-    expect(calls.some(call => call.query.includes("set status = 'collecting'"))).toBe(true);
+    const phaseTransition = calls.find(call => call.query.includes("checkpoint = jsonb_build_object('phase'"));
+    expect(phaseTransition).toBeDefined();
+    expect(phaseTransition!.values).toContain("collecting");
   });
 
   it("retries delivery without mutating a job after its lease was reclaimed", async () => {
@@ -419,7 +421,8 @@ describe("Learning Master worker lease fencing", () => {
     expect(ack).toHaveBeenCalledOnce();
     expect(retry).not.toHaveBeenCalled();
     expect(calls.some(call => call.query.includes("set status = 'claimed'"))).toBe(true);
-    expect(calls.some(call => call.query.includes("set status = 'failed'"))).toBe(false);
+    const exhaustedTransition = calls.find(call => call.query.includes("with failed_job as"));
+    expect(exhaustedTransition?.query).toContain("status not in ('published','rejected','failed','paused')");
     expect(calls.some(call => call.query.includes("set status = 'queued'"))).toBe(false);
   });
 
@@ -519,6 +522,7 @@ describe("Learning source evidence persistence", () => {
       if (query.includes("from learning.curriculum_topics t")) {
         return [{ title: "Topic", description: "Objective", level: 1, curriculum_title: "Course" }];
       }
+      if (query.includes("checkpoint = jsonb_build_object('phase'")) return [{ id: jobId }];
       if (query.includes("with finalized as")) return [{ id: jobId, assessment_id: null }];
       return [];
     });

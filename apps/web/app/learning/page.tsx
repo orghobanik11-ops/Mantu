@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, BookOpen, Bot, BrainCircuit, CheckCircle2, Clock3, GraduationCap, MessageSquare, Plus, RefreshCw } from "lucide-react";
-import { authClient } from "@/lib/auth-client";
+import { authClient, getApiToken } from "@/lib/auth-client";
 
 type Overview = { curricula: number; jobs: number; active_jobs: number; verified_knowledge: number; assessments: number };
 type Curriculum = { id: string; title: string; description: string | null; status: string; topic_count: number; mastered_topics: number; created_at: string; topics: { id: string; title: string; level: number; status: string }[] };
@@ -42,8 +42,7 @@ export default function LearningMasterPage() {
   const [notice, setNotice] = useState("");
 
   const token = useCallback(async () => {
-    const session = await authClient.token() as any;
-    return session?.data?.token as string | undefined;
+    return await getApiToken();
   }, []);
 
   const load = useCallback(async () => {

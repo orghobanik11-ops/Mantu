@@ -15,7 +15,7 @@ const MAX_CONNECTION_STRING_LENGTH = 4_096;
 function isValidHyperdriveConnectionString(value: unknown): value is string {
   if (typeof value !== "string" || value.length === 0 ||
       value.length > MAX_CONNECTION_STRING_LENGTH ||
-      value.trim() !== value || /[\u0000-\u0020\u007f]/.test(value)) return false;
+      value.trim() !== value || /[\\\u0000-\u0020\u007f]/.test(value)) return false;
   try {
     const parsed = new URL(value);
     return (parsed.protocol === "postgres:" || parsed.protocol === "postgresql:") &&

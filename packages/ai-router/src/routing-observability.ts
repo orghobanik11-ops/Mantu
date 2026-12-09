@@ -107,7 +107,7 @@ export function redactRoutingTelemetry(input: unknown): RoutingTelemetry {
   };
   const optionalNumber = (key: string, max: number) => {
     const value = source[key];
-    if (value === undefined || value === null) return value as null | undefined;
+    if (value === undefined || value === null) return undefined;
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > max) throw new Error("routing_telemetry_value_invalid");
     return value;
   };

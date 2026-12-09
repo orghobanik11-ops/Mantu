@@ -10,7 +10,7 @@ Mantu is a personal, web-based AI operating system built around a Master Brain, 
 - Authenticated chat API with Neon JWT verification.
 - Neon PostgreSQL persistence for users, conversations, messages, and model usage.
 - Conversation history list and restore.
-- User memory read/write API; saved memories are added to chat context as untrusted reference data.
+- User memory create/read/update/delete API with owner-scoped records; the workspace Memory Library manages saved items, which are added to chat context as untrusted reference data.
 - Background task creation and progress API, with Cloudflare Queue + dead-letter queue infrastructure.
 - Adaptive specialist subagents (researcher, builder, connector, memory curator) run in parallel for complex workflows; dependency-gated Master Brain synthesis and Reviewer validation follow, with duplicate-delivery protection and per-agent usage/audit records.
 - Private Neon Object Storage bucket mantu-files provisioned for future uploads (Worker S3 credentials still need to be wired).
@@ -58,7 +58,7 @@ Then open http://localhost:3000.
 - Worker GET|POST /learning/conversations, GET /learning/conversations/:id/messages, and POST /learning/chat: separate Learning Master chat and conversation history. Chat compares independent teacher drafts and is rate-limited to 10 user messages per minute.
 - Worker POST /learning/evidence and POST /learning/knowledge/:id/review: attach source metadata/excerpts and explicitly review unverified candidates. Guarded source ingestion accepts 1–5 owner-submitted HTTPS URLs from exact hostname allowlists, extracts HTML/plain text, fingerprints content, and stores it as unverified evidence. It does not perform open-web discovery or broad crawling.
 - Learning Queue consumers persist teacher sessions and unverified knowledge candidates; independent external evidence and practical verification are still required before knowledge can be used by the Platform.
-- Worker GET|POST /memories: authenticated user memory read/write.
+- Worker GET|POST /memories and PATCH|DELETE /memories/:id: authenticated, owner-scoped memory management.
 - Next.js proxies Platform chat, Learning Master chat, conversations, evidence, and memories to the Worker without exposing provider keys.
 
 ## Deployment and verification boundary
