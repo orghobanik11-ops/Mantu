@@ -18,6 +18,7 @@ export type VerifiedEngineeringRunnerIdentity = {
   repositoryId: string;
   workflowRef: string;
   workflowSha: string;
+  sourceSha: string;
   ref: string;
   eventName: "schedule" | "workflow_dispatch";
   environment: string;
@@ -74,7 +75,7 @@ export async function verifyEngineeringRunnerOidcToken(
       || environment !== "mantu-engineering-runner"
       || runnerEnvironment !== "github-hosted"
       || !workflowSha || !SHA40.test(workflowSha)
-      || !sourceSha || !SHA40.test(sourceSha) || sourceSha !== workflowSha
+      || !sourceSha || !SHA40.test(sourceSha)
       || !Number.isSafeInteger(runId) || runId < 1
       || !Number.isSafeInteger(runAttempt) || runAttempt < 1
       || !jti || jti.length > 256 || !actor) {
@@ -85,6 +86,7 @@ export async function verifyEngineeringRunnerOidcToken(
       repositoryId,
       workflowRef,
       workflowSha,
+      sourceSha,
       ref,
       eventName,
       environment,
