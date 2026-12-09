@@ -84,7 +84,7 @@ describe("OIDC-bound engineering runner sessions", () => {
 
     const noPatch = vi.fn() as any;
     noPatch.mockResolvedValueOnce([{ ...taskRow, checkpoint: {} }]);
-    await expect(claimEngineeringRunnerSession(noPatch, identity, runId, taskId))
+    await expect(claimEngineeringRunnerSession(noPatch, identity, runId, taskId, Date.parse("2026-12-09T12:00:00.000Z")))
       .rejects.toThrow("checkpoint_invalid");
   });
 
@@ -94,7 +94,7 @@ describe("OIDC-bound engineering runner sessions", () => {
       ...taskRow,
       checkpoint: { runnerPatch: { ...patchCheckpoint, patchObjectKey: `runner-patches/${runId}/${ownerUserId}/${patchSha256}.json` } },
     }]);
-    await expect(claimEngineeringRunnerSession(sql, identity, runId, taskId))
+    await expect(claimEngineeringRunnerSession(sql, identity, runId, taskId, Date.parse("2026-12-09T12:00:00.000Z")))
       .rejects.toThrow("patch_key_mismatch");
     expect(sql).toHaveBeenCalledOnce();
   });
