@@ -42,15 +42,15 @@ jobs:
           if (!/^[0-9a-f]{40}$/i.test(process.env.TARGET_SHA ?? "")) throw new Error("invalid_target_sha");
           NODE
 
-      - name: Checkout exact approved snapshot
-        uses: actions/checkout@v4
+      - name: Checkout exact selected snapshot
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.target_sha }}
           persist-credentials: false
           fetch-depth: 1
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -101,7 +101,7 @@ jobs:
 
       - name: Upload bounded evidence bundle
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mantu-engineering-evidence-${{ inputs.run_id }}-${{ inputs.task_id }}
           path: engineering-evidence/
