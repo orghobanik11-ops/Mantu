@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { claimEngineeringTask, completeEngineeringTask, parseEngineeringQueueEnvelope, recordEngineeringProviderUsage, renewEngineeringTaskLease, retryEngineeringTask, saveEngineeringCheckpoint } from "./engineering-worker.js";
+import { claimEngineeringTask, completeEngineeringTask, parseEngineeringQueueEnvelope, recordEngineeringProviderUsage, renewEngineeringTaskLease, retryEngineeringTask, saveEngineeringCheckpoint, startEngineeringTaskImplementation } from "./engineering-worker.js";
 
 const envelope = {
   outbox_id: "12", owner_user_id: "11111111-1111-4111-8111-111111111111",
@@ -230,3 +230,21 @@ describe("engineering worker boundary validation", () => {
   });
 });
 
+
+
+describe("engineering task implementation transition", () => {
+  it("moves only the current claimed lease to implementing", async () => {
+    const sql = mockSql([[{ id: envelope.task_id }]]);
+    await expect(startEngineeringTaskImplementation(sql, { ...lease, run_id: envelope.run_id })).resolves.toBe(true);
+    const statement = sql.mock.calls[0][0].join("");
+    expect(statement).toContain("status = 'implementing'");
+    expect(statement).toContain("lease_expires_at > clock_timestamp()");
+    expect(statement).toContain("status IN ('claimed', 'implementing')");
+  });
+
+  it("fails closed for stale or invalid lease identities", async () => {
+    const sql = mockSql([[]]);
+    await expect(startEngineeringTaskImplementation(sql, { ...lease, run_id: envelope.run_id })).resolves.toBe(false);
+    await expect(startEngineeringTaskImplementation(sql, { ...lease, run_id: "invalid" })).rejects.toThrow("engineering_lease_run_identity_invalid");
+  });
+});
