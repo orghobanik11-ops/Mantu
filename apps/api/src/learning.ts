@@ -1586,6 +1586,7 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
     return json({ error: "method_not_allowed_or_route_not_found" }, 404);
   } catch (error) {
     const detail = error instanceof Error ? error.message.slice(0, 180) : "unknown_error";
+    console.error("Learning request failed:", detail);
     return json({ error: "learning_request_failed", detail }, 502);
   }
 }
