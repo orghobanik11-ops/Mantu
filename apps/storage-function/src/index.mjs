@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadBucketCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadBucketCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { Pool } from "pg";
@@ -177,6 +177,157 @@ async function deleteFile(userId, fileId) {
   await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: result.rows[0].storage_key }));
   await pool.query(`delete from public.files where id = $1 and user_id = $2`, [fileId, userId]);
   return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+}
+
+
+
+const MAX_ENGINEERING_EVIDENCE_BYTES = 10 * 1024 * 1024;
+const ENGINEERING_EVIDENCE_SERVICE_TOKEN = process.env.ENGINEERING_EVIDENCE_SERVICE_TOKEN || "";
+const ENGINEERING_EVIDENCE_PATH = "/internal/engineering/runner-evidence";
+const SHA256_HEX = /^[a-f0-9]{64}$/i;
+
+function constantTimeSecretMatch(expected, provided) {
+  const left = Buffer.from(expected);
+  const right = Buffer.from(provided);
+  let difference = left.length ^ right.length;
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    difference |= (left[index] || 0) ^ (right[index] || 0);
+  }
+  return difference === 0;
+}
+
+function validRunnerEvidenceKey(value) {
+  return typeof value === "string"
+    && /^runner-evidence\/[A-Za-z0-9/._-]{16,480}$/.test(value)
+    && !value.includes("..")
+    && !value.split("/").some((part) => part === "." || part === "");
+}
+
+async function readRunnerEvidenceBody(request, expectedSize) {
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!(value instanceof Uint8Array)) {
+        await reader.cancel("runner_evidence_chunk_invalid").catch(() => undefined);
+        return null;
+      }
+      total += value.byteLength;
+      if (total > expectedSize || total > MAX_ENGINEERING_EVIDENCE_BYTES) {
+        await reader.cancel("runner_evidence_too_large").catch(() => undefined);
+        return null;
+      }
+      if (value.byteLength) chunks.push(Buffer.from(value));
+    }
+  } catch {
+    await reader.cancel("runner_evidence_read_failed").catch(() => undefined);
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+  if (total !== expectedSize) return null;
+  return Buffer.concat(chunks, total);
+}
+
+async function handleInternalRunnerEvidence(request) {
+  const authorization = request.headers.get("authorization") || "";
+  const provided = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!ENGINEERING_EVIDENCE_SERVICE_TOKEN || ENGINEERING_EVIDENCE_SERVICE_TOKEN.length < 32
+    || !constantTimeSecretMatch(ENGINEERING_EVIDENCE_SERVICE_TOKEN, provided)) {
+    return json({ error: "internal_service_unauthorized" }, 401);
+  }
+  if (!s3) return json({ error: "storage_not_configured" }, 503);
+  const objectKey = request.headers.get("x-object-key") || "";
+  if (!validRunnerEvidenceKey(objectKey)) return json({ error: "object_key_invalid" }, 400);
+
+  if (request.method === "PUT") {
+    const expectedSize = Number(request.headers.get("x-evidence-size-bytes"));
+    const expectedDigest = request.headers.get("x-content-sha256") || "";
+    const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    if (contentType !== "application/octet-stream") return json({ error: "content_type_invalid" }, 415);
+    if (!Number.isSafeInteger(expectedSize) || expectedSize < 1 || expectedSize > MAX_ENGINEERING_EVIDENCE_BYTES
+      || !SHA256_HEX.test(expectedDigest)) {
+      return json({ error: "evidence_metadata_invalid" }, 400);
+    }
+    const bytes = await readRunnerEvidenceBody(request, expectedSize);
+    if (!bytes) return json({ error: "evidence_body_invalid" }, 400);
+    const actualDigest = createHash("sha256").update(bytes).digest("hex");
+    if (actualDigest !== expectedDigest.toLowerCase()) return json({ error: "evidence_digest_mismatch" }, 400);
+
+    try {
+      const existing = await s3.send(new HeadObjectCommand({ Bucket: BUCKET, Key: objectKey }));
+      if (Number(existing.ContentLength) === expectedSize
+        && String(existing.Metadata?.sha256 || "").toLowerCase() === actualDigest) {
+        return json({ error: "object_already_exists" }, 409);
+      }
+      return json({ error: "object_conflict" }, 409);
+    } catch (error) {
+      const status = error?.$metadata?.httpStatusCode;
+      const name = error?.name;
+      if (status !== 404 && name !== "NotFound" && name !== "NoSuchKey") {
+        return json({ error: "object_check_failed" }, 502);
+      }
+    }
+
+    try {
+      const stored = await s3.send(new PutObjectCommand({
+        Bucket: BUCKET,
+        Key: objectKey,
+        Body: bytes,
+        ContentLength: expectedSize,
+        ContentType: "application/octet-stream",
+        Metadata: { sha256: actualDigest },
+      }));
+      return json({ status: "created", size_bytes: expectedSize }, 201, {
+        etag: stored.ETag || actualDigest,
+        "x-content-sha256": actualDigest,
+      });
+    } catch {
+      return json({ error: "object_write_failed" }, 502);
+    }
+  }
+
+  if (request.method === "GET") {
+    try {
+      const object = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: objectKey }));
+      const expectedSize = Number(object.ContentLength);
+      const expectedDigest = String(object.Metadata?.sha256 || "").toLowerCase();
+      if (!object.Body || !Number.isSafeInteger(expectedSize) || expectedSize < 1
+        || expectedSize > MAX_ENGINEERING_EVIDENCE_BYTES || !SHA256_HEX.test(expectedDigest)) {
+        return json({ error: "stored_object_metadata_invalid" }, 502);
+      }
+      const bytes = await object.Body.transformToByteArray();
+      if (bytes.byteLength !== expectedSize
+        || createHash("sha256").update(bytes).digest("hex") !== expectedDigest) {
+        return json({ error: "stored_object_integrity_failed" }, 502);
+      }
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          "content-type": "application/octet-stream",
+          "content-length": String(bytes.byteLength),
+          "cache-control": "no-store",
+          "x-content-sha256": expectedDigest,
+          etag: object.ETag || expectedDigest,
+          "x-content-type-options": "nosniff",
+        },
+      });
+    } catch (error) {
+      const status = error?.$metadata?.httpStatusCode;
+      const name = error?.name;
+      if (status === 404 || name === "NoSuchKey" || name === "NotFound") {
+        return json({ error: "object_not_found" }, 404);
+      }
+      return json({ error: "object_read_failed" }, 502);
+    }
+  }
+
+  return json({ error: "method_not_allowed" }, 405);
 }
 
 export default {
