@@ -1,5 +1,6 @@
 import type { ClaimedEngineeringTask, LearningSql } from "./engineering-worker.js";
 import { validateEngineeringPatchSet, type EngineeringPatch } from "./engineering-patch-policy.js";
+import { computeEngineeringPatchSha256 } from "./engineering-review-gate.js";
 
 export const MAX_ENGINEERING_RUNNER_PATCH_BYTES = 512 * 1024;
 
@@ -15,6 +16,7 @@ export type EngineeringRunnerObjectStore = {
 export type EngineeringRunnerPatchCheckpoint = {
   baseHeadSha: string;
   patchSha256: string;
+  patchObjectSha256: string;
   patchObjectKey: string;
   patchCount: number;
   changedFiles: string[];
@@ -67,6 +69,7 @@ export function validateEngineeringRunnerPatchCheckpoint(value: unknown): Engine
   const candidate = value as Record<string, unknown>;
   if (typeof candidate.baseHeadSha !== "string" || !SHA40.test(candidate.baseHeadSha)
     || typeof candidate.patchSha256 !== "string" || !SHA256.test(candidate.patchSha256)
+    || typeof candidate.patchObjectSha256 !== "string" || !SHA256.test(candidate.patchObjectSha256)
     || typeof candidate.patchObjectKey !== "string"
     || !/^runner-patches\/[A-Za-z0-9/._-]{16,480}$/.test(candidate.patchObjectKey)
     || candidate.patchObjectKey.includes("..")
@@ -80,6 +83,7 @@ export function validateEngineeringRunnerPatchCheckpoint(value: unknown): Engine
   return {
     baseHeadSha: candidate.baseHeadSha.toLowerCase(),
     patchSha256: candidate.patchSha256.toLowerCase(),
+    patchObjectSha256: candidate.patchObjectSha256.toLowerCase(),
     patchObjectKey: candidate.patchObjectKey,
     patchCount: Number(candidate.patchCount),
     changedFiles: candidate.changedFiles as string[],
@@ -105,11 +109,13 @@ export async function persistEngineeringRunnerPatchCheckpoint(
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_ENGINEERING_RUNNER_PATCH_BYTES) {
     throw new Error("engineering_runner_patch_too_large");
   }
-  const patchSha256 = await sha256Hex(bytes);
-  const patchObjectKey = `runner-patches/${task.run_id}/${task.task_id}/${patchSha256}.json`;
+  const patchObjectSha256 = await sha256Hex(bytes);
+  const patchSha256 = await computeEngineeringPatchSha256(validated, baseHeadSha);
+  const patchObjectKey = `runner-patches/${task.run_id}/${task.task_id}/${patchObjectSha256}.json`;
   const checkpoint: EngineeringRunnerPatchCheckpoint = {
     baseHeadSha: baseHeadSha.toLowerCase(),
     patchSha256,
+    patchObjectSha256,
     patchObjectKey,
     patchCount: validated.length,
     changedFiles: validated.map((patch) => patch.path),
@@ -157,8 +163,8 @@ export async function readEngineeringRunnerPatch(
   const object = await bucket.get(checkpoint.patchObjectKey);
   if (!object?.body) throw new Error("engineering_runner_patch_object_missing");
   const bytes = await readBoundedObject(object.body);
-  const digest = await sha256Hex(bytes);
-  if (digest !== checkpoint.patchSha256) throw new Error("engineering_runner_patch_digest_mismatch");
+  const objectDigest = await sha256Hex(bytes);
+  if (objectDigest !== checkpoint.patchObjectSha256) throw new Error("engineering_runner_patch_object_digest_mismatch");
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(bytes));
@@ -169,6 +175,10 @@ export async function readEngineeringRunnerPatch(
   if (patches.length !== checkpoint.patchCount
     || patches.some((patch, index) => patch.path !== checkpoint.changedFiles[index])) {
     throw new Error("engineering_runner_patch_manifest_mismatch");
+  }
+  const canonicalPatchSha256 = await computeEngineeringPatchSha256(patches, checkpoint.baseHeadSha);
+  if (canonicalPatchSha256 !== checkpoint.patchSha256) {
+    throw new Error("engineering_runner_patch_canonical_digest_mismatch");
   }
   return { checkpoint, patches, bytes };
 }
