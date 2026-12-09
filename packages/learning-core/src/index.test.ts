@@ -315,7 +315,15 @@ describe("Learning Core defensive input boundaries", () => {
   });
   it("matches practical artifact task IDs case-insensitively", () => {
     const task = { id: "Build", prompt: "Do it", expectedArtifact: "Code", acceptanceCriteria: ["Works", "Tested"] };
-    const challenge = { tasks: [task] } as any;
+    const challenge = {
+      title: "Build challenge",
+      instructions: "Complete the implementation.",
+      tasks: [task],
+      rubric: [
+        { id: "quality", description: "Quality", weight: 60 },
+        { id: "testing", description: "Testing", weight: 40 },
+      ],
+    } as any;
     expect(validatePracticalSubmission(challenge, [
       { taskId: "build", artifactType: "text", artifact: "A sufficiently long artifact description for validation." },
     ]).accepted).toBe(true);

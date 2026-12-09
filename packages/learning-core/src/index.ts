@@ -361,9 +361,12 @@ export function summarizePracticalReviews(reviews: PracticalReview[], threshold 
   if (!Number.isFinite(threshold) || threshold < 1 || threshold > 100) throw new Error("practical_review_threshold_invalid");
   const tooManyReviews = Array.isArray(reviews) && reviews.length > 20;
   const valid = Array.isArray(reviews) ? reviews.slice(0, 20).filter(review =>
-    !!review && typeof review.reviewerId === "string" && !!review.reviewerId.trim() &&
-    typeof review.provider === "string" && !!review.provider.trim() &&
-    typeof review.modelId === "string" && !!review.modelId.trim() && review.modelId.length <= 160 && review.reviewerId.length <= 160 && review.provider.length <= 80 &&
+    !!review && typeof review.reviewerId === "string" && !!review.reviewerId.trim() && review.reviewerId.length <= 160 &&
+    !/[\u0000-\u001f\u007f]/.test(review.reviewerId) &&
+    typeof review.provider === "string" && !!review.provider.trim() && review.provider.length <= 80 &&
+    !/[\u0000-\u001f\u007f]/.test(review.provider) &&
+    typeof review.modelId === "string" && !!review.modelId.trim() && review.modelId.length <= 160 &&
+    !/[\u0000-\u001f\u007f]/.test(review.modelId) &&
     Number.isFinite(review.score) && review.score >= 0 && review.score <= 100 &&
     Array.isArray(review.evidence) && review.evidence.length > 0 && review.evidence.length <= 20 &&
     review.evidence.every(item => typeof item === "string" && !!item.trim() && item.length <= 2_000 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(item)) &&

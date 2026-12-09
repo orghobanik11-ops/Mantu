@@ -6,6 +6,8 @@ import { authClient, getAuthSession } from "@/lib/auth-client";
 
 type AuthUser = { id: string; name?: string | null; email?: string | null };
 
+const googleOAuthEnabled = process.env.NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED !== "false";
+
 export function AuthGate({ children }: { children: (user: AuthUser) => React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [mode, setMode] = useState<"signin" | "signup">("signin");
@@ -15,6 +17,7 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -30,15 +33,22 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
     event.preventDefault();
     setSubmitting(true);
     setError("");
+    setNotice("");
     try {
       const result: any = mode === "signup"
-        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password })
+        ? await authClient.signUp.email({ name: name.trim(), email: email.trim(), password, callbackURL: window.location.origin })
         : await authClient.signIn.email({ email: email.trim(), password });
       if (result?.error) throw new Error(result.error.message || (mode === "signup" ? "Account creation failed" : "Authentication failed"));
       const session = await getAuthSession();
-      if (!session.user) throw new Error(mode === "signup"
-        ? "Account created, but the session could not be started. Please sign in."
-        : "Sign-in completed, but the session could not be restored. Please retry.");
+      if (!session.user) {
+        if (mode === "signup") {
+          setMode("signin");
+          setPassword("");
+          setNotice("Account created. Check your email to verify your address, then sign in.");
+          return;
+        }
+        throw new Error("Sign-in completed, but the session could not be restored. Please retry.");
+      }
       setUser(session.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed");
@@ -89,14 +99,17 @@ export function AuthGate({ children }: { children: (user: AuthUser) => React.Rea
         <label>Email address<input type="email" value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" required placeholder="you@gmail.com"/></label>
         <label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={8} required placeholder="At least 8 characters"/></label>
         {error && <div className="auth-error" role="alert">{error}</div>}
+        {notice && <div className="auth-notice" role="status">{notice}</div>}
         <button className="auth-submit" disabled={submitting}>{submitting ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}</button>
       </form>
-      <div className="auth-divider"><span>OR</span></div>
-      <button type="button" className="auth-secondary" onClick={signInWithGoogle} disabled={submitting}>
-        Continue with Google
-      </button>
-      <div className="auth-switch">{mode === "signin" ? "New to Mantu?" : "Already have an account?"} <button onClick={()=>{setMode(mode==="signin"?"signup":"signin");setError("");}}>{mode==="signin"?"Create account":"Sign in"}</button></div>
-      <div className="auth-footnote">Email and password sign-in does not require an OTP. Your account and sessions are secured by Neon Auth.</div>
+      {googleOAuthEnabled && <>
+        <div className="auth-divider"><span>OR</span></div>
+        <button type="button" className="auth-secondary" onClick={signInWithGoogle} disabled={submitting}>
+          Continue with Google
+        </button>
+      </>}
+      <div className="auth-switch">{mode === "signin" ? "New to Mantu?" : "Already have an account?"} <button onClick={()=>{setMode(mode==="signin"?"signup":"signin");setError("");setNotice("");}}>{mode==="signin"?"Create account":"Sign in"}</button></div>
+      <div className="auth-footnote">New accounts may need to verify their email before signing in. Your account and sessions are secured by Neon Auth.</div>
     </section>
   </main>;
 }

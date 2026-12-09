@@ -37,36 +37,14 @@ retry_delay = 60
 binding = "KEY_HEALTH"
 id = "6193e2f75fbf4e54af91259b8015ab5f"
 
-[[queues.producers]]
-binding = "LEARNING_QUEUE"
-queue = "mantu-learning"
-
+# Learning Master queues remain unbound until its separate production release.
 [[queues.producers]]
 binding = "ENGINEERING_QUEUE"
 queue = "mantu-engineering"
 
-[[queues.consumers]]
-queue = "mantu-learning"
-max_batch_size = 1
-max_batch_timeout = 0
-max_retries = 5
-dead_letter_queue = "mantu-learning-dlq"
-max_concurrency = 2
-retry_delay = 30
-
-[[queues.consumers]]
-queue = "mantu-learning-dlq"
-max_batch_size = 1
-max_batch_timeout = 0
-max_retries = 10
-max_concurrency = 1
-retry_delay = 60
-
 [triggers]
 crons = ["*/5 * * * *"]
 
-[[worker_loaders]]
-binding = "LOADER"
 
 [env.staging]
 name = "mantu-staging"
@@ -89,8 +67,8 @@ max_batch_size = 1
 max_batch_timeout = 0
 max_retries = 3
 dead_letter_queue = "mantu-staging-tasks-dlq"
-max_concurrency = 2
-retry_delay = 30
+max_concurrency = 1
+retry_delay = 60
 
 [[env.staging.queues.consumers]]
 queue = "mantu-staging-tasks-dlq"
@@ -103,3 +81,4 @@ retry_delay = 60
 [[env.staging.kv_namespaces]]
 binding = "KEY_HEALTH"
 id = "46fb644df8044823b1063d6f2e320dfd"
+

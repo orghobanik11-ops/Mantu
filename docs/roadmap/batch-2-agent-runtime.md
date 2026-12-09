@@ -64,19 +64,20 @@ Status: batch scope. A task is complete only when code, acceptance criteria and 
 
 ## Current implementation snapshot
 
-Implementation foundations have been added for task groups 051–064, 071–078, 081–087 and 091–097 (35 task scopes), in `packages/orchestrator/src/agents.ts`, with regression coverage in `packages/orchestrator/src/agents.test.ts`. These are implementation foundations—not accepted/completed tasks until validation and service integration are complete:
+The following task groups have implementation in the Phase 2 branch, but are not accepted until their validation evidence is complete:
 
-- Agent manifest validation, immutable in-memory registry, duplicate/replacement rules, capability/tool matching, availability filtering, deterministic priority ordering and concurrency-aware assignment.
-- Deny-by-default tool authorization with explicit-deny precedence, risk ceiling and approval gates.
-- Bounded, expiring handoff envelopes with identity, self-handoff, timestamp and payload validation.
-- Specialist execution context allowlisting, trace/run/task identity, deadline and tool-call budgets, cancellation checks.
-- Structured progress events, safe failure classification and stable result idempotency-key generation.
-- Invalid requirement/load input regression coverage.
+- **051–064:** versioned agent manifests, schema validation, immutable registry primitives, owner-scoped persistent agent configuration, capability/tool matching, availability filtering, deterministic priority ordering, and explicit assignment outcomes.
+- **065, 070:** atomic per-agent capacity reservation when workflow tasks are created or handed off; active_task_count and capacity_reserved are maintained by the staging-applied database trigger. Assignment events record the selected agent ID and whether a capacity slot was reserved. Routing prefers higher-priority eligible agents, then the lowest active-task/capacity ratio and least-recently-assigned agent; active_task_count includes queued and in-flight states.
+- **071–080:** bounded, expiring handoff envelopes; source/target identity and provenance fields; owner-scoped idempotent persistence; target capacity reservation; source suspension/resume; queue delivery recovery.
+- **081–090:** deny-by-default tool authorization, explicit-deny precedence, risk ceilings, owner approvals, reviewer read-only enforcement, and escalation regression tests. Tool policies are owner-scoped and deny-by-default. A database trigger now assigns server-controlled versions/timestamps and writes owner-scoped audit events on policy create/update; approval/denial decisions retain their separate audit records.
+- **091–099:** typed execution context, trace/run/task identity, deadlines and tool-call budgets, lease-fenced model/tool loops, cancellation through lease revocation, structured progress/events, redacted failures, bounded retries, idempotent completion, independent Reviewer outcomes and unresolved-claim reporting.
 
-These are reusable core primitives, not a live multi-agent runtime. Durable owner-scoped registry/policy storage, queue delivery, service-level concurrency enforcement, audit persistence, result fencing, provider execution, reviewer integration and end-to-end runtime wiring remain open.
+The current task-assignment service reserves a slot only when an enabled matching agent has capacity. If no slot is available (or no matching registry entry exists), it records an unassigned fallback rather than incrementing a registered agent's counter; this fallback is visible in the assignment audit event. Detailed queue counters/oldest-queue-age metrics, cross-priority queue aging/starvation policy, and an explicit user-facing no-agent-available policy remain open review items. Handoff evidence references are bounded, validated, deduplicated and preserved in the durable payload and event history.
 
-Validation status: tests were authored/updated but have not been run in this environment. The current PR head has no associated pull-request workflow run or status check yet; do not report tests as passing.
- 
+**Task 100 remains open:** complete end-to-end validation for registry → authorization → handoff → result → Reviewer → persisted response, including real queue delivery and approval resume. An opt-in authenticated staging script is available as `npm run test:phase2:staging`; it requires an explicit confirmation flag and creates one staging workflow, so it has not been run without the owner's token/approval.
+
+Validation status: focused regression tests have been authored/updated, and the staging database has the capacity migration/trigger applied with a read-only counter-consistency check showing no drift. Tests/typechecks/builds and authenticated staging E2E remain unverified because GitHub-hosted jobs are failing before runner allocation (no steps or logs). Do not report tests as passing.
+
 ## Implementation notes
 - Tasks 051–060 and 071–078 receive a framework-neutral TypeScript foundation in `packages/orchestrator/src/agents.ts`.
 - Tool authorization is implemented as a pure deny-by-default policy function; durable owner-scoped policy lookup and audit remain service-layer work.

@@ -333,9 +333,7 @@ describe("Learning Master assessment API", () => {
     const body = await response!.json() as any;
     expect(response!.status).toBe(400);
     expect(body.error).toBe("assessment_answers_incomplete");
-    const claim = calls.find(call => call.query.includes("update learning.assessments"));
-    expect(claim?.query).toContain("practical_assessment.execution_started");
-    expect(claim?.query).toContain(") < 5");
+    expect(calls.some(call => call.query.includes("update learning.assessments"))).toBe(false);
   });
 
   it("does not allow practical assessments to be graded by the MCQ endpoint", async () => {
@@ -411,6 +409,11 @@ describe("Learning Master practical assessment API", () => {
       return [];
     });
     vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    (sql as any).transaction = vi.fn(async (queries: Array<Promise<unknown>>) => {
+      const results: unknown[] = [];
+      for (const query of queries) results.push(await query);
+      return results;
+    });
     vi.mocked(chat).mockReset();
   });
 
@@ -551,8 +554,8 @@ describe("Learning Master practical assessment API", () => {
     });
     const save = calls.find(call => call.query.includes("with saved as"));
     expect(save?.query).toContain("evaluation->>'review_claim_token'");
-    expect(save?.query).toContain("review_needs_revision");
-    expect(calls.some(call => call.query.includes("update learning.skills"))).toBe(true);
+    expect(save?.values.some(value => typeof value === "string" && value.includes("review_needs_revision"))).toBe(true);
+    expect(save?.query).toContain("exists (select 1 from saved)");
   });
 
   it("does not overwrite a practical review after its claim token is superseded", async () => {
@@ -586,7 +589,7 @@ describe("Learning Master practical assessment API", () => {
     expect(token).toBeDefined();
     expect(save?.query).toContain("evaluation->>'review_claim_token'");
     expect(save?.values).toContain(token);
-    expect(calls.some(call => call.query.includes("update learning.skills"))).toBe(false);
+    expect(save?.query).toContain("exists (select 1 from saved)");
   });
 
   it("prevents concurrent duplicate review requests from calling teachers twice", async () => {
@@ -1137,7 +1140,7 @@ describe("engineering run task input boundaries", () => {
   });
 
   it("rejects control characters in task instructions and acceptance criteria", async () => {
-    const badInstructions = await submit([{ ...task("one"), instructions: "safe\nforged" }]);
+    const badInstructions = await submit([{ ...task("one"), instructions: "safe\u0000forged" }]);
     expect(badInstructions!.status).toBe(400);
     const badCriteria = await submit([{ ...task("two"), acceptance_criteria: ["valid", "bad\u0000value"] }]);
     expect(badCriteria!.status).toBe(400);

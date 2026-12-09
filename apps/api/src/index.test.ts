@@ -8,6 +8,9 @@ import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { propagateEngineeringDependencyFailures } from "./engineering-dependency-propagation.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
 import { reconcileEngineeringRunBudgets } from "./engineering-run-reconciliation.js";
+import { decideWorkflowApproval, listWorkflowApprovals } from "./workflow-approvals.js";
+import { listWorkflowEvents, recordWorkflowEvent } from "./workflow-events.js";
+import { createWorkflowHandoff, markWorkflowHandoffDispatched } from "./workflow-handoffs.js";
 
 vi.mock("jose", () => ({ createRemoteJWKSet: vi.fn(() => ({})), jwtVerify: vi.fn() }));
 
@@ -20,15 +23,57 @@ vi.mock("@mantu/ai-router", () => ({
   providerStatus: vi.fn(),
   verifyProviderKeys: vi.fn(),
 }));
-vi.mock("@mantu/orchestrator", () => ({
-  assessTask: vi.fn(),
-  masterBrainSystemPrompt: vi.fn(() => "Master Brain"),
-  specialistAgentTypes: vi.fn(() => []),
-}));
+vi.mock("@mantu/orchestrator", () => {
+  const assessTask = vi.fn();
+  const specialistAgentTypes = vi.fn(() => []);
+  return {
+    assessTask,
+    specialistAgentTypes,
+    createMasterWorkflowBlueprint: vi.fn((prompt: string) => {
+      const profile = assessTask(prompt);
+      const specialistTypes = specialistAgentTypes(profile);
+      const specialistTasks = specialistTypes.map((agentType: string, index: number) => ({
+        id: `specialist_${index + 1}`,
+        agent_type: agentType,
+        name: `${agentType.replaceAll("_", " ")} specialist`,
+        status: "queued",
+        depends_on: [],
+      }));
+      return {
+        profile,
+        specialistTypes,
+        plan: {
+          category: profile.category,
+          complexity: profile.complexity,
+          suggested_parallel_capacity: profile.maxParallelAgents,
+          review_required: profile.requiresReview,
+          tasks: [
+            ...specialistTasks,
+            { id: "master_brain", agent_type: "master_brain", name: "Master Brain synthesis", status: "queued", depends_on: specialistTasks.map(task => task.id) },
+            ...(profile.requiresReview ? [{ id: "reviewer", agent_type: "reviewer", name: "Reviewer validation", status: "queued", depends_on: ["master_brain"] }] : []),
+          ],
+        },
+      };
+    }),
+    masterBrainSystemPrompt: vi.fn(() => "Master Brain"),
+    validateAgentManifest: vi.fn((value: any) => {
+      if (!value || typeof value.id !== "string") throw new Error("agent_manifest_invalid");
+    }),
+    validateToolPermissionPolicy: vi.fn((value: any) => {
+      if (!value || !Array.isArray(value.allowedTools) || !["safe", "moderate", "high", "critical"].includes(value.maxRisk)) {
+        throw new Error("agent_tool_policy_invalid");
+      }
+    }),
+  };
+});
 vi.mock("./engineering-dispatcher.js", () => ({ processEngineeringOutbox: vi.fn() }));
 vi.mock("./engineering-recovery.js", () => ({ recoverExpiredEngineeringLeases: vi.fn() }));
 vi.mock("./engineering-run-reconciliation.js", () => ({ reconcileEngineeringRunBudgets: vi.fn() }));
 vi.mock("./engineering-dependency-propagation.js", () => ({ propagateEngineeringDependencyFailures: vi.fn() }));
+vi.mock("./workflow-approvals.js", () => ({ decideWorkflowApproval: vi.fn(), expireWorkflowApprovals: vi.fn(), listWorkflowApprovals: vi.fn() }));
+vi.mock("./workflow-events.js", () => ({ listWorkflowEvents: vi.fn().mockResolvedValue([]), recordWorkflowEvent: vi.fn().mockResolvedValue({ recorded: true, id: "99999999-9999-4999-8999-999999999999" }) }));
+vi.mock("./workflow-execution.js", () => ({ recordWorkflowTokenUsage: vi.fn().mockResolvedValue({ leaseValid: true, accepted: true, failed: false }), expireOverdueWorkflowRuns: vi.fn().mockResolvedValue(0), recoverExpiredTaskLeases: vi.fn().mockResolvedValue([]) }));
+vi.mock("./workflow-handoffs.js", () => ({ completeWorkflowHandoff: vi.fn().mockResolvedValue(null), createWorkflowHandoff: vi.fn(), expireWorkflowHandoffs: vi.fn().mockResolvedValue(0), markWorkflowHandoffDispatched: vi.fn().mockResolvedValue(undefined), recoverWorkflowHandoffDeliveries: vi.fn().mockResolvedValue([]) }));
 
 const providerCounts = {
   total: 11,
@@ -175,7 +220,7 @@ describe("Platform Queue terminal-state fencing", () => {
           conversation_id: "44444444-4444-4444-8444-444444444444",
         }];
       }
-      if (query.includes("select status from public.agent_tasks")) return [{ status: "failed" }];
+      if (query.includes("select task.status, task.lease_token, workflow.user_id")) return [{ status: "failed", user_id: "33333333-3333-4333-8333-333333333333", lease_token: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }];
       return [];
     });
     vi.mocked(createDatabase).mockReturnValue({ sql } as any);
@@ -195,10 +240,9 @@ describe("Platform Queue terminal-state fencing", () => {
     expect(retry).toHaveBeenCalledWith({ delaySeconds: 30 });
     const claim = queries.find((query) => query.includes("with candidate as")) ?? "";
     expect(claim).toContain("w.status in ('queued', 'running')");
-    const taskRecovery = queries.find((query) => query.includes("update public.agent_tasks set status = 'queued'")) ?? "";
+    const taskRecovery = queries.find((query) => query.includes("update public.agent_tasks") && query.includes("set status = 'queued'")) ?? "";
     expect(taskRecovery).toContain("status in ('running', 'reviewing')");
-    const workflowRecovery = queries.find((query) => query.includes("update public.workflow_runs set status = 'queued'")) ?? "";
-    expect(workflowRecovery).toContain("status in ('queued', 'running')");
+    expect(queries.some((query) => query.includes("update public.workflow_runs set status = 'queued'"))).toBe(false);
   });
 });
 
@@ -225,24 +269,37 @@ describe("Platform Queue dead-letter terminal fencing", () => {
     } as any, { DATABASE_URL: "postgres://test" } as any);
 
     expect(queries).toHaveLength(1);
-    expect(queries[0]).toContain("with failed_tasks as");
-    expect(queries[0]).toContain("returning workflow_run_id");
-    expect(queries[0]).toContain("exists (select 1 from failed_tasks)");
-    expect(queries[0]).toContain("status in ('queued', 'running')");
+    expect(queries[0]).toContain("with dead_letter_target as");
+    expect(queries[0]).toContain("lease_token = null");
+    expect(queries[0]).toContain("update public.workflow_approvals");
+    expect(queries[0]).toContain("where id =");
+    expect(queries[0]).toContain("update public.agent_tasks task");
+    expect(queries[0]).toContain("task.id <>");
+    expect(queries[0]).toContain("update public.workflow_handoffs");
+    expect(queries[0]).toContain("workflow.dead_lettered");
+    expect(queries[0]).toMatch(/jsonb_build_object\('failed_task_id',\s*::uuid/);
+    expect(queries[0]).toContain("manual_retry_count");
+    expect(queries[0]).toContain("returning id, workflow_run_id");
+    expect(queries[0]).toContain("exists (select 1 from dead_letter_target)");
+    expect(queries[0]).toContain("status in ('queued', 'running', 'failed')");
     expect(ack).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
   });
 });
 
 describe("Platform Queue completion fencing", () => {
-  it("commits the final task, workflow, message, and audit only through an active-state transition", async () => {
+  beforeEach(() => vi.clearAllMocks());
+  it("commits once and acks duplicate queue deliveries without a second execution", async () => {
     const taskId = "22222222-2222-4222-8222-222222222222";
     const workflowId = "11111111-1111-4111-8111-111111111111";
     const queries: string[] = [];
+    let claimCount = 0;
     const sql = vi.fn(async (strings: TemplateStringsArray) => {
       const query = strings.join(" ");
       queries.push(query);
       if (query.includes("with candidate as")) {
+        claimCount += 1;
+        if (claimCount > 1) return [];
         return [{
           id: taskId,
           previous_status: "queued",
@@ -250,8 +307,12 @@ describe("Platform Queue completion fencing", () => {
           output: null,
           user_id: "33333333-3333-4333-8333-333333333333",
           conversation_id: "44444444-4444-4444-8444-444444444444",
+          agent_system_prompt: "Owner-specific master instructions.",
+          retry_count: 1,
+          lease_token: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         }];
       }
+      if (query.includes("select status, input from public.agent_tasks")) return [{ status: "completed", input: { role: "master_brain" } }];
       if (query.includes("count(*)::int as pending")) return [{ pending: 0 }];
       if (query.includes("select task_name")) return [];
       if (query.includes("select role, content")) return [];
@@ -272,9 +333,15 @@ describe("Platform Queue completion fencing", () => {
 
     const ack = vi.fn();
     const retry = vi.fn();
+    const duplicateAck = vi.fn();
+    const duplicateRetry = vi.fn();
+    const duplicateMessage = { workflow_run_id: workflowId, task_id: taskId };
     await worker.queue({
       queue: "mantu-tasks",
-      messages: [{ body: { workflow_run_id: workflowId, task_id: taskId }, ack, retry }],
+      messages: [
+        { body: duplicateMessage, ack, retry },
+        { body: duplicateMessage, ack: duplicateAck, retry: duplicateRetry },
+      ],
     } as any, { DATABASE_URL: "postgres://test", TASK_QUEUE: { send: vi.fn() } } as any);
 
     const finalization = queries.find(query => query.includes("with task_completed as")) ?? "";
@@ -284,7 +351,13 @@ describe("Platform Queue completion fencing", () => {
     expect(finalization).toContain("insert into public.messages");
     expect(finalization).toContain("insert into public.audit_logs");
     expect(ack).toHaveBeenCalledTimes(1);
+    expect(duplicateAck).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
+    expect(duplicateRetry).not.toHaveBeenCalled();
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(claimCount).toBe(2);
+    const modelRequest = vi.mocked(chat).mock.calls.map(call => call[1] as any).find(input => input.messages?.some((message: any) => typeof message.content === "string" && message.content.includes("Owner-specific master instructions.")));
+    expect(modelRequest?.messages[0].content).toContain("Owner-specific master instructions.");
   });
 });
 
@@ -313,8 +386,8 @@ describe("Platform Queue dispatch recovery", () => {
       TASK_QUEUE: queue,
     } as any);
 
-    expect(sql).toHaveBeenCalledTimes(1);
-    const recoveryQuery = sql.mock.calls[0][0].join(" ");
+    expect(sql).toHaveBeenCalledTimes(3);
+    const recoveryQuery = sql.mock.calls[1][0].join(" ");
     expect(recoveryQuery).toContain("task.created_at < now() - interval '2 minutes'");
     expect(recoveryQuery).toContain("task.retry_count = 0");
     expect(recoveryQuery).toContain("dependency.status <> 'completed'");
@@ -331,7 +404,7 @@ describe("Platform Queue dispatch recovery", () => {
   it("does not fail the scheduled event when a recovery Queue send fails", async () => {
     vi.clearAllMocks();
     const sql = vi.fn(async (strings: TemplateStringsArray) => {
-      if (strings.join(" ").includes("from public.agent_tasks task")) {
+      if (strings.join(" ").includes("task.created_at < now()")) {
         return [{ task_id: "77777777-7777-4777-8777-777777777777", workflow_run_id: "55555555-5555-4555-8555-555555555555", agent_role: "master_brain", reviewer_task_id: null }];
       }
       return [];
@@ -698,7 +771,6 @@ describe("Core Platform request orchestration", () => {
     const ownerId = "33333333-3333-4333-8333-333333333333";
     const conversationId = "44444444-4444-4444-8444-444444444444";
     const workflowId = "55555555-5555-4555-8555-555555555555";
-    const agentId = "66666666-6666-4666-8666-666666666666";
     const taskId = "77777777-7777-4777-8777-777777777777";
     const queries: Array<{ query: string; values: unknown[] }> = [];
     const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -706,9 +778,8 @@ describe("Core Platform request orchestration", () => {
       queries.push({ query, values });
       if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
       if (query.includes("insert into public.conversations")) return [{ id: conversationId }];
-      if (query.includes("insert into public.workflow_runs")) return [{ id: workflowId }];
-      if (query.includes("select id from public.agents")) return [{ id: agentId }];
-      if (query.includes("insert into public.agent_tasks")) return [{ id: taskId }];
+      if (query.includes("insert into public.workflow_runs")) return [{ id: workflowId, deadline_at: "2026-12-08T18:00:00.000Z" }];
+      if (query.includes("insert into public.agent_tasks")) return [{ id: taskId, agent_id: null, capacity_reserved: false, assignment_status: "no_enabled_agent" }];
       return [];
     });
     const queue = { send: vi.fn().mockResolvedValue(undefined) };
@@ -739,8 +810,75 @@ describe("Core Platform request orchestration", () => {
     );
     expect(queries.some(item => item.query.includes("insert into public.workflow_runs"))).toBe(true);
     expect(queries.some(item => item.query.includes("insert into public.messages"))).toBe(true);
+    const agentLookups = queries.filter(item => item.query.includes("from public.agents agent") && item.query.includes("active_task_count < case"));
+    expect(agentLookups.length).toBeGreaterThan(0);
+    expect(agentLookups[0].query).toContain("agent.user_id =");
+    expect(agentLookups[0].query).toContain("(agent.user_id is not null) desc");
+    expect(agentLookups[0].query).toContain("for update of agent skip locked");
+    expect(agentLookups[0].query).toContain("capacity_reserved");
+    expect(agentLookups[0].values).toContain(ownerId);
   });
 
+  it("reserves capacity for specialist, Master Brain, and Reviewer tasks and audits each assignment", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const conversationId = "44444444-4444-4444-8444-444444444444";
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const taskIds: Record<string, string> = {
+      researcher: "77777777-7777-4777-8777-777777777771",
+      master_brain: "77777777-7777-4777-8777-777777777772",
+      reviewer: "77777777-7777-4777-8777-777777777773",
+    };
+    const agentIds: Record<string, string> = {
+      researcher: "88888888-8888-4888-8888-888888888881",
+      master_brain: "88888888-8888-4888-8888-888888888882",
+      reviewer: "88888888-8888-4888-8888-888888888883",
+    };
+    const assignmentQueries: Array<{ query: string; values: unknown[] }> = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join(" ");
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("insert into public.conversations")) return [{ id: conversationId }];
+      if (query.includes("insert into public.workflow_runs")) return [{ id: workflowId, deadline_at: "2026-12-08T18:00:00.000Z" }];
+      if (query.includes("insert into public.agent_tasks")) {
+        assignmentQueries.push({ query, values });
+        const role = String(values[1]);
+        return [{ id: taskIds[role], agent_id: agentIds[role], capacity_reserved: true, assignment_status: "reserved" }];
+      }
+      return [];
+    });
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(assessTask).mockReturnValue({
+      category: "research", complexity: "medium", maxParallelAgents: 2, requiresReview: true,
+    } as any);
+    vi.mocked(specialistAgentTypes).mockReturnValue(["researcher"] as any);
+
+    const response = await worker.fetch(new Request("https://mantu.test/tasks", {
+      method: "POST",
+      headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "Research this topic and verify the findings" }),
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: queue } as any);
+    const body = await response.json() as any;
+
+    expect(response.status).toBe(202);
+    expect(body.task_id).toBe(taskIds.master_brain);
+    expect(body.specialist_task_ids).toEqual([taskIds.researcher]);
+    expect(body.reviewer_task_id).toBe(taskIds.reviewer);
+    expect(assignmentQueries).toHaveLength(3);
+    expect(assignmentQueries.every(item => item.query.includes("active_task_count < case")
+      && item.query.includes("for update of agent skip locked")
+      && item.query.includes("capacity_reserved"))).toBe(true);
+    expect(queue.send).toHaveBeenCalledTimes(1);
+    expect(queue.send).toHaveBeenCalledWith(
+      { workflow_run_id: workflowId, task_id: taskIds.researcher },
+      { contentType: "json" },
+    );
+    const queuedEvents = vi.mocked(recordWorkflowEvent).mock.calls
+      .map(([, event]) => event)
+      .filter(event => event.eventType === "task.queued");
+    expect(queuedEvents).toHaveLength(3);
+    expect(queuedEvents.every(event => event.payload?.capacity_reserved === true && typeof event.payload.agent_id === "string")).toBe(true);
+  });
   it("proxies authenticated file requests to private storage without dropping the bearer token", async () => {
     const upstreamFetch = vi.fn(async (_request: Request) => new Response(JSON.stringify({ files: [] }), {
       status: 200,
@@ -763,6 +901,355 @@ describe("Core Platform request orchestration", () => {
   });
 });
 
+});
+
+describe("Owner-scoped workflow dead-letter API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("lists only the authenticated owner's failed tasks", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const failedTask = {
+      task_id: "77777777-7777-4777-8777-777777777777",
+      workflow_run_id: "55555555-5555-4555-8555-555555555555",
+      agent_role: "researcher", task_name: "Research sources", failure_reason: "retry limit reached",
+      retryable: true,
+    };
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" "); queries.push(query);
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("from public.agent_tasks task") && query.includes("task.status = 'failed'")) return [failedTask];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/dead-letters", {
+      headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(200);
+    expect((await response.json() as any).dead_letters[0]).toEqual(failedTask);
+    expect(queries[1]).toContain("workflow.user_id");
+    expect(queries[1]).toContain("task.status = 'failed'");
+  });
+
+  it("retries a recoverable workflow and dispatches dependency-ready tasks", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const taskId = "77777777-7777-4777-8777-777777777777";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("with eligible as materialized") && query.includes("manual_retry_count")) {
+        return [{ workflow_run_id: workflowId, task_id: taskId, reviewer_task_id: null }];
+      }
+      return [];
+    });
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/dead-letters/"+taskId+"/retry", {
+      method: "POST", headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: queue } as any);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ workflow_run_id: workflowId, requeued_task_count: 1, dispatch_pending: false });
+    expect(queue.send).toHaveBeenCalledWith({ workflow_run_id: workflowId, task_id: taskId }, { contentType: "json" });
+  });
+
+  it("does not retry tasks outside the owner's recoverable dead-letter set", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => strings.join(" ").includes("insert into public.app_users") ? [{ id: ownerId }] : []);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/dead-letters/77777777-7777-4777-8777-777777777777/retry", {
+      method: "POST", headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: { send: vi.fn() } } as any);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "dead_letter_not_retryable" });
+  });
+});
+
+describe("Owner-scoped workflow cancellation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("cancels only active workflows owned by the authenticated subject and audits the action", async () => {
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      queries.push(query);
+      if (query.includes("with owned_run as materialized")) {
+        return [{ id: workflowId, status: "cancelled", completed_at: new Date().toISOString() }];
+      }
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+
+    const response = await worker.fetch(new Request(`https://mantu.test/workflows/${workflowId}/cancel`, {
+      method: "POST",
+      headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+
+    expect(response.status).toBe(200);
+    expect((await response.json() as any).workflow.status).toBe("cancelled");
+    expect(queries[0]).toContain("u.auth_subject");
+    expect(queries[0]).toContain("w.status in ('queued','running')");
+    expect(queries[0]).toContain("update public.agent_tasks");
+    expect(queries[0]).toContain("insert into public.audit_logs");
+    expect(queries[0]).toContain("set status = 'cancelled'");
+    expect(queries[0]).toContain("lease_token = null");
+    expect(queries[0]).toContain("update public.workflow_approvals");
+    expect(queries[0]).toContain("decided_at = now()");
+    expect(queries[0]).toContain("cancelled_approval_count");
+  });
+
+  it("does not reveal workflows belonging to another owner", async () => {
+    const sql = vi.fn(async () => []);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request(
+      "https://mantu.test/workflows/55555555-5555-4555-8555-555555555555/cancel",
+      { method: "POST", headers: { authorization: "Bearer test-session" } },
+    ), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "workflow_not_found" });
+  });
+
+  it("returns conflict for an owned workflow that is already terminal", async () => {
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      return query.includes("select w.status") ? [{ status: "completed" }] : [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request(
+      "https://mantu.test/workflows/55555555-5555-4555-8555-555555555555/cancel",
+      { method: "POST", headers: { authorization: "Bearer test-session" } },
+    ), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "workflow_not_cancellable", status: "completed" });
+  });
+});
+
+describe("Owner-scoped persistent agent registry API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("registers a validated agent and stores its deny-by-default tool policy", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const agent = { id: "99999999-9999-4999-8999-999999999999", name: "Custom Researcher", agent_type: "researcher", enabled: true };
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" "); queries.push(query);
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("insert into public.agents")) return [agent];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const manifest = { id: "researcher", displayName: "Custom Researcher", version: "1.0.0", description: "Researches with citations", capabilities: ["research"], allowedTools: ["web.search"], availability: "enabled", maxConcurrentTasks: 2, priority: 100 };
+    const response = await worker.fetch(new Request("https://mantu.test/agents", {
+      method: "POST", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ manifest, toolPolicy: { allowedTools: ["web.search"], deniedTools: [], approvalRequiredTools: [], maxRisk: "moderate" } }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(201);
+    expect((await response.json() as any).agent.agent_type).toBe("researcher");
+    expect(queries[1]).toContain("insert into public.agents");
+    expect(queries[1]).toContain("user_id");
+  });
+
+  it("rejects a tool policy that exceeds the manifest allowlist", async () => {
+    const manifest = { id: "researcher", displayName: "Researcher", version: "1.0", description: "Research", capabilities: ["research"], allowedTools: ["web.search"], availability: "enabled", maxConcurrentTasks: 1, priority: 1 };
+    const response = await worker.fetch(new Request("https://mantu.test/agents", {
+      method: "POST", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ manifest, toolPolicy: { allowedTools: ["shell.exec"], maxRisk: "safe" } }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "tool_policy_exceeds_agent_manifest" });
+  });
+
+  it("updates only an agent owned by the authenticated user", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const queries: string[] = [];
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" "); queries.push(query);
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const manifest = { id: "researcher", displayName: "Researcher", version: "1.0", description: "Research", capabilities: ["research"], allowedTools: [], availability: "enabled", maxConcurrentTasks: 1, priority: 1 };
+    const response = await worker.fetch(new Request("https://mantu.test/agents/99999999-9999-4999-8999-999999999999", {
+      method: "PATCH", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ manifest, toolPolicy: { allowedTools: [], maxRisk: "safe" } }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(404);
+    expect(queries[1]).toContain("where id =");
+    expect(queries[1]).toContain("and user_id =");
+  });
+});
+
+describe("Approval dispatch recovery", () => {
+  it("redelivers approved tasks whose queue delivery was not recorded", async () => {
+    const approvalId = "88888888-8888-4888-8888-888888888888";
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const taskId = "77777777-7777-4777-8777-777777777777";
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      if (query.includes("select a.id as approval_id")) return [{ approval_id: approvalId, owner_user_id: ownerId, workflow_run_id: workflowId, task_id: taskId, reviewer_task_id: null }];
+      return [];
+    });
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    await worker.scheduled({} as any, { DATABASE_URL: "postgres://test", TASK_QUEUE: queue } as any);
+    expect(queue.send).toHaveBeenCalledWith({ workflow_run_id: workflowId, task_id: taskId }, { contentType: "json" });
+    expect(sql.mock.calls.some(([strings]) => strings.join(" ").includes("update public.workflow_approvals"))).toBe(true);
+  });
+});
+
+describe("Owner-scoped workflow handoff API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("creates and dispatches a typed handoff from an owner's active leased task", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const handoffId = "99999999-9999-4999-8999-999999999999";
+    const targetTaskId = "88888888-8888-4888-8888-888888888888";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => {
+      const query = strings.join(" ");
+      if (query.includes("insert into public.app_users")) return [{ id: ownerId }];
+      if (query.includes("select coalesce(task.input->>'role'")) return [{ agent_type: "researcher", lease_token: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }];
+      return [];
+    });
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(createWorkflowHandoff).mockResolvedValue({ id: handoffId, targetTaskId, status: "pending", expiresAt: "2026-12-08T12:05:00.000Z", handoffId: "handoff:researcher:builder:01", payloadDigest: "a".repeat(64) } as any);
+    const queue = { send: vi.fn().mockResolvedValue(undefined) };
+    const response = await worker.fetch(new Request("https://mantu.test/workflows/55555555-5555-4555-8555-555555555555/handoffs", {
+      method: "POST", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ source_task_id: "77777777-7777-4777-8777-777777777777", target_agent_type: "builder", idempotency_key: "handoff:researcher:builder:01", payload: { prompt: "Implement the verified API" } }),
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: queue } as any);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ dispatched: true, handoff: { id: handoffId, targetTaskId } });
+    expect(queue.send).toHaveBeenCalledWith({ workflow_run_id: "55555555-5555-4555-8555-555555555555", task_id: targetTaskId }, { contentType: "json" });
+    expect(sql.mock.calls[1][0].join(" ")).toContain("workflow.user_id");
+    expect(markWorkflowHandoffDispatched).toHaveBeenCalledWith(sql, { ownerUserId: ownerId, handoffId, delivery: "target" });
+  });
+
+  it("refuses to reveal or hand off another owner's task", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const sql = vi.fn(async (strings: TemplateStringsArray) => strings.join(" ").includes("insert into public.app_users") ? [{ id: ownerId }] : []);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/workflows/55555555-5555-4555-8555-555555555555/handoffs", {
+      method: "POST", headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ source_task_id: "77777777-7777-4777-8777-777777777777", target_agent_type: "builder", idempotency_key: "handoff:researcher:builder:01", payload: { prompt: "Do work" } }),
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: { send: vi.fn() } } as any);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "source_task_not_active" });
+    expect(createWorkflowHandoff).not.toHaveBeenCalled();
+  });
+});
+describe("Owner-scoped workflow event API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("returns events only after resolving the owner workflow", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const workflowId = "55555555-5555-4555-8555-555555555555";
+    const sql = vi.fn(async () => [{ id: ownerId }]);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(listWorkflowEvents).mockResolvedValue([{ id: "event-1", event_type: "workflow.created" }] as any);
+    const response = await worker.fetch(new Request("https://mantu.test/workflows/" + workflowId + "/events", {
+      headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ events: [{ id: "event-1", event_type: "workflow.created" }] });
+    expect(listWorkflowEvents).toHaveBeenCalledWith(sql, ownerId, workflowId);
+  });
+
+  it("does not expose another owner's event history", async () => {
+    const sql = vi.fn(async () => []);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/workflows/55555555-5555-4555-8555-555555555555/events", {
+      headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "workflow_not_found" });
+  });
+});
+describe("Owner-scoped workflow approval API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(jwtVerify).mockResolvedValue({ payload: { sub: "auth-owner" } } as any);
+  });
+
+  it("lists approvals only after authenticating and resolving the owner", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const sql = vi.fn(async () => [{ id: ownerId }]);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(listWorkflowApprovals).mockResolvedValue([{ id: "approval-1", status: "pending" }] as any);
+    const response = await worker.fetch(new Request("https://mantu.test/approvals", {
+      headers: { authorization: "Bearer test-session" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ approvals: [{ id: "approval-1", status: "pending" }] });
+    expect(listWorkflowApprovals).toHaveBeenCalledWith(sql, ownerId);
+  });
+
+  it("records an authenticated owner's approval decision", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const approvalId = "88888888-8888-4888-8888-888888888888";
+    const sql = vi.fn(async () => [{ id: ownerId }]);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(decideWorkflowApproval).mockResolvedValue({
+      found: true, status: "approved", actionDigest: "a".repeat(64), decidedAt: "2026-12-08T12:00:00.000Z", workflowRunId: "55555555-5555-4555-8555-555555555555", taskId: "77777777-7777-4777-8777-777777777777",
+    } as any);
+    const response = await worker.fetch(new Request(`https://mantu.test/approvals/${approvalId}/decision`, {
+      method: "POST",
+      headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ decision: "approved", note: "Reviewed" }),
+    }), { DATABASE_URL: "postgres://test", TASK_QUEUE: { send: vi.fn().mockResolvedValue(undefined) } } as any);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      approval: { id: approvalId, status: "approved", decided_at: "2026-12-08T12:00:00.000Z" },
+      resumed: true,
+    });
+    expect(decideWorkflowApproval).toHaveBeenCalledWith(sql, {
+      approvalId, ownerUserId: ownerId, decision: "approved", note: "Reviewed",
+    });
+  });
+
+  it("rejects invalid decision values and unauthenticated callers", async () => {
+    const invalid = await worker.fetch(new Request("https://mantu.test/approvals/88888888-8888-4888-8888-888888888888/decision", {
+      method: "POST",
+      headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ decision: "maybe" }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(invalid.status).toBe(400);
+    vi.mocked(jwtVerify).mockRejectedValueOnce(new Error("invalid token"));
+    const unauthenticated = await worker.fetch(new Request("https://mantu.test/approvals", {
+      headers: { authorization: "Bearer invalid" },
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(unauthenticated.status).toBe(401);
+  });
+
+  it("does not expose another owner's approval", async () => {
+    const ownerId = "33333333-3333-4333-8333-333333333333";
+    const sql = vi.fn(async () => [{ id: ownerId }]);
+    vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    vi.mocked(decideWorkflowApproval).mockResolvedValue({ found: false, status: "not_found" } as any);
+    const response = await worker.fetch(new Request("https://mantu.test/approvals/88888888-8888-4888-8888-888888888888/decision", {
+      method: "POST",
+      headers: { authorization: "Bearer test-session", "content-type": "application/json" },
+      body: JSON.stringify({ decision: "rejected" }),
+    }), { DATABASE_URL: "postgres://test" } as any);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "approval_not_found" });
+  });
 });
 
 describe("API error sanitization", () => {
