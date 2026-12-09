@@ -1,0 +1,108 @@
+name: Mantu Engineering Runner
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Durable Montu engineering run UUID"
+        required: true
+        type: string
+      task_id:
+        description: "Durable Montu engineering task UUID"
+        required: true
+        type: string
+      target_sha:
+        description: "Exact commit SHA to validate"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mantu-engineering-run-${{ inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  isolated-validation:
+    name: Ephemeral task validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate dispatch identifiers
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+          TASK_ID: ${{ inputs.task_id }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+          if (!uuid.test(process.env.RUN_ID ?? "")) throw new Error("invalid_run_id");
+          if (!uuid.test(process.env.TASK_ID ?? "")) throw new Error("invalid_task_id");
+          if (!/^[0-9a-f]{40}$/i.test(process.env.TARGET_SHA ?? "")) throw new Error("invalid_target_sha");
+          NODE
+
+      - name: Checkout exact approved snapshot
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Record runner identity
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+          TASK_ID: ${{ inputs.task_id }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          mkdir -p engineering-evidence
+          {
+            echo "# Montu engineering runner evidence"
+            echo
+            echo "- Run: ${RUN_ID}"
+            echo "- Task: ${TASK_ID}"
+            echo "- Target commit: ${TARGET_SHA}"
+            echo "- Node: $(node --version)"
+            echo "- Started: $(date -u +%FT%TZ)"
+          } > engineering-evidence/runner.md
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Worker API typecheck
+        id: typecheck
+        run: npm run typecheck --workspace @mantu/api
+
+      - name: Phase 1 regression tests
+        id: phase1
+        run: npm run test:phase1
+
+      - name: Phase 2 regression tests
+        id: phase2
+        run: npm run test:phase2
+
+      - name: Record validation completion
+        if: always()
+        run: |
+          {
+            echo
+            echo "- Completed: $(date -u +%FT%TZ)"
+            echo "- Typecheck outcome: ${{ steps.typecheck.outcome }}"
+            echo "- Phase 1 outcome: ${{ steps.phase1.outcome }}"
+            echo "- Phase 2 outcome: ${{ steps.phase2.outcome }}"
+            echo "- Runner job result: ${{ job.status }}"
+          } >> engineering-evidence/runner.md
+
+      - name: Upload bounded evidence bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mantu-engineering-evidence-${{ inputs.run_id }}-${{ inputs.task_id }}
+          path: engineering-evidence/
+          if-no-files-found: warn
+          retention-days: 1
