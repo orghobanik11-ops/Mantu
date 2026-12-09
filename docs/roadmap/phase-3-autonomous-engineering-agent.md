@@ -1,6 +1,6 @@
 # Phase 3 — Autonomous Engineering Agent
 
-Status: active planning baseline; implementation acceptance is not yet claimed.
+Status: active implementation; no Phase 3 acceptance gate is yet claimed complete. A budget-first, manual-dispatch runner workflow and runner architecture decision have been added as the first implementation slice.
 
 Base: `main` at `c97f878b434aff1f998e54f3085d84ee0f0d6e23` (Phase 1 + Phase 2 CI run 3725 passed).
 
@@ -33,19 +33,19 @@ Still explicitly missing or unverified:
 ### Phase 3.0 — Baseline audit and threat model
 1. Reconcile every existing Engineering Agent module, migration, route, queue binding, feature flag and test against this plan.
 2. Build a route/queue/credential/data ownership matrix and identify every trust boundary.
-3. Review Cloudflare Containers/Sandbox current APIs and limits, GitHub App token scoping, and GitHub Actions runner security. Record a decision with links and explicit trade-offs.
+3. Review Cloudflare Containers/Sandbox current APIs and limits, GitHub App token scoping, and GitHub Actions runner security. Record a decision with links and explicit trade-offs. Initial decision: use ephemeral standard GitHub-hosted runners first because this repository is public and standard runner usage is free for public repositories; retain Cloudflare Containers as a later upgrade if measured requirements justify it.
 4. Define the runner threat model: untrusted model patch, repository tests, dependency code, queue duplication, stale workers, malicious repository content, and compromised runner process.
 5. Define exact budgets, timeouts, artifact limits, retry classes, cancellation behavior and rollout flags.
 
 Acceptance: architecture decision record, testable security invariants, and no unresolved path that exposes app secrets or signing keys to untrusted code.
 
 ### Phase 3.1 — Isolated runner and evidence production
-1. Build an ephemeral per-task Linux sandbox using the selected supported runtime (Cloudflare Containers/Sandbox is the leading candidate; verify current SDK/API compatibility before adoption).
+1. Initial slice added: `.github/workflows/engineering-runner.yml` provides manual dispatch, validates run/task UUIDs and exact commit SHA, checks out the exact snapshot, and runs a fixed validation allowlist on an ephemeral GitHub-hosted Ubuntu runner. This workflow is not yet connected to the queue and does not accept arbitrary shell commands. Next: prove its evidence chain and connect trusted dispatch from the control plane. Use Cloudflare Containers/Sandbox only if the Actions runner's network/resource limitations become a demonstrated blocker.
 2. Pin the runner image by digest and record image/toolchain identity.
-3. Default-deny outbound network; do not pass provider, database, GitHub App or Cloudflare secrets into the sandbox.
+3. For the GitHub-hosted runner MVP, outbound network cannot be default-denied; compensate by allowing only public repository snapshots and providing no provider, database, GitHub App or Cloudflare secrets. A later network-isolated sandbox must enforce default-deny egress.
 4. Load only the approved repository snapshot and validated patch; reject symlinks, path traversal, oversized files and incomplete Git trees.
 5. Execute the exact allowlisted CI commands separately with hard CPU, memory, process, disk, output and wall-time limits.
-6. Persist bounded raw logs and machine-readable manifests to private task-scoped artifact storage; recompute hashes from retrieved bytes.
+6. The initial workflow uploads a task-scoped evidence placeholder with one-day retention. This is transport only, not trusted evidence; the control plane must download and recompute hashes from retrieved bytes before acceptance. Durable private evidence storage remains to be wired.
 7. Finalize the signing architecture. The signing key must not be readable by generated code, repository tests, dependencies or the sandbox's untrusted processes. If that cannot be demonstrated, keep runner attestations disabled.
 8. Add adversarial tests for command injection, network exfiltration, cross-task access, artifact substitution, replay, timeout, cancellation and sandbox cleanup.
 
