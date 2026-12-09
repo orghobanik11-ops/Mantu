@@ -49,7 +49,8 @@ export function createEngineeringRunnerDispatchExecutor(
   sql: EngineeringSql,
   github: EngineeringGitHubRunnerDispatcher,
 ): EngineeringTaskExecutor {
-  return async (task) => {
+  return async (task, context) => {
+    if (context.stage !== "execute") throw new Error("engineering_review_executor_not_configured");
     const dispatched = await dispatchEngineeringTaskRunner(sql, task, github);
     return {
       result: {
