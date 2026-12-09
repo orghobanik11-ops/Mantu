@@ -166,10 +166,12 @@ jobs:
           fetch-depth: 1
 
       - name: Test task-scoped patch application
+        id: patch_tests
         if: github.event_name == 'workflow_dispatch'
         run: node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.test.mjs
 
       - name: Apply only the claimed task patch set
+        id: patch_apply
         if: github.event_name == 'workflow_dispatch'
         env:
           ENGINEERING_RUNNER_CLAIM_B64: ${{ needs.runner-session-claim.outputs.claim_payload_b64 }}
@@ -255,6 +257,8 @@ jobs:
           WEB_BUILD: ${{ steps.web_build.outcome }}
           LEARNING_TYPECHECK: ${{ steps.learning_typecheck.outcome }}
           FULL_TESTS: ${{ steps.full_tests.outcome }}
+          PATCH_HELPER_TESTS: ${{ steps.patch_tests.outcome }}
+          PATCH_APPLY: ${{ steps.patch_apply.outcome }}
           JOB_RESULT: ${{ job.status }}
         run: |
           node --input-type=module <<'NODE'
@@ -271,6 +275,8 @@ jobs:
             ["npm run build --workspace @mantu/web", process.env.WEB_BUILD],
             ["npm run typecheck --workspace @mantu/learning-core", process.env.LEARNING_TYPECHECK],
             ["npm test", process.env.FULL_TESTS],
+            ["node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.test.mjs", process.env.PATCH_HELPER_TESTS],
+            ["apply task-bound patch set", process.env.PATCH_APPLY],
           ];
           const outcomes = Object.fromEntries(commands.map(([command, outcome]) => [command, outcome ?? "unknown"]));
           const osRelease = execFileSync("cat", ["/etc/os-release"], { encoding: "utf8" });
