@@ -51,6 +51,11 @@ for (const value of required) {
   if (!source.includes(value)) throw new Error(`engineering_runner_workflow_contract_missing:${value}`);
 }
 const patchStore = readFileSync("apps/api/src/engineering-runner-patch-store.ts", "utf8");
+const patchRunnerScript = readFileSync("scripts/apply-engineering-runner-patch.mjs", "utf8");
+if (!patchRunnerScript.includes("runner_patch_canonical_digest_mismatch")
+  || !patchRunnerScript.includes("payload.patch_sha256")) {
+  throw new Error("engineering_runner_canonical_patch_digest_script_contract_missing");
+}
 for (const value of [
   "patchObjectSha256",
   "engineering_runner_patch_object_digest_mismatch",
