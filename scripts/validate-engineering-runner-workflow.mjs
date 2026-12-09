@@ -45,6 +45,9 @@ const required = [
   "/engineering/runner/session/finalize",
   "attestation_count !== 7",
   "runner-evidence/",
+  "patchObjectSha256",
+  "engineering_runner_patch_object_digest_mismatch",
+  "engineering_runner_patch_canonical_digest_mismatch",
   "actions: read",
 ];
 for (const value of required) {
