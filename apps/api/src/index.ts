@@ -241,7 +241,7 @@ export default {
           message,
           "mantu-engineering-consumer",
           executor,
-          900,
+          1800,
           env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY,
           artifactReader,
         );
