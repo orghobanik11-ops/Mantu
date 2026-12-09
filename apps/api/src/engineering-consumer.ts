@@ -39,6 +39,7 @@ export type EngineeringExecutionContext = {
 export type EngineeringExecutionResult = {
   result: Record<string, unknown>;
   commitSha?: string;
+  awaitingRunner?: boolean;
 };
 export type EngineeringTaskExecutor = (
   task: ClaimedEngineeringTask,
@@ -46,7 +47,7 @@ export type EngineeringTaskExecutor = (
 ) => Promise<EngineeringExecutionResult>;
 
 export type EngineeringConsumeResult =
-  | { status: "completed" | "retry_scheduled" | "failed" | "duplicate" | "invalid_message" | "stale_lease" }
+  | { status: "completed" | "runner_dispatched" | "retry_scheduled" | "failed" | "duplicate" | "invalid_message" | "stale_lease" }
   | { status: "deferred" | "infrastructure_error" };
 
 function retryDelay(attempt: number): number {
@@ -160,6 +161,25 @@ export async function consumeEngineeringQueueMessage(
       message.retry({ delaySeconds: 30 });
       return { status: "infrastructure_error" };
     }
+  }
+
+  if (execution.awaitingRunner === true) {
+    if (execution.commitSha !== undefined || execution.result.runner_dispatched !== true) {
+      try {
+        const transition = await retryEngineeringTask(sql, task, "engineering_runner_dispatch_result_invalid", retryDelay(task.attempts));
+        if (transition === null) {
+          message.retry({ delaySeconds: 30 });
+          return { status: "stale_lease" };
+        }
+        message.ack();
+        return transition === "retry_wait" ? { status: "retry_scheduled" } : { status: "failed" };
+      } catch {
+        message.retry({ delaySeconds: 30 });
+        return { status: "infrastructure_error" };
+      }
+    }
+    message.ack();
+    return { status: "runner_dispatched" };
   }
 
   try {
