@@ -19,7 +19,8 @@ const evidenceSha256 = "c".repeat(64);
 const patchCheckpoint = {
   baseHeadSha,
   patchSha256,
-  patchObjectKey: `runner-patches/${runId}/${taskId}/${patchSha256}.json`,
+  patchObjectSha256: "c".repeat(64),
+  patchObjectKey: `runner-patches/${runId}/${taskId}/${"c".repeat(64)}.json`,
   patchCount: 1,
   changedFiles: ["apps/api/src/example.ts"],
   createdAt: "2026-12-09T12:00:00.000Z",
