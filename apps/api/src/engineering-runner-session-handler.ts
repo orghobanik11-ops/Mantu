@@ -15,6 +15,8 @@ type Dependencies = {
   verifyToken?: typeof verifyEngineeringRunnerOidcToken;
   claimSession?: typeof claimEngineeringRunnerSession;
   readPatch?: typeof readEngineeringRunnerPatch;
+  completionQueueConfigured?: boolean;
+  reviewConsumerEnabled?: boolean;
 };
 
 const MAX_REQUEST_BYTES = 8 * 1024;
@@ -90,6 +92,9 @@ export async function handleEngineeringRunnerSessionClaim(
   const verifyToken = dependencies.verifyToken || verifyEngineeringRunnerOidcToken;
   const identity = await verifyToken(token);
   if (!identity) return json({ error: "oidc_token_invalid" }, 401);
+  if (!dependencies.completionQueueConfigured || !dependencies.reviewConsumerEnabled) {
+    return json({ error: "engineering_review_queue_not_ready" }, 503);
+  }
   let body: Record<string, unknown> | null;
   try {
     body = await readJsonBody(request);
