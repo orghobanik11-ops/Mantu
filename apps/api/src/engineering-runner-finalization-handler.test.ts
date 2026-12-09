@@ -55,6 +55,7 @@ function deps() {
     loadSession: vi.fn(async () => ({ session, task, patchCheckpoint: {} })),
     beginFinalization: vi.fn(async () => ({ alreadyVerified: false, finalizeJti: identity.jti })),
     completeFinalization: vi.fn(async () => undefined),
+    completionQueue: { send: vi.fn(async () => undefined) },
     signAttestation: vi.fn(async (payload: any) => ({ payload, signature: "sig" })),
     verifyAttestation: vi.fn(async (attestation: any) => attestation.payload),
     nowMs: Date.parse("2026-12-09T18:02:00.000Z"),
@@ -70,6 +71,9 @@ describe("OIDC runner session finalization", () => {
     expect(d.artifactReader.readArtifact).toHaveBeenCalledTimes(7);
     expect(d.signAttestation).toHaveBeenCalledTimes(7);
     expect(d.completeFinalization).toHaveBeenCalledWith(d.sql, sessionId, identity, expect.any(String), expect.any(Array));
+    expect(d.completionQueue.send).toHaveBeenCalledWith(expect.objectContaining({
+      stage: "runner-completed", run_id: runId, task_id: taskId, outbox_id: String(identity.runId),
+    }));
   });
   it("rejects invalid OIDC before database access", async () => {
     const d = deps(); d.verifyToken = vi.fn(async () => null) as any;
