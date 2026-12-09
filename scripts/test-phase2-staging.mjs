@@ -73,7 +73,7 @@ async function api(path, options = {}, timeoutMs = 20_000) {
       ...(options.body ? { "content-type": "application/json" } : {}),
       ...(options.headers ?? {}),
     },
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const text = await response.text();
   let body;
