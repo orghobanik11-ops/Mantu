@@ -1,6 +1,8 @@
 name: Mantu Engineering Runner
 
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       run_id:
@@ -24,7 +26,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  workflow-contract:
+    if: github.event_name == 'pull_request'
+    name: Validate runner workflow security contract
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Parse workflow YAML
+        run: npx --yes prettier@3.6.2 --parser yaml .github/workflows/engineering-runner.yml > /dev/null
+      - name: Verify security contract
+        run: node scripts/validate-engineering-runner-workflow.mjs
+
   isolated-validation:
+    if: github.event_name == 'workflow_dispatch'
     name: Ephemeral task validation
     runs-on: ubuntu-latest
     timeout-minutes: 30
