@@ -3,6 +3,7 @@ import { existsSync, lstatSync, mkdirSync, openSync, closeSync, realpathSync, un
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 
 const ROOTS = new Set(["apps", "packages", "docs"]);
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".css", ".md"]);
@@ -42,6 +43,20 @@ export function validateRunnerPatchPayload(payload, expected) {
     || payload.patch_set.length < 1 || payload.patch_set.length > 20) {
     throw new Error("runner_patch_claim_context_invalid");
   }
+  const canonicalPatches = payload.patch_set.map((patch) => ({
+    path: patch.path,
+    operation: patch.operation,
+    content: patch.content ?? null,
+  })).sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+  const canonical = JSON.stringify({
+    baseHeadSha: payload.base_head_sha.toLowerCase(),
+    patches: canonicalPatches,
+  });
+  const canonicalDigest = createHash("sha256").update(canonical, "utf8").digest("hex");
+  if (canonicalDigest !== payload.patch_sha256.toLowerCase()) {
+    throw new Error("runner_patch_canonical_digest_mismatch");
+  }
+
   const seen = new Set();
   let total = 0;
   const patches = [];
