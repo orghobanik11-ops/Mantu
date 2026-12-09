@@ -104,25 +104,20 @@ describe("Engineering autonomous task executor", () => {
     const executor = createEngineeringAutonomousExecutor({
       sql, github, patchBucket: bucket as any, routerEnv: {} as any,
     });
-    // Keep the task checkpoint and patch checkpoint reads deterministic while
-    // the real artifact reader still verifies the stored patch bytes/digest.
-    vi.spyOn(await import("./engineering-worker.js"), "loadEngineeringTaskCheckpoint")
-      .mockResolvedValue({ runnerPatch: patchCheckpoint });
-    vi.spyOn(await import("./engineering-worker.js"), "loadEngineeringTaskSpecification")
-      .mockResolvedValue({ title: "Test task", instructions: "Implement the change", acceptanceCriteria: ["Tests pass"] });
-    vi.spyOn(await import("./engineering-runner-patch-store.js"), "loadEngineeringRunnerPatchCheckpoint")
-      .mockResolvedValue(patchCheckpoint);
-    vi.spyOn(await import("./engineering-review-executor.js"), "executeAndPersistEngineeringReviews")
-      .mockImplementation(async (ctx: any) => {
+    const result = await createEngineeringAutonomousExecutor({
+      sql, github, patchBucket: bucket as any, routerEnv: {} as any,
+      loadTaskCheckpoint: vi.fn(async () => ({ runnerPatch: patchCheckpoint })),
+      loadTaskSpec: vi.fn(async () => ({ title: "Test task", instructions: "Implement the change", acceptanceCriteria: ["Tests pass"] })),
+      loadPatchCheckpoint: vi.fn(async () => patchCheckpoint),
+      executeReviews: vi.fn(async (ctx: any) => {
         await ctx.persistReview(patchCheckpoint.baseHeadSha, reviews[0]);
         await ctx.persistReview(patchCheckpoint.baseHeadSha, reviews[1]);
         return { reviews, persisted: [] };
-      });
-    vi.spyOn(await import("./engineering-github-executor.js"), "commitEngineeringPatchesToBranch")
-      .mockImplementation(async (_adapter: any, input: any) => ({
+      }),
+      commitPatches: vi.fn(async (_adapter: any, input: any) => ({
         branch: input.branch, parentSha: input.expectedHeadSha, commitSha: "c".repeat(40), changedFiles: 1,
-      }));
-    const result = await executor(task, context as any);
+      })),
+    })(task, context as any);
     expect(result).toMatchObject({ commitSha: "c".repeat(40), result: { review_status: "approved", pull_request_number: 10 } });
     expect(executeAndPersistEngineeringReviews).toHaveBeenCalledOnce();
     expect(commitEngineeringPatchesToBranch).toHaveBeenCalledOnce();
