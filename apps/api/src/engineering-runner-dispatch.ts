@@ -29,7 +29,7 @@ export async function dispatchEngineeringTaskRunner(
   if (!await startEngineeringTaskImplementation(sql, task)) {
     throw new Error("engineering_runner_task_start_lease_invalid");
   }
-  if (!await renewEngineeringTaskLease(sql, task, 900)) {
+  if (!await renewEngineeringTaskLease(sql, task, 1800)) {
     throw new Error("engineering_runner_task_lease_renewal_failed");
   }
   const checkpoint = await loadEngineeringRunnerPatchCheckpoint(sql, task);
