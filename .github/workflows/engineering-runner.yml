@@ -62,6 +62,7 @@ jobs:
       image: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
     outputs:
       claim_payload_b64: ${{ steps.claim.outputs.claim_payload_b64 }}
+      session_id: ${{ steps.claim.outputs.session_id }}
     steps:
       - name: Request audience-bound GitHub OIDC token and claim task session
         id: claim
@@ -112,6 +113,7 @@ jobs:
           }
           const encoded = Buffer.from(JSON.stringify(claim), "utf8").toString("base64");
           appendFileSync(process.env.GITHUB_OUTPUT, `claim_payload_b64=${encoded}\n`);
+          appendFileSync(process.env.GITHUB_OUTPUT, `session_id=${claim.session_id}\n`);
           console.log("GitHub OIDC identity verified and one lease-bound task session claimed.");
           NODE
 
@@ -305,6 +307,34 @@ jobs:
           writeFileSync("engineering-evidence/runner-evidence.json", bytes);
           writeFileSync("engineering-evidence/runner-evidence.sha256",
             createHash("sha256").update(bytes).digest("hex") + "\n");
+          if (process.env.PATCH_APPLY !== "success") throw new Error("runner_task_patch_not_applied");
+          const attestationCommands = [
+            "node --check apps/storage-function/src/index.mjs",
+            "npm run typecheck --workspace @mantu/api",
+            "npm run build --workspace @mantu/api",
+            "npm run build --workspace @mantu/web",
+            "npm run typecheck --workspace @mantu/learning-core",
+            "npm test",
+            "node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs",
+          ];
+          mkdirSync("engineering-evidence/attestations", { recursive: true });
+          for (const [index, command] of attestationCommands.entries()) {
+            if (outcomes[command] !== "success") continue;
+            const commandEvidence = {
+              schema_version: 1,
+              run_id: process.env.RUN_ID,
+              task_id: process.env.TASK_ID,
+              base_head_sha: process.env.TARGET_SHA,
+              command,
+              exit_code: 0,
+              runner_container_image: evidence.runner_container_image,
+              node_version: process.version,
+              started_at: process.env.RUNNER_STARTED_AT ?? null,
+              completed_at: evidence.completed_at,
+            };
+            writeFileSync(`engineering-evidence/attestations/command-${index}.json`,
+              JSON.stringify(commandEvidence, null, 2) + "\n");
+          }
           NODE
 
       - name: Upload bounded evidence bundle
@@ -315,3 +345,104 @@ jobs:
           path: engineering-evidence/
           if-no-files-found: warn
           retention-days: 1
+
+  runner-evidence-upload:
+    needs: [runner-session-claim, isolated-validation]
+    if: always() && github.event_name == 'workflow_dispatch' && needs.runner-session-claim.result == 'success' && needs.isolated-validation.result == 'success'
+    name: Upload task-bound runner evidence
+    runs-on: ubuntu-24.04
+    environment:
+      name: mantu-engineering-runner
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    timeout-minutes: 10
+    container:
+      image: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
+    steps:
+      - name: Download bounded runner evidence
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: mantu-engineering-evidence-${{ inputs.run_id }}-${{ inputs.task_id }}-${{ github.run_id }}
+          path: engineering-evidence
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+
+      - name: Upload each successful command evidence with OIDC-scoped capability
+        env:
+          ENGINEERING_API_BASE_URL: ${{ vars.MANTU_ENGINEERING_API_URL }}
+          ENGINEERING_RUN_ID: ${{ inputs.run_id }}
+          ENGINEERING_TASK_ID: ${{ inputs.task_id }}
+          ENGINEERING_SESSION_ID: ${{ needs.runner-session-claim.outputs.session_id }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { createHash, randomUUID } from "node:crypto";
+          import { readFileSync, readdirSync } from "node:fs";
+          const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+          if (!uuid.test(process.env.ENGINEERING_RUN_ID ?? "")
+            || !uuid.test(process.env.ENGINEERING_TASK_ID ?? "")
+            || !uuid.test(process.env.ENGINEERING_SESSION_ID ?? "")) throw new Error("engineering_evidence_session_context_invalid");
+          const base = new URL(process.env.ENGINEERING_API_BASE_URL ?? "");
+          if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash) throw new Error("engineering_api_url_invalid");
+          if (!process.env.ACTIONS_ID_TOKEN_REQUEST_URL || !process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) throw new Error("github_oidc_request_context_missing");
+          const tokenUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          tokenUrl.searchParams.set("audience", "mantu-engineering-runner");
+          const tokenResponse = await fetch(tokenUrl, {
+            headers: { authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!tokenResponse.ok) throw new Error(`github_oidc_request_failed_${tokenResponse.status}`);
+          const tokenPayload = await tokenResponse.json();
+          if (typeof tokenPayload.value !== "string" || tokenPayload.value.length < 100) throw new Error("github_oidc_token_invalid");
+          const files = readdirSync("engineering-evidence/attestations")
+            .filter((name) => /^command-[0-9]+\.json$/.test(name)).sort();
+          if (files.length !== 7) throw new Error("required_runner_evidence_file_count_invalid");
+          const uploaded = [];
+          for (const name of files) {
+            const bytes = readFileSync(`engineering-evidence/attestations/${name}`);
+            if (bytes.byteLength < 1 || bytes.byteLength > 64 * 1024) throw new Error("runner_command_evidence_size_invalid");
+            const evidence = JSON.parse(bytes.toString("utf8"));
+            if (evidence.run_id !== process.env.ENGINEERING_RUN_ID
+              || evidence.task_id !== process.env.ENGINEERING_TASK_ID
+              || evidence.exit_code !== 0 || typeof evidence.command !== "string") {
+              throw new Error("runner_command_evidence_context_invalid");
+            }
+            const attestationId = randomUUID();
+            const objectKey = `runner-evidence/${process.env.ENGINEERING_RUN_ID}/${process.env.ENGINEERING_TASK_ID}/${attestationId}.json`;
+            const sha256 = createHash("sha256").update(bytes).digest("hex");
+            const capabilityResponse = await fetch(new URL("/engineering/runner/artifacts/capability/oidc", base), {
+              method: "POST",
+              headers: { authorization: `Bearer ${tokenPayload.value}`, "content-type": "application/json" },
+              body: JSON.stringify({
+                runId: process.env.ENGINEERING_RUN_ID, taskId: process.env.ENGINEERING_TASK_ID,
+                attestationId, objectKey, sha256, sizeBytes: bytes.byteLength,
+              }),
+              signal: AbortSignal.timeout(15_000),
+            });
+            const capabilityText = await capabilityResponse.text();
+            if (!capabilityResponse.ok) {
+              let code = "runner_evidence_capability_failed";
+              try { code = JSON.parse(capabilityText).error ?? code; } catch {}
+              throw new Error(`${code}_http_${capabilityResponse.status}`);
+            }
+            const capability = JSON.parse(capabilityText);
+            if (typeof capability.token !== "string" || capability.object_key !== objectKey) {
+              throw new Error("runner_evidence_capability_response_invalid");
+            }
+            const uploadResponse = await fetch(new URL("/engineering/runner/artifacts", base), {
+              method: "PUT",
+              headers: {
+                authorization: `Bearer ${capability.token}`,
+                "content-type": "application/octet-stream",
+                "content-length": String(bytes.byteLength),
+              },
+              body: bytes,
+              signal: AbortSignal.timeout(30_000),
+            });
+            if (!uploadResponse.ok) throw new Error(`runner_evidence_upload_failed_http_${uploadResponse.status}`);
+            uploaded.push({ attestationId, command: evidence.command, sha256, sizeBytes: bytes.byteLength });
+          }
+          console.log(`Uploaded ${uploaded.length} independently hashed command evidence objects for session ${process.env.ENGINEERING_SESSION_ID}.`);
+          NODE
+
