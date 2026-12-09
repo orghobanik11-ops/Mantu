@@ -3,7 +3,7 @@ import {
   ENGINEERING_RUNNER_GITHUB_REPOSITORY,
   ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID,
   ENGINEERING_RUNNER_GITHUB_OWNER_ID,
-  ENGINEERING_RUNNER_GITHUB_SUBJECT,
+  ENGINEERING_RUNNER_GITHUB_SUBJECT,\n  ENGINEERING_RUNNER_GITHUB_LEGACY_SUBJECT,
   ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF,
   verifyEngineeringRunnerOidcToken,
 } from "./engineering-runner-oidc.js";
@@ -56,6 +56,15 @@ describe("GitHub Actions runner OIDC verification", () => {
       issuer: "https://token.actions.githubusercontent.com",
       audience: "mantu-engineering-runner",
     }));
+  });
+
+  it("accepts GitHub's default environment subject when immutable repository IDs and workflow claims match", async () => {
+    const verify = verifier({ ...payload, sub: ENGINEERING_RUNNER_GITHUB_LEGACY_SUBJECT });
+    await expect(verifyEngineeringRunnerOidcToken("x".repeat(200), { verify: verify as any })).resolves.toMatchObject({
+      repositoryId: ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID,
+      ref: "refs/heads/main",
+      environment: "mantu-engineering-runner",
+    });
   });
 
   it.each([
