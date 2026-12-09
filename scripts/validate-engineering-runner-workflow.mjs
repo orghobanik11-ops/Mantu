@@ -45,13 +45,18 @@ const required = [
   "/engineering/runner/session/finalize",
   "attestation_count !== 7",
   "runner-evidence/",
-  "patchObjectSha256",
-  "engineering_runner_patch_object_digest_mismatch",
-  "engineering_runner_patch_canonical_digest_mismatch",
   "actions: read",
 ];
 for (const value of required) {
   if (!source.includes(value)) throw new Error(`engineering_runner_workflow_contract_missing:${value}`);
+}
+const patchStore = readFileSync("apps/api/src/engineering-runner-patch-store.ts", "utf8");
+for (const value of [
+  "patchObjectSha256",
+  "engineering_runner_patch_object_digest_mismatch",
+  "engineering_runner_patch_canonical_digest_mismatch",
+]) {
+  if (!patchStore.includes(value)) throw new Error(`engineering_runner_patch_digest_contract_missing:${value}`);
 }
 if (/\$\{\{\s*secrets\./i.test(source)) {
   throw new Error("engineering_runner_workflow_must_not_receive_secrets");
