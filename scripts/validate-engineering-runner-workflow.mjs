@@ -73,6 +73,20 @@ for (const value of [
 ]) {
   if (!apiIndex.includes(value)) throw new Error(`engineering_runner_queue_wiring_contract_missing:${value}`);
 }
+const patchPlannerSource = readFileSync("apps/api/src/engineering-patch-planner.ts", "utf8");
+for (const value of [
+  "planEngineeringPatchSet",
+  "validateEngineeringPatchSet",
+  "context.recordUsage",
+  "MAX_CONTEXT_FILES",
+  "MAX_CONTEXT_BYTES",
+]) {
+  if (!patchPlannerSource.includes(value)) throw new Error(`engineering_patch_planner_contract_missing:${value}`);
+}
+const githubAdapterSource = readFileSync("apps/api/src/engineering-github-adapter.ts", "utf8");
+if (!githubAdapterSource.includes("readDefaultBranchHead") || !githubAdapterSource.includes("readBlob")) {
+  throw new Error("engineering_patch_planner_repository_read_contract_missing");
+}
 const consumerSource = readFileSync("apps/api/src/engineering-consumer.ts", "utf8");
 if (!consumerSource.includes("claimVerifiedEngineeringTaskForReview")
   || !consumerSource.includes("loadRunnerAttestations")) {
