@@ -264,6 +264,17 @@ describe("lease-aware engineering queue consumer core", () => {
     expect(message.ack).toHaveBeenCalledOnce();
   });
 
+  it("acks a dispatched runner job without prematurely completing the task", async () => {
+    const sql = mockSql([[{ ...task }]]);
+    const message = mockMessage();
+    const executor = vi.fn(async () => ({ result: { runner_dispatched: true }, awaitingRunner: true }));
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor))
+      .resolves.toEqual({ status: "runner_dispatched" });
+    expect(message.ack).toHaveBeenCalledOnce();
+    expect(message.retry).not.toHaveBeenCalled();
+    expect(sql).toHaveBeenCalledOnce();
+  });
+
   it("does not expose arbitrary exception text in persisted task errors", async () => {
     const sql = mockSql([[{ ...task }], [{ status: "failed" }]]);
     const message = mockMessage();
