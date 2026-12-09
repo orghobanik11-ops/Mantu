@@ -51,6 +51,8 @@ name = "mantu-staging"
 
 
 [env.staging.vars]
+ENGINEERING_CONSUMER_ENABLED = "false"
+ENGINEERING_QUEUE_CONSUMER_CONFIGURED = "false"
 XAI_API_ENABLED = "false"
 LEARNING_AUTORUN_ENABLED = "false"
 ENGINEERING_DISPATCH_ENABLED = "false"
@@ -60,6 +62,10 @@ NEON_AUTH_JWKS_URL = "https://ep-dry-tooth-bitrs33u.neonauth.c-5.ap-southeast-1.
 [[env.staging.queues.producers]]
 binding = "TASK_QUEUE"
 queue = "mantu-staging-tasks"
+
+[[env.staging.queues.producers]]
+binding = "ENGINEERING_QUEUE"
+queue = "mantu-staging-engineering"
 
 [[env.staging.queues.consumers]]
 queue = "mantu-staging-tasks"
@@ -77,6 +83,15 @@ max_batch_timeout = 0
 max_retries = 10
 max_concurrency = 1
 retry_delay = 60
+
+[[env.staging.queues.consumers]]
+queue = "mantu-staging-engineering"
+max_batch_size = 1
+max_batch_timeout = 0
+max_retries = 5
+dead_letter_queue = "mantu-staging-engineering-dlq"
+max_concurrency = 1
+retry_delay = 30
 
 [[env.staging.kv_namespaces]]
 binding = "KEY_HEALTH"
