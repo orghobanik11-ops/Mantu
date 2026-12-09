@@ -198,6 +198,36 @@ export function createEngineeringGitHubAppClient(
       return createEngineeringGitHubAdapter({ owner: "orghobanik11-ops", repository: "Mantu", token });
     },
 
+    async ensureEngineeringBranch(branch: string, baseSha: string): Promise<void> {
+      if (!ENGINEERING_BRANCH.test(branch) || !SHA40.test(baseSha)) {
+        throw new Error("github_app_branch_input_invalid");
+      }
+      const token = await installationToken({ contents: "write" });
+      const refPath = `/repos/${REPOSITORY}/git/ref/heads/${branch}`;
+      const verifyExisting = async () => {
+        const existing = await apiRequest(token, "GET", refPath);
+        const object = existing.object;
+        if (!object || typeof object !== "object" || (object as Record<string, unknown>).sha !== baseSha.toLowerCase()) {
+          throw new Error("github_app_engineering_branch_head_mismatch");
+        }
+      };
+      try {
+        await verifyExisting();
+        return;
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "github_app_api_http_404") throw error;
+      }
+      try {
+        await apiRequest(token, "POST", `/repos/${REPOSITORY}/git/refs`, {
+          ref: "refs/heads/" + branch,
+          sha: baseSha.toLowerCase(),
+        });
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "github_app_api_http_422") throw error;
+        await verifyExisting();
+      }
+    },
+
     async createEngineeringBranch(branch: string, baseSha: string): Promise<void> {
       if (!ENGINEERING_BRANCH.test(branch) || !SHA40.test(baseSha)) {
         throw new Error("github_app_branch_input_invalid");
