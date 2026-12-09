@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { claimEngineeringTask, completeEngineeringTask, parseEngineeringQueueEnvelope, recordEngineeringProviderUsage, renewEngineeringTaskLease, retryEngineeringTask, saveEngineeringCheckpoint, startEngineeringTaskImplementation } from "./engineering-worker.js";
+import { claimEngineeringTask, claimVerifiedEngineeringTaskForReview, completeEngineeringTask, parseEngineeringQueueEnvelope, recordEngineeringProviderUsage, renewEngineeringTaskLease, retryEngineeringTask, saveEngineeringCheckpoint, startEngineeringTaskImplementation } from "./engineering-worker.js";
 
 const envelope = {
   outbox_id: "12", owner_user_id: "11111111-1111-4111-8111-111111111111",
@@ -12,6 +12,10 @@ function mockSql(rows: unknown[][]) { return vi.fn(async () => rows.shift() ?? [
 describe("engineering queue envelope", () => {
   it("accepts and normalizes only the required message fields", () => {
     expect(parseEngineeringQueueEnvelope({ ...envelope, ignored: "field" })).toEqual(envelope);
+  });
+  it("accepts only the explicit runner-completed stage", () => {
+    expect(parseEngineeringQueueEnvelope({ ...envelope, stage: "runner-completed" }).stage).toBe("runner-completed");
+    expect(() => parseEngineeringQueueEnvelope({ ...envelope, stage: "other" })).toThrow("engineering_queue_stage_invalid");
   });
   it("rejects malformed identifiers and oversized idempotency keys", () => {
     expect(() => parseEngineeringQueueEnvelope({ ...envelope, task_id: "not-a-uuid" })).toThrow("engineering_queue_task_id_invalid");
@@ -246,5 +250,30 @@ describe("engineering task implementation transition", () => {
     const sql = mockSql([[]]);
     await expect(startEngineeringTaskImplementation(sql, { ...lease, run_id: envelope.run_id })).resolves.toBe(false);
     await expect(startEngineeringTaskImplementation(sql, { ...lease, run_id: "invalid" })).rejects.toThrow("engineering_lease_run_identity_invalid");
+  });
+});
+
+
+describe("claimVerifiedEngineeringTaskForReview", () => {
+  it("claims only an unexpired task with seven verified runner attestations", async () => {
+    const sql = mockSql([[{
+      task_id: envelope.task_id, run_id: envelope.run_id, owner_user_id: envelope.owner_user_id,
+      lease_token: lease.lease_token, attempts: 1, lease_expires_at: "2026-12-09T19:00:00.000Z",
+    }]]);
+    const message = { ...envelope, stage: "runner-completed" as const };
+    await expect(claimVerifiedEngineeringTaskForReview(sql, message, "review-worker", 900))
+      .resolves.toMatchObject({ task_id: envelope.task_id, run_id: envelope.run_id, lease_token: lease.lease_token });
+    const statement = sql.mock.calls[0][0].join("");
+    expect(statement).toContain("s.status = 'verified'");
+    expect(statement).toContain("jsonb_array_length(s.signed_attestations) = 7");
+    expect(statement).toContain("s.github_run_id");
+    expect(statement).toContain("status = 'reviewing'");
+  });
+
+  it("rejects non-review stage messages before database access", async () => {
+    const sql = mockSql([]);
+    await expect(claimVerifiedEngineeringTaskForReview(sql, envelope, "review-worker"))
+      .rejects.toThrow("engineering_runner_review_stage_required");
+    expect(sql).not.toHaveBeenCalled();
   });
 });
