@@ -1418,11 +1418,83 @@ export default {
       await processLearningQueue(batch as QueueBatch<LearningQueueMessage>, env);
       return;
     }
-    // Fail closed until an isolated runner-backed Engineering Queue consumer is
-    // deployed. Never let engineering envelopes fall through to the platform
-    // agent-task handler, which expects a different schema and trust boundary.
-    if (batch.queue === "mantu-engineering" || batch.queue === "mantu-engineering-dlq") {
-      for (const message of batch.messages) message.retry({ delaySeconds: 60 });
+    if (batch.queue === "mantu-engineering" || batch.queue === "mantu-staging-engineering") {
+      const required = env.ENGINEERING_CONSUMER_ENABLED === "true"
+        && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true"
+        && Boolean(env.ENGINEERING_QUEUE)
+        && Boolean(env.LEARNING_DATABASE_URL)
+        && Boolean(env.NEON_FILES_FUNCTION_URL)
+        && Boolean(env.ENGINEERING_EVIDENCE_SERVICE_TOKEN && env.ENGINEERING_EVIDENCE_SERVICE_TOKEN.length >= 32)
+        && Boolean(env.ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY)
+        && Boolean(env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY)
+        && Boolean(env.ENGINEERING_UPLOAD_HMAC_SECRET && env.ENGINEERING_UPLOAD_HMAC_SECRET.length >= 32)
+        && Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_INSTALLATION_ID && env.GITHUB_APP_PRIVATE_KEY)
+        && Boolean(env.GEMINI_API_KEY && env.OPENROUTER_API_KEY);
+      if (!required) {
+        for (const message of batch.messages) message.retry({ delaySeconds: 300 });
+        return;
+      }
+      let sql: ReturnType<typeof createDatabase>["sql"];
+      let executor: ReturnType<typeof createEngineeringAutonomousExecutor>;
+      let artifactReader: ReturnType<typeof createManifestBackedEngineeringRunnerArtifactReader>;
+      try {
+        const database = createDatabase(env.LEARNING_DATABASE_URL!);
+        sql = database.sql;
+        const github = createEngineeringGitHubAppClient({
+          appId: env.GITHUB_APP_ID,
+          installationId: env.GITHUB_APP_INSTALLATION_ID,
+          privateKeyPem: env.GITHUB_APP_PRIVATE_KEY,
+        });
+        const patchBucket = createEngineeringRunnerNeonBucket({
+          functionUrl: env.NEON_FILES_FUNCTION_URL!,
+          serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN!,
+        });
+        artifactReader = createManifestBackedEngineeringRunnerArtifactReader(
+          sql as LearningSql,
+          createEngineeringRunnerR2ObjectStore(patchBucket),
+        );
+        const autonomousExecutor = createEngineeringAutonomousExecutor({
+          sql: sql as LearningSql,
+          github,
+          patchBucket,
+          routerEnv: env as unknown as RouterEnv,
+        });
+        executor = async (task, context) => {
+          if (context.stage === "execute" && env.ENGINEERING_DISPATCH_ENABLED !== "true") {
+            throw new Error("engineering_dispatch_disabled");
+          }
+          return autonomousExecutor(task, context);
+        };
+      } catch {
+        for (const message of batch.messages) message.retry({ delaySeconds: 60 });
+        return;
+      }
+      for (const message of batch.messages) {
+        const body = message.body && typeof message.body === "object" && !Array.isArray(message.body)
+          ? message.body as Record<string, unknown>
+          : {};
+        if (body.stage !== "runner-completed" && env.ENGINEERING_DISPATCH_ENABLED !== "true") {
+          message.retry({ delaySeconds: 300 });
+          continue;
+        }
+        try {
+          await consumeEngineeringQueueMessage(
+            sql as LearningSql,
+            message as unknown as Parameters<typeof consumeEngineeringQueueMessage>[1],
+            "mantu-engineering-consumer",
+            executor,
+            1800,
+            env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY,
+            artifactReader,
+          );
+        } catch {
+          message.retry({ delaySeconds: 60 });
+        }
+      }
+      return;
+    }
+    if (batch.queue === "mantu-engineering-dlq" || batch.queue === "mantu-staging-engineering-dlq") {
+      for (const message of batch.messages) message.retry({ delaySeconds: 300 });
       return;
     }
     if (!env.DATABASE_URL) {
