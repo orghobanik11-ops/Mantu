@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createHash } from "node:crypto";
+
+async function sha256Hex(bytes: Uint8Array) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 import { createEngineeringRunnerNeonBucket } from "./engineering-runner-neon-storage.js";
 
 const key = "runner-evidence/attestation-555555555555/evidence.json";
@@ -81,7 +85,7 @@ describe("Engineering runner Neon object-storage adapter", () => {
 
   it("stores immutable JSON patch objects through the runner object gateway", async () => {
     const bytes = new TextEncoder().encode("{\"patches\":[]}");
-    const digest = createHash("sha256").update(bytes).digest("hex");
+    const digest = await sha256Hex(bytes);
     const key = `runner-patches/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333/${digest}.json`;
     const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 201, headers: { etag: "patch-etag" } }));
     const bucket = createEngineeringRunnerNeonBucket({

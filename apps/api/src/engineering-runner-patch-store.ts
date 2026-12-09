@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { ClaimedEngineeringTask, LearningSql } from "./engineering-worker.js";
 import { validateEngineeringPatchSet, type EngineeringPatch } from "./engineering-patch-policy.js";
 
@@ -25,6 +24,13 @@ export type EngineeringRunnerPatchCheckpoint = {
 const SHA40 = /^[a-f0-9]{40}$/i;
 const SHA256 = /^[a-f0-9]{64}$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const owned = new Uint8Array(bytes.byteLength);
+  owned.set(bytes);
+  const digest = await crypto.subtle.digest("SHA-256", owned.buffer);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 async function readBoundedObject(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
   const reader = body.getReader();
@@ -99,7 +105,7 @@ export async function persistEngineeringRunnerPatchCheckpoint(
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_ENGINEERING_RUNNER_PATCH_BYTES) {
     throw new Error("engineering_runner_patch_too_large");
   }
-  const patchSha256 = createHash("sha256").update(bytes).digest("hex");
+  const patchSha256 = await sha256Hex(bytes);
   const patchObjectKey = `runner-patches/${task.run_id}/${task.task_id}/${patchSha256}.json`;
   const checkpoint: EngineeringRunnerPatchCheckpoint = {
     baseHeadSha: baseHeadSha.toLowerCase(),
@@ -151,7 +157,7 @@ export async function readEngineeringRunnerPatch(
   const object = await bucket.get(checkpoint.patchObjectKey);
   if (!object?.body) throw new Error("engineering_runner_patch_object_missing");
   const bytes = await readBoundedObject(object.body);
-  const digest = createHash("sha256").update(bytes).digest("hex");
+  const digest = await sha256Hex(bytes);
   if (digest !== checkpoint.patchSha256) throw new Error("engineering_runner_patch_digest_mismatch");
   let parsed: unknown;
   try {

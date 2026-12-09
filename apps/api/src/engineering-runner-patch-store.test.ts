@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { createHash } from "node:crypto";
 import {
   persistEngineeringRunnerPatchCheckpoint,
   readEngineeringRunnerPatch,
@@ -40,7 +39,7 @@ describe("Engineering runner patch object store", () => {
 
   it("reads back and verifies the immutable object digest and patch manifest", async () => {
     const bytes = new TextEncoder().encode(JSON.stringify(patches));
-    const digest = createHash("sha256").update(bytes).digest("hex");
+    const digest = await sha256Hex(bytes);
     const checkpoint = {
       baseHeadSha,
       patchSha256: digest,
