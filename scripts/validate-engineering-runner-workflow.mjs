@@ -52,6 +52,16 @@ for (const value of required) {
   if (!source.includes(value)) throw new Error(`engineering_runner_workflow_contract_missing:${value}`);
 }
 const patchStore = readFileSync("apps/api/src/engineering-runner-patch-store.ts", "utf8");
+const wranglerConfig = readFileSync("apps/api/wrangler.toml", "utf8");
+for (const value of [
+  'binding = "ENGINEERING_QUEUE"',
+  'queue = "mantu-staging-engineering"',
+  'dead_letter_queue = "mantu-staging-engineering-dlq"',
+  'ENGINEERING_CONSUMER_ENABLED = "false"',
+  'ENGINEERING_QUEUE_CONSUMER_CONFIGURED = "false"',
+]) {
+  if (!wranglerConfig.includes(value)) throw new Error(`engineering_runner_staging_queue_contract_missing:${value}`);
+}
 const apiIndex = readFileSync("apps/api/src/index.ts", "utf8");
 for (const value of [
   "createEngineeringAutonomousExecutor",
