@@ -5,6 +5,9 @@ const source = readFileSync(path, "utf8");
 const required = [
   "contents: read",
   "persist-credentials: false",
+  "target_ref:",
+  "git ls-remote --exit-code origin refs/heads/$TARGET_REF",
+  "mantu\\/engineering\\/",
   'refs/heads/main',
   "timeout-minutes: 30",
   "retention-days: 1",
