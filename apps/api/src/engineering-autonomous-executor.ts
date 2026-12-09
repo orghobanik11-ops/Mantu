@@ -4,6 +4,7 @@ import {
   type EngineeringReviewEvidence,
 } from "./engineering-review-gate.js";
 import { commitEngineeringPatchesToBranch, type EngineeringGitHubRepositoryAdapter } from "./engineering-github-executor.js";
+import { ENGINEERING_REQUIRED_RUNNER_COMMANDS } from "./engineering-runner-attestation.js";
 import { createEngineeringRunnerDispatchExecutor } from "./engineering-consumer.js";
 import { planEngineeringPatchSet } from "./engineering-patch-planner.js";
 import { executeAndPersistEngineeringReviews } from "./engineering-review-executor.js";
@@ -29,6 +30,35 @@ export type EngineeringAutonomousGitHubClient = EngineeringGitHubRunnerDispatche
     branch: string; title: string; body: string; draft?: boolean;
   }): Promise<{ number: number; url: string }>;
 };
+
+function validateSavedRunnerEvidence(value: unknown, runId: string): EngineeringReviewEvidence[] {
+  if (!Array.isArray(value) || value.length !== ENGINEERING_REQUIRED_RUNNER_COMMANDS.length) {
+    throw new Error("engineering_runner_saved_evidence_invalid");
+  }
+  const expected = new Set<string>(ENGINEERING_REQUIRED_RUNNER_COMMANDS);
+  const seen = new Set<string>();
+  const evidence: EngineeringReviewEvidence[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error("engineering_runner_saved_evidence_invalid");
+    }
+    const record = item as Record<string, unknown>;
+    if (record.runId !== runId || !expected.has(String(record.command))
+      || seen.has(String(record.command)) || record.exitCode !== 0
+      || typeof record.evidenceSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(record.evidenceSha256)) {
+      throw new Error("engineering_runner_saved_evidence_invalid");
+    }
+    seen.add(String(record.command));
+    evidence.push({
+      runId,
+      command: record.command as EngineeringReviewEvidence["command"],
+      exitCode: 0,
+      evidenceSha256: record.evidenceSha256.toLowerCase(),
+    });
+  }
+  if (seen.size !== expected.size) throw new Error("engineering_runner_saved_evidence_incomplete");
+  return evidence;
+}
 
 export function createEngineeringAutonomousExecutor(options: {
   sql: LearningSql;
@@ -79,57 +109,75 @@ export function createEngineeringAutonomousExecutor(options: {
     }
     if (context.stage !== "runner-completed") throw new Error("engineering_runner_stage_invalid");
 
-    const [taskCheckpoint, patchCheckpoint, taskSpec, attestations] = await Promise.all([
+    const [taskCheckpoint, patchCheckpoint, taskSpec] = await Promise.all([
       loadTaskCheckpoint(options.sql, task),
       loadPatchCheckpoint(options.sql, task),
       loadTaskSpec(options.sql, task),
-      context.loadRunnerAttestations(),
     ]);
     const bundle = await loadPatchBundle(options.patchBucket, patchCheckpoint);
-    const trustedTestEvidence: EngineeringReviewEvidence[] = attestations.map((item) => ({
-      runId: item.payload.runId,
-      command: item.payload.command,
-      exitCode: item.payload.exitCode,
-      evidenceSha256: item.payload.evidenceSha256,
-    }));
-    if (attestations.length !== 7) throw new Error("engineering_runner_review_evidence_incomplete");
-
-    await executeReviews(
-      context,
-      options.routerEnv,
-      bundle.patches,
-      patchCheckpoint.baseHeadSha,
-      taskSpec.acceptanceCriteria,
-      trustedTestEvidence,
-    );
-    const persistedReviews = await context.loadPersistedReviews(
-      patchCheckpoint.baseHeadSha,
-      patchCheckpoint.patchSha256,
-    );
-    const decision = evaluateEngineeringIndependentReview(
-      persistedReviews,
-      patchCheckpoint.patchSha256,
-      trustedTestEvidence,
-    );
-    if (decision.status !== "approved") {
-      throw new Error(`engineering_review_not_approved:${decision.reasons.join(",")}`);
-    }
-    if (!await context.renewLease()) throw new Error("engineering_runner_review_lease_renewal_failed");
-
     const branch = `mantu/engineering/${task.run_id.slice(0, 8)}-${task.task_id}`;
-    const adapter = await options.github.createRepositoryAdapter();
-    const savedCommit = taskCheckpoint.githubCommit;
+    const savedCommitValue = taskCheckpoint.githubCommit;
+    let trustedTestEvidence: EngineeringReviewEvidence[];
+    let persistedReviews: Awaited<ReturnType<EngineeringExecutionContext["loadPersistedReviews"]>>;
     let commitSha: string;
-    if (savedCommit && typeof savedCommit === "object" && !Array.isArray(savedCommit)) {
-      const saved = savedCommit as Record<string, unknown>;
+    let commitCheckpoint: Record<string, unknown>;
+    const adapter = await options.github.createRepositoryAdapter();
+
+    if (savedCommitValue && typeof savedCommitValue === "object" && !Array.isArray(savedCommitValue)) {
+      const saved = savedCommitValue as Record<string, unknown>;
       if (saved.branch !== branch || saved.patchSha256 !== patchCheckpoint.patchSha256
         || typeof saved.commitSha !== "string" || !/^[a-f0-9]{40}$/i.test(saved.commitSha)) {
         throw new Error("engineering_runner_saved_commit_checkpoint_invalid");
       }
+      trustedTestEvidence = validateSavedRunnerEvidence(saved.trustedTestEvidence, task.run_id);
+      persistedReviews = await context.loadPersistedReviews(
+        patchCheckpoint.baseHeadSha,
+        patchCheckpoint.patchSha256,
+      );
+      const decision = evaluateEngineeringIndependentReview(
+        persistedReviews,
+        patchCheckpoint.patchSha256,
+        trustedTestEvidence,
+      );
+      if (decision.status !== "approved") {
+        throw new Error(`engineering_runner_saved_review_not_approved:${decision.reasons.join(",")}`);
+      }
       const head = await adapter.readBranchHead(branch);
       if (head.commitSha !== saved.commitSha) throw new Error("engineering_runner_saved_commit_head_mismatch");
       commitSha = saved.commitSha;
+      commitCheckpoint = saved;
     } else {
+      const attestations = await context.loadRunnerAttestations();
+      if (attestations.length !== ENGINEERING_REQUIRED_RUNNER_COMMANDS.length) {
+        throw new Error("engineering_runner_review_evidence_incomplete");
+      }
+      trustedTestEvidence = attestations.map((item) => ({
+        runId: item.payload.runId,
+        command: item.payload.command,
+        exitCode: item.payload.exitCode,
+        evidenceSha256: item.payload.evidenceSha256,
+      }));
+      await executeReviews(
+        context,
+        options.routerEnv,
+        bundle.patches,
+        patchCheckpoint.baseHeadSha,
+        taskSpec.acceptanceCriteria,
+        trustedTestEvidence,
+      );
+      persistedReviews = await context.loadPersistedReviews(
+        patchCheckpoint.baseHeadSha,
+        patchCheckpoint.patchSha256,
+      );
+      const decision = evaluateEngineeringIndependentReview(
+        persistedReviews,
+        patchCheckpoint.patchSha256,
+        trustedTestEvidence,
+      );
+      if (decision.status !== "approved") {
+        throw new Error(`engineering_review_not_approved:${decision.reasons.join(",")}`);
+      }
+      if (!await context.renewLease()) throw new Error("engineering_runner_review_lease_renewal_failed");
       const committed = await commitPatches(adapter, {
         branch,
         defaultBranch: "main",
@@ -141,16 +189,18 @@ export function createEngineeringAutonomousExecutor(options: {
         verifyAndRecordRunnerAttestation: context.verifyAndRecordRunnerAttestation,
       });
       commitSha = committed.commitSha;
+      commitCheckpoint = {
+        branch,
+        commitSha,
+        patchSha256: patchCheckpoint.patchSha256,
+        changedFiles: committed.changedFiles,
+        trustedTestEvidence,
+        savedAt: new Date().toISOString(),
+      };
       const checkpoint = {
         ...taskCheckpoint,
         runnerPatch: patchCheckpoint,
-        githubCommit: {
-          branch,
-          commitSha,
-          patchSha256: patchCheckpoint.patchSha256,
-          changedFiles: committed.changedFiles,
-          savedAt: new Date().toISOString(),
-        },
+        githubCommit: commitCheckpoint,
       };
       if (!await context.saveCheckpoint(checkpoint)) {
         throw new Error("engineering_runner_commit_checkpoint_save_failed");
@@ -166,7 +216,7 @@ export function createEngineeringAutonomousExecutor(options: {
       `- Task: ${task.task_id}`,
       `- Base commit: ${patchCheckpoint.baseHeadSha}`,
       `- Patch SHA-256: ${patchCheckpoint.patchSha256}`,
-      `- Verified runner attestations: ${attestations.length}`,
+      `- Verified runner attestations: ${trustedTestEvidence.length}`,
       `- Independent reviewers: ${persistedReviews.map((review) => `${review.provider}/${review.modelId}`).join(", ")}`,
       "",
       "## Task",
@@ -184,9 +234,7 @@ export function createEngineeringAutonomousExecutor(options: {
     const finalCheckpoint = {
       ...taskCheckpoint,
       runnerPatch: patchCheckpoint,
-      githubCommit: {
-        branch, commitSha, patchSha256: patchCheckpoint.patchSha256,
-      },
+      githubCommit: commitCheckpoint,
       githubPullRequest: { number: pullRequest.number, url: pullRequest.url },
     };
     if (!await context.saveCheckpoint(finalCheckpoint)) {
@@ -199,7 +247,7 @@ export function createEngineeringAutonomousExecutor(options: {
         pull_request_number: pullRequest.number,
         pull_request_url: pullRequest.url,
         patch_sha256: patchCheckpoint.patchSha256,
-        runner_attestations: attestations.length,
+        runner_attestations: trustedTestEvidence.length,
         reviewers: persistedReviews.length,
       },
       commitSha,
