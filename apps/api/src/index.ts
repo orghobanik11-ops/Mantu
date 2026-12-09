@@ -265,6 +265,7 @@ export default {
           completionQueueConfigured: Boolean(env.ENGINEERING_QUEUE)
             && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true",
           reviewConsumerEnabled: env.ENGINEERING_CONSUMER_ENABLED === "true",
+          dispatchEnabled: env.ENGINEERING_DISPATCH_ENABLED === "true",
         });
       } catch {
         return json({ error: "engineering_runner_session_claim_unavailable" }, 503);
