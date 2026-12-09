@@ -2,20 +2,6 @@ import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ENGINEERING_REQUIRED_RUNNER_COMMANDS } from "./engineering-runner-attestation.js";
 import { createEngineeringAutonomousExecutor } from "./engineering-autonomous-executor.js";
-import { executeAndPersistEngineeringReviews } from "./engineering-review-executor.js";
-import { commitEngineeringPatchesToBranch } from "./engineering-github-executor.js";
-
-vi.mock("./engineering-review-executor.js", () => ({
-  executeAndPersistEngineeringReviews: vi.fn(async (context: any) => {
-    await context.persistReview("a".repeat(40), {});
-    return { reviews: [], persisted: [] };
-  }),
-}));
-vi.mock("./engineering-github-executor.js", () => ({
-  commitEngineeringPatchesToBranch: vi.fn(async (_adapter: any, input: any) => ({
-    branch: input.branch, parentSha: input.expectedHeadSha, commitSha: "c".repeat(40), changedFiles: 1,
-  })),
-}));
 
 const task = {
   task_id: "11111111-1111-4111-8111-111111111111",
@@ -101,26 +87,25 @@ describe("Engineering autonomous task executor", () => {
       createRepositoryAdapter: vi.fn(async () => adapter),
       createEngineeringPullRequest: vi.fn(async () => ({ number: 10, url: "https://github.com/orghobanik11-ops/Mantu/pull/10" })),
     };
-    const executor = createEngineeringAutonomousExecutor({
-      sql, github, patchBucket: bucket as any, routerEnv: {} as any,
+    const executeReviews = vi.fn(async (ctx: any) => {
+      await ctx.persistReview(patchCheckpoint.baseHeadSha, reviews[0]);
+      await ctx.persistReview(patchCheckpoint.baseHeadSha, reviews[1]);
+      return { reviews, persisted: [] };
     });
+    const commitPatches = vi.fn(async (_adapter: any, input: any) => ({
+      branch: input.branch, parentSha: input.expectedHeadSha, commitSha: "c".repeat(40), changedFiles: 1,
+    }));
     const result = await createEngineeringAutonomousExecutor({
       sql, github, patchBucket: bucket as any, routerEnv: {} as any,
       loadTaskCheckpoint: vi.fn(async () => ({ runnerPatch: patchCheckpoint })),
       loadTaskSpec: vi.fn(async () => ({ title: "Test task", instructions: "Implement the change", acceptanceCriteria: ["Tests pass"] })),
       loadPatchCheckpoint: vi.fn(async () => patchCheckpoint),
-      executeReviews: vi.fn(async (ctx: any) => {
-        await ctx.persistReview(patchCheckpoint.baseHeadSha, reviews[0]);
-        await ctx.persistReview(patchCheckpoint.baseHeadSha, reviews[1]);
-        return { reviews, persisted: [] };
-      }),
-      commitPatches: vi.fn(async (_adapter: any, input: any) => ({
-        branch: input.branch, parentSha: input.expectedHeadSha, commitSha: "c".repeat(40), changedFiles: 1,
-      })),
+      executeReviews,
+      commitPatches,
     })(task, context as any);
     expect(result).toMatchObject({ commitSha: "c".repeat(40), result: { review_status: "approved", pull_request_number: 10 } });
-    expect(executeAndPersistEngineeringReviews).toHaveBeenCalledOnce();
-    expect(commitEngineeringPatchesToBranch).toHaveBeenCalledOnce();
+    expect(executeReviews).toHaveBeenCalledOnce();
+    expect(commitPatches).toHaveBeenCalledOnce();
     expect(github.createEngineeringPullRequest).toHaveBeenCalledOnce();
     expect(context.saveCheckpoint).toHaveBeenCalledTimes(2);
   });
