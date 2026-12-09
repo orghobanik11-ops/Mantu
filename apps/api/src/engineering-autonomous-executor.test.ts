@@ -70,7 +70,7 @@ describe("Engineering autonomous task executor", () => {
       createEngineeringPullRequest: vi.fn(),
     };
     const executor = createEngineeringAutonomousExecutor({
-      sql, github, patchBucket: { get: vi.fn() } as any, routerEnv: {} as any,
+      sql, github: github as any, patchBucket: { get: vi.fn() } as any, routerEnv: {} as any,
     });
     const result = await executor(task, makeContext("execute") as any);
     expect(result).toMatchObject({ awaitingRunner: true, result: { runner_dispatched: true } });
@@ -103,7 +103,7 @@ describe("Engineering autonomous task executor", () => {
       branch: input.branch, parentSha: input.expectedHeadSha, commitSha: "c".repeat(40), changedFiles: 1,
     }));
     const result = await createEngineeringAutonomousExecutor({
-      sql, github, patchBucket: bucket as any, routerEnv: {} as any,
+      sql, github: github as any, patchBucket: bucket as any, routerEnv: {} as any,
       loadTaskCheckpoint: vi.fn(async () => ({ runnerPatch: patchCheckpoint })),
       loadTaskSpec: vi.fn(async () => ({ title: "Test task", instructions: "Implement the change", acceptanceCriteria: ["Tests pass"] })),
       loadPatchCheckpoint: vi.fn(async () => patchCheckpoint),
