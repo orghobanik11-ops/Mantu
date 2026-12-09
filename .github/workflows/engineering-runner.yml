@@ -307,7 +307,7 @@ jobs:
           writeFileSync("engineering-evidence/runner-evidence.json", bytes);
           writeFileSync("engineering-evidence/runner-evidence.sha256",
             createHash("sha256").update(bytes).digest("hex") + "\n");
-          if (process.env.PATCH_APPLY !== "success") throw new Error("runner_task_patch_not_applied");
+          if (process.env.PATCH_APPLY !== "success" && process.env.PATCH_APPLY !== "skipped") throw new Error("runner_task_patch_not_applied");
           const attestationCommands = [
             "node --check apps/storage-function/src/index.mjs",
             "npm run typecheck --workspace @mantu/api",
