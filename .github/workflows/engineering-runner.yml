@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mantu-engineering-run-${{ inputs.run_id }}
+  group: mantu-engineering-run-${{ inputs.run_id || github.run_id }}
   cancel-in-progress: false
 
 jobs:
