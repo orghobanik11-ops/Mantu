@@ -24,8 +24,8 @@ function validatePath(value) {
   }
   if (parts.some((part) => DENIED_SEGMENTS.has(part.toLowerCase()))) throw new Error("runner_patch_path_protected");
   const filename = parts.at(-1).toLowerCase();
-  if (DENIED_FILES.has(filename) || /(^|\\.)env($|\\.)/.test(filename)
-    || /\\.(pem|key|p12|pfx|crt|cer|der)$/i.test(filename)
+  if (DENIED_FILES.has(filename) || /(^|\.)env($|\.)/.test(filename)
+    || /\.(pem|key|p12|pfx|crt|cer|der)$/i.test(filename)
     || filename.includes("secret") || filename.includes("credential")
     || !EXTENSIONS.has(filename.slice(filename.lastIndexOf(".")))) {
     throw new Error("runner_patch_file_protected");
@@ -119,5 +119,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const actualHead = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   if (actualHead.toLowerCase() !== expected.targetSha.toLowerCase()) throw new Error("runner_patch_checkout_sha_mismatch");
   const result = applyRunnerPatchPayload(payload, expected);
-  process.stdout.write(JSON.stringify(result) + "\\n");
+  process.stdout.write(JSON.stringify(result) + "\n");
 }
