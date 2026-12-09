@@ -1,5 +1,7 @@
 import type { EngineeringIndependentReview } from "./engineering-review-gate.js";
 import { recordVerifiedEngineeringRunnerAttestation } from "./engineering-runner-attestation-store.js";
+import { loadEngineeringRunnerSignedAttestations } from "./engineering-runner-session-store.js";
+import type { EngineeringRunnerAttestation } from "./engineering-runner-attestation.js";
 import { readAndVerifyEngineeringRunnerArtifact, type EngineeringRunnerArtifactReader } from "./engineering-runner-artifact.js";
 import { verifyEngineeringRunnerAttestation, type VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
 import { loadEngineeringReviewsForCommit, persistEngineeringReview, type PersistEngineeringReviewResult } from "./engineering-review-store.js";
@@ -32,6 +34,7 @@ export type EngineeringExecutionContext = {
     attestation: unknown,
     expected: { baseHeadSha: string; patchSha256: string },
   ): Promise<{ recorded: boolean; evidence: VerifiedEngineeringRunnerEvidence | null }>;
+  loadRunnerAttestations(): Promise<EngineeringRunnerAttestation[]>;
 };
 export type EngineeringExecutionResult = {
   result: Record<string, unknown>;
@@ -123,6 +126,7 @@ export async function consumeEngineeringQueueMessage(
       const result = await recordVerifiedEngineeringRunnerAttestation(sql, task!, evidence);
       return { recorded: result.recorded, evidence };
     },
+    loadRunnerAttestations: () => loadEngineeringRunnerSignedAttestations(sql, task!),
   };
 
   let execution: EngineeringExecutionResult;
