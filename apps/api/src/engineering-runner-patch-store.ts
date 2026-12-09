@@ -172,3 +172,33 @@ export async function readEngineeringRunnerPatch(
   }
   return { checkpoint, patches, bytes };
 }
+
+
+/** Loads the immutable patch checkpoint only for the current live implementation lease. */
+export async function loadEngineeringRunnerPatchCheckpoint(
+  sql: LearningSql,
+  task: ClaimedEngineeringTask,
+): Promise<EngineeringRunnerPatchCheckpoint> {
+  if (!task || !UUID.test(task.task_id) || !UUID.test(task.run_id)
+    || !UUID.test(task.owner_user_id) || !UUID.test(task.lease_token)) {
+    throw new Error("engineering_runner_patch_identity_invalid");
+  }
+  const rows = await sql`
+    SELECT t.checkpoint->'runnerPatch' AS runner_patch
+    FROM learning.engineering_tasks t
+    INNER JOIN learning.engineering_runs r
+      ON r.id = t.run_id AND r.owner_user_id = t.owner_user_id
+    WHERE t.id = ${task.task_id}::uuid
+      AND t.run_id = ${task.run_id}::uuid
+      AND t.owner_user_id = ${task.owner_user_id}::uuid
+      AND t.lease_token = ${task.lease_token}::uuid
+      AND t.lease_expires_at > clock_timestamp()
+      AND t.status IN ('implementing', 'testing')
+      AND r.status = 'running'
+    LIMIT 1
+  `;
+  if (rows.length !== 1 || !rows[0].runner_patch) {
+    throw new Error("engineering_runner_patch_checkpoint_not_found");
+  }
+  return validateEngineeringRunnerPatchCheckpoint(rows[0].runner_patch);
+}
