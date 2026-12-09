@@ -115,6 +115,10 @@ jobs:
         id: storage_syntax
         run: node --check apps/storage-function/src/index.mjs
 
+      - name: Check private evidence gateway syntax
+        id: evidence_syntax
+        run: node --check apps/storage-function/src/engineering-evidence.mjs
+
       - name: Install dependencies
         id: dependencies
         run: npm install --no-audit --no-fund
@@ -149,6 +153,7 @@ jobs:
           CHECKED_OUT_SHA: ${{ env.CHECKED_OUT_SHA }}
           RUNNER_STARTED_AT: ${{ env.RUNNER_STARTED_AT }}
           STORAGE_SYNTAX: ${{ steps.storage_syntax.outcome }}
+          EVIDENCE_SYNTAX: ${{ steps.evidence_syntax.outcome }}
           DEPENDENCIES: ${{ steps.dependencies.outcome }}
           TYPECHECK: ${{ steps.typecheck.outcome }}
           API_BUILD: ${{ steps.api_build.outcome }}
@@ -162,6 +167,7 @@ jobs:
           import { mkdirSync, writeFileSync } from "node:fs";
           const commands = [
             ["node --check apps/storage-function/src/index.mjs", process.env.STORAGE_SYNTAX],
+            ["node --check apps/storage-function/src/engineering-evidence.mjs", process.env.EVIDENCE_SYNTAX],
             ["npm install --no-audit --no-fund", process.env.DEPENDENCIES],
             ["npm run typecheck --workspace @mantu/api", process.env.TYPECHECK],
             ["npm run build --workspace @mantu/api", process.env.API_BUILD],
