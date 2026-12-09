@@ -11,6 +11,10 @@ import { handleEngineeringRunnerOidcCapabilityRequest } from "./engineering-runn
 import { handleEngineeringRunnerSessionFinalization } from "./engineering-runner-finalization-handler.js";
 import { createManifestBackedEngineeringRunnerArtifactReader } from "./engineering-runner-artifact-manifest.js";
 import { createEngineeringRunnerR2ObjectStore } from "./engineering-runner-r2-store.js";
+import { createEngineeringGitHubAppClient } from "./engineering-github-app.js";
+import { createEngineeringAutonomousExecutor } from "./engineering-autonomous-executor.js";
+import { consumeEngineeringQueueMessage } from "./engineering-consumer.js";
+import type { RouterEnv } from "@mantu/ai-router";
 import { handleEngineeringRunnerSessionClaim } from "./engineering-runner-session-handler.js";
 import { createEngineeringRunnerNeonBucket } from "./engineering-runner-neon-storage.js";
 import type { LearningSql } from "./engineering-worker.js";
@@ -28,6 +32,13 @@ import { listWorkflowDeadLetters, retryWorkflowDeadLetter } from "./workflow-dea
 import { createQueuedAgentTask } from "./workflow-agent-assignment.js";
 
 type Env = {
+  ENGINEERING_CONSUMER_ENABLED?: string;
+  GITHUB_APP_ID?: string;
+  GITHUB_APP_INSTALLATION_ID?: string;
+  GITHUB_APP_PRIVATE_KEY?: string;
+  ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY?: string;
+  ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY?: string;
+  ENGINEERING_UPLOAD_HMAC_SECRET?: string;
   ENGINEERING_QUEUE?: { send(message: unknown): Promise<unknown> };
   [key: string]: unknown;
   DATABASE_URL?: string;
@@ -114,7 +125,7 @@ export function providerEnv(env: Env): RouterEnv {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROVIDERS = new Set<ProviderName>(["gemini", "xai", "openrouter"]);
 // Keep false until a reviewed isolated runner and queue consumer are actually wired.
-const ENGINEERING_CONSUMER_WIRED = false;
+const ENGINEERING_CONSUMER_WIRED = true;
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
@@ -162,6 +173,56 @@ function specialistSystemPrompt(role: string, profile: ReturnType<typeof assessT
 }
 
 export default {
+  async queue(
+    batch: { messages: Array<{ body: unknown; ack(): void; retry(options?: { delaySeconds?: number }): void }> },
+    env: Env,
+  ): Promise<void> {
+    const required = env.ENGINEERING_CONSUMER_ENABLED === "true"
+      && env.ENGINEERING_DISPATCH_ENABLED === "true"
+      && Boolean(env.ENGINEERING_QUEUE)
+      && Boolean(env.LEARNING_DATABASE_URL)
+      && Boolean(env.NEON_FILES_FUNCTION_URL)
+      && Boolean(env.ENGINEERING_EVIDENCE_SERVICE_TOKEN && env.ENGINEERING_EVIDENCE_SERVICE_TOKEN.length >= 32)
+      && Boolean(env.ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY)
+      && Boolean(env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY)
+      && Boolean(env.ENGINEERING_UPLOAD_HMAC_SECRET && env.ENGINEERING_UPLOAD_HMAC_SECRET.length >= 32)
+      && Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_INSTALLATION_ID && env.GITHUB_APP_PRIVATE_KEY)
+      && Boolean(env.GEMINI_API_KEY && env.OPENROUTER_API_KEY);
+    if (!required) {
+      for (const message of batch.messages) message.retry({ delaySeconds: 300 });
+      return;
+    }
+    try {
+      const { sql } = createDatabase(env.LEARNING_DATABASE_URL!);
+      const github = createEngineeringGitHubAppClient({
+        appId: env.GITHUB_APP_ID,
+        installationId: env.GITHUB_APP_INSTALLATION_ID,
+        privateKeyPem: env.GITHUB_APP_PRIVATE_KEY,
+      });
+      const patchBucket = createEngineeringRunnerNeonBucket({
+        functionUrl: env.NEON_FILES_FUNCTION_URL!,
+        serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN!,
+      });
+      const executor = createEngineeringAutonomousExecutor({
+        sql: sql as LearningSql,
+        github,
+        patchBucket,
+        routerEnv: env as unknown as RouterEnv,
+      });
+      for (const message of batch.messages) {
+        await consumeEngineeringQueueMessage(
+          sql as LearningSql,
+          message,
+          "mantu-engineering-consumer",
+          executor,
+          900,
+        );
+      }
+    } catch {
+      for (const message of batch.messages) message.retry({ delaySeconds: 60 });
+    }
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
