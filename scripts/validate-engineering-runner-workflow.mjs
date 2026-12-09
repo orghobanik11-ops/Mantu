@@ -42,6 +42,8 @@ const required = [
   "actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0",
   "ENGINEERING_SESSION_ID",
   "/engineering/runner/artifacts/capability/oidc",
+  "/engineering/runner/session/finalize",
+  "attestation_count !== 7",
   "runner-evidence/",
   "actions: read",
 ];
