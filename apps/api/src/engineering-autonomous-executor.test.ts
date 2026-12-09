@@ -78,6 +78,42 @@ describe("Engineering autonomous task executor", () => {
     expect(github.dispatchEngineeringWorkflow).toHaveBeenCalledOnce();
   });
 
+  it("reuses a verified saved commit and persisted reviews without requiring expired runner attestations", async () => {
+    const context = makeContext("runner-completed");
+    const savedEvidence = evidence;
+    const taskCheckpoint = {
+      runnerPatch: patchCheckpoint,
+      githubCommit: {
+        branch: `mantu/engineering/${task.run_id.slice(0, 8)}-${task.task_id}`,
+        commitSha: "c".repeat(40),
+        patchSha256: patchSha,
+        trustedTestEvidence: savedEvidence,
+      },
+    };
+    const adapter = { readBranchHead: vi.fn(async () => ({ commitSha: "c".repeat(40), treeSha: "d".repeat(40) })) };
+    const github = {
+      ensureEngineeringBranch: vi.fn(), dispatchEngineeringWorkflow: vi.fn(),
+      createRepositoryAdapter: vi.fn(async () => adapter),
+      createEngineeringPullRequest: vi.fn(async () => ({ number: 11, url: "https://github.com/orghobanik11-ops/Mantu/pull/11" })),
+    };
+    const executeReviews = vi.fn();
+    const commitPatches = vi.fn();
+    const result = await createEngineeringAutonomousExecutor({
+      sql: vi.fn() as any, github: github as any, patchBucket: { get: vi.fn() } as any, routerEnv: {} as any,
+      loadTaskCheckpoint: vi.fn(async () => taskCheckpoint),
+      loadPatchCheckpoint: vi.fn(async () => patchCheckpoint),
+      loadTaskSpec: vi.fn(async () => ({ title: "Test task", instructions: "Implement the change", acceptanceCriteria: ["Tests pass"] })),
+      loadPatchBundle: vi.fn(async () => ({ checkpoint: patchCheckpoint, patches, bytes: patchBytes })),
+      executeReviews, commitPatches,
+    })(task, context as any);
+    expect(result).toMatchObject({ commitSha: "c".repeat(40), result: { pull_request_number: 11 } });
+    expect(context.loadRunnerAttestations).not.toHaveBeenCalled();
+    expect(executeReviews).not.toHaveBeenCalled();
+    expect(commitPatches).not.toHaveBeenCalled();
+    expect(adapter.readBranchHead).toHaveBeenCalledOnce();
+    expect(github.createEngineeringPullRequest).toHaveBeenCalledOnce();
+  });
+
   it("reviews signed evidence, commits the approved patch, and opens an idempotent draft PR", async () => {
     const sql = vi.fn() as any;
     const context = makeContext("runner-completed");
