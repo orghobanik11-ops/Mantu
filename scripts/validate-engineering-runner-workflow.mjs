@@ -13,6 +13,8 @@ const required = [
   "runs-on: ubuntu-24.04",
   "image: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844",
   "node --version",
+  "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+  "actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4",
   "timeout-minutes: 30",
   "retention-days: 1",
   "node --check apps/storage-function/src/index.mjs",
