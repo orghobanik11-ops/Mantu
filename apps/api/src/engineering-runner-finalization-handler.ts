@@ -118,6 +118,8 @@ export async function handleEngineeringRunnerSessionFinalization(
     verifyAttestation?: typeof verifyEngineeringRunnerAttestation;
     nowMs?: number;
     completionQueue?: { send(message: unknown): Promise<unknown> };
+    completionQueueConfigured?: boolean;
+    reviewConsumerEnabled?: boolean;
   },
 ): Promise<Response> {
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -130,6 +132,9 @@ export async function handleEngineeringRunnerSessionFinalization(
   const verifyToken = dependencies.verifyToken ?? verifyEngineeringRunnerOidcToken;
   const identity = await verifyToken(match[1]);
   if (!identity) return json({ error: "oidc_token_invalid" }, 401);
+  if (!dependencies.completionQueue || !dependencies.completionQueueConfigured || !dependencies.reviewConsumerEnabled) {
+    return json({ error: "engineering_review_queue_not_ready" }, 503);
+  }
   if (!dependencies.privateKeyPkcs8Base64 || !dependencies.publicKeyBase64) {
     return json({ error: "runner_attestation_signing_not_configured" }, 503);
   }
