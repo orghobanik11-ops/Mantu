@@ -54,4 +54,29 @@ if (!defaultConfig.includes('NEON_FILES_FUNCTION_URL = "https://br-wispy-truth-b
 if (!stagingConfig.includes('NEON_FILES_FUNCTION_URL = "https://br-green-poetry-bif4ealm-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech/"')) {
   throw new Error("staging_worker_must_use_staging_neon_storage_branch");
 }
-console.log("Engineering runner workflow and environment isolation contracts passed.");
+
+const migrationPath = "packages/learning-core/migrations/011_engineering_runner_sessions.sql";
+const migration = readFileSync(migrationPath, "utf8");
+const requiredMigration = [
+  "CREATE TABLE IF NOT EXISTS learning.engineering_runner_sessions",
+  "workflow_sha text NOT NULL CHECK (workflow_sha ~ '^[a-fA-F0-9]{40})",
+  "source_sha text NOT NULL CHECK (source_sha ~ '^[a-fA-F0-9]{40})",
+  "claim_jti text NOT NULL CHECK (length(claim_jti) BETWEEN 8 AND 256)",
+  "UNIQUE (github_run_id, github_run_attempt)",
+  "FOREIGN KEY (run_id, owner_user_id)",
+  "FOREIGN KEY (task_id, run_id, owner_user_id)",
+  "engineering_runner_sessions_status_expiry_idx",
+  "engineering_runner_sessions_task_idx",
+  "GRANT SELECT, INSERT, UPDATE ON TABLE learning.engineering_runner_sessions TO mantu_app;",
+];
+for (const value of requiredMigration) {
+  if (!migration.includes(value)) throw new Error(`engineering_runner_migration_contract_missing:${value}`);
+}
+if (!/^BEGIN;\\s*[\\s\\S]*COMMIT;\\s*$/.test(migration)
+  || (migration.match(/^COMMIT;$/gm) ?? []).length !== 1
+  || migration.includes("\\n),\\n")
+  || migration.includes("\\n),\\n  source_sha")) {
+  throw new Error("engineering_runner_migration_sql_structure_invalid");
+}
+
+console.log("Engineering runner workflow, migration, and environment isolation contracts passed.");
