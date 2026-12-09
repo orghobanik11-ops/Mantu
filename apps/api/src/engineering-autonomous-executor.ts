@@ -5,6 +5,7 @@ import {
 } from "./engineering-review-gate.js";
 import { commitEngineeringPatchesToBranch, type EngineeringGitHubRepositoryAdapter } from "./engineering-github-executor.js";
 import { createEngineeringRunnerDispatchExecutor } from "./engineering-consumer.js";
+import { planEngineeringPatchSet } from "./engineering-patch-planner.js";
 import { executeAndPersistEngineeringReviews } from "./engineering-review-executor.js";
 import {
   loadEngineeringRunnerPatchCheckpoint,
@@ -14,6 +15,8 @@ import {
 import {
   loadEngineeringTaskCheckpoint,
   loadEngineeringTaskSpecification,
+  renewEngineeringTaskLease,
+  startEngineeringTaskImplementation,
   type ClaimedEngineeringTask,
   type LearningSql,
 } from "./engineering-worker.js";
@@ -48,7 +51,32 @@ export function createEngineeringAutonomousExecutor(options: {
   const commitPatches = options.commitPatches ?? commitEngineeringPatchesToBranch;
 
   return async (task: ClaimedEngineeringTask, context: EngineeringExecutionContext) => {
-    if (context.stage === "execute") return dispatch(task, context);
+    if (context.stage === "execute") {
+      if (!await startEngineeringTaskImplementation(options.sql, task)) {
+        throw new Error("engineering_patch_planner_task_lease_invalid");
+      }
+      if (!await renewEngineeringTaskLease(options.sql, task, 1800)) {
+        throw new Error("engineering_patch_planner_lease_renewal_failed");
+      }
+      const existing = await loadEngineeringTaskCheckpoint(options.sql, task);
+      if (existing.runnerPatch) {
+        // Validate the stored checkpoint before dispatch; stale or malformed
+        // patch objects must fail closed rather than be silently reused.
+        await loadEngineeringRunnerPatchCheckpoint(options.sql, task);
+      } else {
+        const taskSpec = await loadEngineeringTaskSpecification(options.sql, task);
+        const adapter = await options.github.createRepositoryAdapter();
+        await planEngineeringPatchSet({
+          adapter,
+          task: taskSpec,
+          context,
+          routerEnv: options.routerEnv,
+          sql: options.sql,
+          patchBucket: options.patchBucket,
+        });
+      }
+      return dispatch(task, context);
+    }
     if (context.stage !== "runner-completed") throw new Error("engineering_runner_stage_invalid");
 
     const [taskCheckpoint, patchCheckpoint, taskSpec, attestations] = await Promise.all([
