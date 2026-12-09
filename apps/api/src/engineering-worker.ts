@@ -372,77 +372,13 @@ export async function completeEngineeringTask(
     ),
     outbox_insert as (
       insert into learning.engineering_task_outbox (owner_user_id, run_id, task_id, idempotency_key, payload)
-      select owner_user_id, run_id, id, 'engineering:' || run_id::text || ':' || id::text || ':attempt:' || (attempts + 1)::text,
+      select owner_user_id, run_id, id,
+        'engineering:' || run_id::text || ':' || id::text || ':attempt:' || (attempts + 1)::text
+          || case when ${retryStage} = 'runner-completed' then ':review:' || ${options.outboxId} else '' end,
         jsonb_build_object('owner_user_id', owner_user_id, 'run_id', run_id, 'task_id', id)
-      from ready_tasks on conflict (idempotency_key) do nothing returning id
-    ),
-    run_finalize as (
-      update learning.engineering_runs r set
-        tasks_completed = r.tasks_completed + 1,
-        status = case
-          when not exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_done) and t.status not in ('completed','failed','cancelled'))
-            then case when exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.status = 'failed') then 'failed' else 'completed' end
-          when exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_done) and t.status in ('claimed','implementing','testing','reviewing')) then 'running'
-          when exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.status = 'queued' and t.next_run_at <= now()
-            and not exists (select 1 from unnest(t.depends_on) dep(dependency_id)
-              left join learning.engineering_tasks dependency on dependency.id = dep.dependency_id and dependency.run_id = t.run_id
-              where dependency.id is null or (dependency.status <> 'completed' and dependency.id <> (select id from task_done)))) then 'queued'
-          when exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.status = 'retry_wait') then 'queued'
-          else 'blocked' end,
-        completed_at = case when not exists (select 1 from learning.engineering_tasks t where t.run_id = r.id and t.owner_user_id = r.owner_user_id and t.id <> (select id from task_done) and t.status not in ('completed','failed','cancelled')) then now() else null end,
-        updated_at = now()
-      where r.id = (select run_id from task_done) and r.owner_user_id = (select owner_user_id from task_done)
-        and r.status in ('queued','running')
-      returning r.id
-    ),
-    audit as (
-      insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
-      select d.owner_user_id, 'engineering_worker', 'engineering_task.completed', 'engineering_task', d.id::text,
-        jsonb_build_object('commit_sha', ${commitSha ?? null}, 'ready_dependents_dispatched', (select count(*) from outbox_insert))
-      from task_done d returning id
-    )
-    select d.id from task_done d inner join run_finalize r on r.id = d.run_id where exists (select 1 from audit)
-  `;
-  return rows.length > 0;
-}
-/** Releases a failed task with bounded delay and creates its next idempotent outbox event. */
-export async function retryEngineeringTask(
-  sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, reason: string, delaySeconds = 30,
-): Promise<"retry_wait" | "failed" | null> {
-  validateLeaseIdentity(task);
-  if (typeof reason !== "string" || !reason.trim() || reason.length > 1000 || /[\u0000-\u001f\u007f]/.test(reason)) throw new Error("engineering_task_error_invalid");
-  if (!Number.isInteger(delaySeconds) || delaySeconds < 1 || delaySeconds > 1800) throw new Error("engineering_retry_delay_invalid");
-  const rows = await sql`
-    with candidate as materialized (
-      select t.id, t.run_id, t.owner_user_id
-      from learning.engineering_tasks t
-      where t.id = ${task.task_id}::uuid and t.owner_user_id = ${task.owner_user_id}::uuid
-        and t.lease_token = ${task.lease_token}::uuid and t.lease_expires_at > clock_timestamp()
-        and t.status in ('claimed','implementing','testing','reviewing')
-      for update of t
-    ),
-    locked_run as materialized (
-      select r.id, r.owner_user_id
-      from learning.engineering_runs r
-      inner join candidate c on c.run_id = r.id and c.owner_user_id = r.owner_user_id
-      where r.status in ('queued','running')
-      for update of r
-    ),
-    task_update as (
-      update learning.engineering_tasks t
-      set status = case when t.attempts >= t.max_attempts then 'failed' else 'retry_wait' end,
-          next_run_at = now() + (${delaySeconds}::text || ' seconds')::interval,
-          last_error = ${reason}, lease_token = null, lease_expires_at = null, worker_id = null,
-          completed_at = case when t.attempts >= t.max_attempts then now() else null end, updated_at = now()
-      from candidate c
-      inner join locked_run r on r.id = c.run_id and r.owner_user_id = c.owner_user_id
-      where t.id = c.id and t.run_id = c.run_id and t.owner_user_id = c.owner_user_id
-      returning t.id, t.run_id, t.owner_user_id, t.attempts, t.status
-    ),
-    retry_outbox as (
-      insert into learning.engineering_task_outbox (owner_user_id, run_id, task_id, idempotency_key, payload, next_attempt_at)
-      select owner_user_id, run_id, id, 'engineering:' || run_id::text || ':' || id::text || ':attempt:' || (attempts + 1)::text,
-        jsonb_build_object('owner_user_id', owner_user_id, 'run_id', run_id, 'task_id', id),
+          || case when ${retryStage} = 'runner-completed'
+            then jsonb_build_object('stage', 'runner-completed', 'outbox_id', ${options.outboxId})
+            else '{}'::jsonb end,
         now() + (${delaySeconds}::text || ' seconds')::interval
       from task_update where status = 'retry_wait'
       on conflict (idempotency_key) do nothing returning id
