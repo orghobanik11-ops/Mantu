@@ -115,7 +115,7 @@ describe("provider environment isolation", () => {
 });
 
 describe("Engineering runner evidence upload route", () => {
-  it("fails closed when the dedicated bucket or upload secret is missing", async () => {
+  it("fails closed when Neon evidence storage or the upload secret is missing", async () => {
     const noBucket = await worker.fetch(new Request("https://mantu.test/engineering/runner/artifacts", {
       method: "PUT",
     }), {
@@ -129,7 +129,8 @@ describe("Engineering runner evidence upload route", () => {
       method: "PUT",
     }), {
       LEARNING_DATABASE_URL: "postgres://learning-private-value",
-      ENGINEERING_EVIDENCE_BUCKET: { put: vi.fn() },
+      NEON_FILES_FUNCTION_URL: "https://files.test/",
+      ENGINEERING_EVIDENCE_SERVICE_TOKEN: "test-only-storage-service-token-with-32-bytes",
     } as any);
     expect(noSecret.status).toBe(503);
     expect(await noSecret.json()).toEqual({ error: "engineering_upload_secret_not_configured" });
