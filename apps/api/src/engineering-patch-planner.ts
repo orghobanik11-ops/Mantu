@@ -30,7 +30,7 @@ function parseModelJson(content: string): unknown {
     throw new Error("engineering_patch_model_response_invalid");
   }
   const trimmed = content.trim();
-  const fenced = trimmed.match(/^\`\`\`(?:json)?\s*([\s\S]*?)\s*\`\`\`$/i);
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   try {
     return JSON.parse(fenced ? fenced[1] : trimmed);
   } catch {
