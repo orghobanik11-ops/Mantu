@@ -16,7 +16,6 @@ import type { LearningSql } from "./engineering-worker.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/i;
-const SHA40 = /^[a-f0-9]{40}$/i;
 const MAX_BODY_BYTES = 16 * 1024;
 
 function json(data: unknown, status = 200): Response {
@@ -162,11 +161,6 @@ export async function handleEngineeringRunnerSessionFinalization(
       }
       return json({ status: "verified", attestation_count: context.session.signed_attestations.length, attestations: context.session.signed_attestations });
     }
-
-    const issuedAtMs = Math.max(...artifacts.map(() => 0), Date.parse(new Date(dependencies.nowMs ?? Date.now()).toISOString()));
-    const issuedAt = new Date(issuedAtMs).toISOString();
-    const expiresAt = new Date(issuedAtMs + 15 * 60_000).toISOString();
-    if (Date.parse(expiresAt) <= Date.now()) return json({ error: "runner_finalization_attestation_window_expired" }, 409);
 
     const signed: EngineeringRunnerAttestation[] = [];
     for (const artifact of artifacts) {
