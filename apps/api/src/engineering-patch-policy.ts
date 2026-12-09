@@ -105,6 +105,7 @@ export type EngineeringRepositoryTreeEntry = {
   path: string;
   mode: string;
   type: string;
+  size?: number;
 };
 
 /**
