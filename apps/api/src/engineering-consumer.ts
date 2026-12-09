@@ -27,7 +27,7 @@ export type EngineeringQueueMessage = {
 };
 export type EngineeringExecutionContext = {
   task: ClaimedEngineeringTask;
-  stage: EngineeringQueueEnvelope["stage"];
+  stage: "execute" | "runner-completed";
   renewLease(): Promise<boolean>;
   saveCheckpoint(checkpoint: Record<string, unknown>): Promise<boolean>;
   recordUsage(usage: EngineeringProviderUsage): Promise<{ recorded: boolean; budgetUsed: number }>;
@@ -128,7 +128,7 @@ export async function consumeEngineeringQueueMessage(
 
   const context: EngineeringExecutionContext = {
     task,
-    stage: envelope.stage,
+    stage: envelope.stage ?? "execute",
     renewLease: () => renewEngineeringTaskLease(sql, task!, leaseSeconds),
     saveCheckpoint: (checkpoint) => saveEngineeringCheckpoint(sql, task!, checkpoint),
     recordUsage: (usage) => recordEngineeringProviderUsage(sql, task!, usage),
