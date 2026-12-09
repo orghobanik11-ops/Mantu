@@ -16,6 +16,13 @@ const task = {
 const baseHeadSha = "a".repeat(40);
 const patches = [{ path: "apps/api/src/example.ts", operation: "add", content: "export const ok = true;\n" }];
 
+async function sha256Hex(bytes: Uint8Array) {
+  const owned = new Uint8Array(bytes.byteLength);
+  owned.set(bytes);
+  const digest = await crypto.subtle.digest("SHA-256", owned.buffer);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function stream(bytes: Uint8Array) {
   return new ReadableStream<Uint8Array>({
     start(controller) { controller.enqueue(bytes); controller.close(); },

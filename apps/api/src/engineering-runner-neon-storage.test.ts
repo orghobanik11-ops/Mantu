@@ -27,7 +27,7 @@ describe("Engineering runner Neon object-storage adapter", () => {
     });
     expect(result).toEqual({ etag: "neon-etag" });
     const [url, init] = fetcher.mock.calls[0];
-    expect(String(url)).toBe("https://files.example.test/internal/engineering/runner-evidence");
+    expect(String(url)).toBe("https://files.example.test/internal/engineering/runner-objects");
     expect(init?.method).toBe("PUT");
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer " + token);
     expect(new Headers(init?.headers).get("x-object-key")).toBe(key);
