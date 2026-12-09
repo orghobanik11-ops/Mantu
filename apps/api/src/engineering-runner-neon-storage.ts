@@ -40,7 +40,7 @@ export function createEngineeringRunnerNeonBucket(input: {
         headers: {
           authorization: "Bearer " + input.serviceToken,
           "content-type": options.httpMetadata?.contentType ?? "application/octet-stream",
-          "content-length": String(value.byteLength),
+          "x-evidence-size-bytes": String(value.byteLength),
           "x-object-key": key,
           "x-content-sha256": sha256,
         },
