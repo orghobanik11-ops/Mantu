@@ -3,10 +3,11 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 export const ENGINEERING_RUNNER_OIDC_AUDIENCE = "mantu-engineering-runner";
 export const ENGINEERING_RUNNER_GITHUB_REPOSITORY = "orghobanik11-ops/Mantu";
 export const ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID = "1480627544";
+export const ENGINEERING_RUNNER_GITHUB_OWNER_ID = "337343749";
 export const ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF =
   "orghobanik11-ops/Mantu/.github/workflows/engineering-runner.yml@refs/heads/main";
 export const ENGINEERING_RUNNER_GITHUB_SUBJECT =
-  "repo:orghobanik11-ops/Mantu:environment:mantu-engineering-runner";
+  "repo:orghobanik11-ops@337343749/Mantu@1480627544:environment:mantu-engineering-runner";
 
 const GITHUB_ISSUER = "https://token.actions.githubusercontent.com";
 const GITHUB_JWKS = createRemoteJWKSet(new URL("https://token.actions.githubusercontent.com/.well-known/jwks"));
@@ -49,6 +50,7 @@ export async function verifyEngineeringRunnerOidcToken(
     });
     const repository = nonEmptyString(payload.repository);
     const repositoryId = nonEmptyString(payload.repository_id);
+    const repositoryOwnerId = nonEmptyString(payload.repository_owner_id);
     const workflowRef = nonEmptyString(payload.workflow_ref);
     const workflowSha = nonEmptyString(payload.workflow_sha);
     const ref = nonEmptyString(payload.ref);
@@ -61,6 +63,7 @@ export async function verifyEngineeringRunnerOidcToken(
     const runAttempt = Number(payload.run_attempt);
     if (repository !== ENGINEERING_RUNNER_GITHUB_REPOSITORY
       || repositoryId !== ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID
+      || repositoryOwnerId !== ENGINEERING_RUNNER_GITHUB_OWNER_ID
       || workflowRef !== ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF
       || subject !== ENGINEERING_RUNNER_GITHUB_SUBJECT
       || ref !== "refs/heads/main"
