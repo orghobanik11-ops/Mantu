@@ -15,6 +15,8 @@ const NEW_COMMIT = "5".repeat(40);
 function makeAdapter(overrides: Partial<EngineeringGitHubRepositoryAdapter> = {}) {
   const adapter: EngineeringGitHubRepositoryAdapter = {
     readBranchHead: vi.fn(async () => ({ commitSha: HEAD, treeSha: TREE })),
+    readDefaultBranchHead: vi.fn(async () => ({ commitSha: HEAD, treeSha: TREE })),
+    readBlob: vi.fn(async () => "export const context = true;"),
     readRecursiveTree: vi.fn(async () => ({
       sha: TREE,
       truncated: false,
