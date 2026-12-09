@@ -1,6 +1,6 @@
 # Phase 3 — Autonomous Engineering Agent
 
-Status: active implementation; no Phase 3 acceptance gate is yet claimed complete. A budget-first, manual-dispatch runner workflow and runner architecture decision have been added as the first implementation slice.
+Status: active implementation. Phase 3.0 source-level reconciliation, ownership matrix, and threat model are documented in `docs/architecture/phase-3-baseline-audit.md`; its infrastructure verification items remain open. A budget-first manual-dispatch runner slice exists, but the workflow itself has not yet been dispatched or accepted.
 
 Base: `main` at `c97f878b434aff1f998e54f3085d84ee0f0d6e23` (Phase 1 + Phase 2 CI run 3725 passed).
 
@@ -31,13 +31,15 @@ Still explicitly missing or unverified:
 ## Work plan and acceptance gates
 
 ### Phase 3.0 — Baseline audit and threat model
-1. Reconcile every existing Engineering Agent module, migration, route, queue binding, feature flag and test against this plan.
+Status: source-level inventory and threat model documented; staging/infrastructure acceptance remains open.
+
+1. Reconcile every existing Engineering Agent module, migration, route, queue binding, feature flag and test against this plan. Evidence: `docs/architecture/phase-3-baseline-audit.md`.
 2. Build a route/queue/credential/data ownership matrix and identify every trust boundary.
 3. Review Cloudflare Containers/Sandbox current APIs and limits, GitHub App token scoping, and GitHub Actions runner security. Record a decision with links and explicit trade-offs. Initial decision: use ephemeral standard GitHub-hosted runners first because this repository is public and standard runner usage is free for public repositories; retain Cloudflare Containers as a later upgrade if measured requirements justify it.
 4. Define the runner threat model: untrusted model patch, repository tests, dependency code, queue duplication, stale workers, malicious repository content, and compromised runner process.
 5. Define exact budgets, timeouts, artifact limits, retry classes, cancellation behavior and rollout flags.
 
-Acceptance: architecture decision record, testable security invariants, and no unresolved path that exposes app secrets or signing keys to untrusted code.
+Acceptance: source inventory, ownership matrix, threat model, and testable security invariants are recorded. Remaining gate: verify infrastructure-backed evidence storage and a signing boundary in staging; do not enable the consumer or dispatch flag before those are proven.
 
 ### Phase 3.1 — Isolated runner and evidence production
 1. Initial slice added: `.github/workflows/engineering-runner.yml` provides manual dispatch, validates run/task UUIDs and exact commit SHA, checks out the exact snapshot, and runs a fixed validation allowlist on an ephemeral GitHub-hosted Ubuntu runner. This workflow is not yet connected to the queue and does not accept arbitrary shell commands. Next: prove its evidence chain and connect trusted dispatch from the control plane. Use Cloudflare Containers/Sandbox only if the Actions runner's network/resource limitations become a demonstrated blocker.
