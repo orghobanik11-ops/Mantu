@@ -45,11 +45,14 @@ describe("Engineering GitHub App client", () => {
   });
   it("caches tokens only within the requested permission set", async () => {
     const pem = await testKeyPem();
-    const fetcher = vi.fn().mockResolvedValue(response({ token: "ghs_short_lived_installation_token", expires_at: "2026-12-09T19:00:00Z" }));
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({ token: "ghs_short_lived_installation_token", expires_at: "2026-12-09T19:00:00Z" }))
+      .mockResolvedValueOnce(response({}))
+      .mockResolvedValueOnce(response({}));
     const client = createEngineeringGitHubAppClient({ appId: "12345", installationId: "67890", privateKeyPem: pem }, { fetcher, now: () => Date.parse("2026-12-09T18:00:00Z") });
     await client.createEngineeringBranch("mantu/engineering/11111111-1111-4111-8111-111111111111", "a".repeat(40));
     await client.createEngineeringBranch("mantu/engineering/22222222-2222-4222-8222-222222222222", "b".repeat(40));
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
   it("rejects non-engineering refs and invalid workflow inputs before network access", async () => {
     const fetcher = vi.fn();
