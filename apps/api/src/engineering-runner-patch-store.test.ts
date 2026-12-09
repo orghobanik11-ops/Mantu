@@ -68,6 +68,24 @@ describe("Engineering runner patch object store", () => {
     expect(result.bytes).toEqual(bytes);
   });
 
+  it("rejects a valid object whose canonical patch digest does not match its base commit", async () => {
+    const bytes = new TextEncoder().encode(JSON.stringify(patches));
+    const objectDigest = await sha256Hex(bytes);
+    const checkpoint = {
+      baseHeadSha,
+      patchSha256: "c".repeat(64),
+      patchObjectSha256: objectDigest,
+      patchObjectKey: `runner-patches/${task.run_id}/${task.task_id}/${objectDigest}.json`,
+      patchCount: 1,
+      changedFiles: ["apps/api/src/example.ts"],
+      createdAt: new Date().toISOString(),
+    };
+    const store = { get: vi.fn(async () => ({ body: new ReadableStream({
+      start(controller) { controller.enqueue(bytes); controller.close(); },
+    }) })) };
+    await expect(readEngineeringRunnerPatch(store, checkpoint)).rejects.toThrow("canonical_digest_mismatch");
+  });
+
   it("rejects a changed stored object and protected paths", async () => {
     const bytes = new TextEncoder().encode(JSON.stringify(patches));
     const checkpoint = {
