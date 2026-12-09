@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { computeEngineeringPatchSha256 } from "./engineering-review-gate.js";
 import {
   persistEngineeringRunnerPatchCheckpoint,
   readEngineeringRunnerPatch,
@@ -47,11 +48,13 @@ describe("Engineering runner patch object store", () => {
 
   it("reads back and verifies the immutable object digest and patch manifest", async () => {
     const bytes = new TextEncoder().encode(JSON.stringify(patches));
-    const digest = await sha256Hex(bytes);
+    const objectDigest = await sha256Hex(bytes);
+    const canonicalDigest = await computeEngineeringPatchSha256(patches, baseHeadSha);
     const checkpoint = {
       baseHeadSha,
-      patchSha256: digest,
-      patchObjectKey: `runner-patches/${task.run_id}/${task.task_id}/${digest}.json`,
+      patchSha256: canonicalDigest,
+      patchObjectSha256: objectDigest,
+      patchObjectKey: `runner-patches/${task.run_id}/${task.task_id}/${objectDigest}.json`,
       patchCount: 1,
       changedFiles: ["apps/api/src/example.ts"],
       createdAt: "2026-12-09T12:00:00.000Z",
@@ -69,7 +72,8 @@ describe("Engineering runner patch object store", () => {
     const bytes = new TextEncoder().encode(JSON.stringify(patches));
     const checkpoint = {
       baseHeadSha,
-      patchSha256: "b".repeat(64),
+      patchSha256: await computeEngineeringPatchSha256(patches, baseHeadSha),
+      patchObjectSha256: "b".repeat(64),
       patchObjectKey: `runner-patches/${task.run_id}/${task.task_id}/${"b".repeat(64)}.json`,
       patchCount: 1,
       changedFiles: ["apps/api/src/example.ts"],
@@ -79,7 +83,7 @@ describe("Engineering runner patch object store", () => {
       put: vi.fn(async () => null),
       get: vi.fn(async () => ({ body: stream(bytes) })),
     };
-    await expect(readEngineeringRunnerPatch(bucket, checkpoint)).rejects.toThrow("digest_mismatch");
+    await expect(readEngineeringRunnerPatch(bucket, checkpoint)).rejects.toThrow("object_digest_mismatch");
     const sql = vi.fn(async () => [{ id: task.task_id }]) as any;
     await expect(persistEngineeringRunnerPatchCheckpoint(sql, task, baseHeadSha, [
       { path: "apps/api/src/secrets.ts", operation: "add", content: "secret" },
@@ -110,7 +114,8 @@ describe("loadEngineeringRunnerPatchCheckpoint", () => {
   const checkpoint = {
     baseHeadSha: "a".repeat(40),
     patchSha256: "b".repeat(64),
-    patchObjectKey: `runner-patches/${task.run_id}/${task.task_id}/${"b".repeat(64)}.json`,
+    patchObjectSha256: "c".repeat(64),
+    patchObjectKey: `runner-patches/${task.run_id}/${task.task_id}/${"c".repeat(64)}.json`,
     patchCount: 1,
     changedFiles: ["apps/api/src/example.ts"],
     createdAt: "2026-12-09T18:00:00.000Z",
