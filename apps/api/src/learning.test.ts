@@ -332,7 +332,7 @@ describe("Learning Master assessment API", () => {
 
     const body = await response!.json() as any;
     expect(response!.status).toBe(400);
-    expect(body.error).toBe("assessment_answer_invalid");
+    expect(body.error).toBe("assessment_answers_incomplete");
     expect(calls.some(call => call.query.includes("update learning.assessments"))).toBe(false);
   });
 
