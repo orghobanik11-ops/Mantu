@@ -107,8 +107,10 @@ export function createEngineeringGitHubAppClient(
   async function appJwt(): Promise<string> {
     if (!importedKey) {
       const pkcs8 = decodePem(privateKeyPem);
+      const pkcs8Buffer = new ArrayBuffer(pkcs8.byteLength);
+      new Uint8Array(pkcs8Buffer).set(pkcs8);
       importedKey = crypto.subtle.importKey(
-        "pkcs8", pkcs8.buffer.slice(pkcs8.byteOffset, pkcs8.byteOffset + pkcs8.byteLength),
+        "pkcs8", pkcs8Buffer,
         { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"],
       );
     }
