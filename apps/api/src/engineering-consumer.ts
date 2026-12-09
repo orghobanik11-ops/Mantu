@@ -2,6 +2,7 @@ import type { EngineeringIndependentReview } from "./engineering-review-gate.js"
 import { recordVerifiedEngineeringRunnerAttestation } from "./engineering-runner-attestation-store.js";
 import { loadEngineeringRunnerSignedAttestations } from "./engineering-runner-session-store.js";
 import type { EngineeringRunnerAttestation } from "./engineering-runner-attestation.js";
+import { dispatchEngineeringTaskRunner, type EngineeringGitHubRunnerDispatcher } from "./engineering-runner-dispatch.js";
 import { readAndVerifyEngineeringRunnerArtifact, type EngineeringRunnerArtifactReader } from "./engineering-runner-artifact.js";
 import { verifyEngineeringRunnerAttestation, type VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
 import { loadEngineeringReviewsForCommit, persistEngineeringReview, type PersistEngineeringReviewResult } from "./engineering-review-store.js";
@@ -41,6 +42,26 @@ export type EngineeringExecutionResult = {
   commitSha?: string;
   awaitingRunner?: boolean;
 };
+/** Creates the bounded executor used for the GitHub Actions implementation stage. */
+export function createEngineeringRunnerDispatchExecutor(
+  sql: EngineeringSql,
+  github: EngineeringGitHubRunnerDispatcher,
+): EngineeringTaskExecutor {
+  return async (task) => {
+    const dispatched = await dispatchEngineeringTaskRunner(sql, task, github);
+    return {
+      result: {
+        runner_dispatched: true,
+        branch: dispatched.branch,
+        base_head_sha: dispatched.baseHeadSha,
+        patch_sha256: dispatched.patchSha256,
+        patch_count: dispatched.patchCount,
+      },
+      awaitingRunner: true,
+    };
+  };
+}
+
 export type EngineeringTaskExecutor = (
   task: ClaimedEngineeringTask,
   context: EngineeringExecutionContext,
