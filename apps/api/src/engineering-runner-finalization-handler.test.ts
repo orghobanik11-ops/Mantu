@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { ENGINEERING_REQUIRED_RUNNER_COMMANDS } from "./engineering-runner-attestation.js";
 import { handleEngineeringRunnerSessionFinalization } from "./engineering-runner-finalization-handler.js";
@@ -35,7 +36,7 @@ function artifacts() {
       started_at: "2026-12-09T18:00:00.000Z", completed_at: "2026-12-09T18:01:00.000Z",
     };
     const bytes = new TextEncoder().encode(JSON.stringify(evidence));
-    return { attestationId, objectKey, sha256: "f".repeat(64 - String(index).length) + String(index), sizeBytes: bytes.byteLength, command, bytes };
+    return { attestationId, objectKey, sha256: createHash("sha256").update(bytes).digest("hex"), sizeBytes: bytes.byteLength, command, bytes };
   });
 }
 function makeRequest(list = artifacts().map(({ bytes, ...item }) => item), token = "x".repeat(200)) {
