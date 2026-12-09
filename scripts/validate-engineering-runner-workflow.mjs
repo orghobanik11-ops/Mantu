@@ -12,6 +12,7 @@ const required = [
   "timeout-minutes: 30",
   "retention-days: 1",
   "node --check apps/storage-function/src/index.mjs",
+  "node --check apps/storage-function/src/engineering-evidence.mjs",
   "npm run typecheck --workspace @mantu/api",
   "npm run build --workspace @mantu/api",
   "npm run build --workspace @mantu/web",
