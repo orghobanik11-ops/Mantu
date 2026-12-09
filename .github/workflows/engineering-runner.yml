@@ -80,7 +80,7 @@ jobs:
       - name: Checkout exact selected snapshot
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.target_sha }}
+          ref: ${{ inputs.target_sha || github.event.pull_request.head.sha }}
           persist-credentials: false
           fetch-depth: 1
 
@@ -145,6 +145,7 @@ jobs:
           RUN_ID: ${{ inputs.run_id || '00000000-0000-4000-8000-000000000001' }}
           TASK_ID: ${{ inputs.task_id || '00000000-0000-4000-8000-000000000002' }}
           TARGET_SHA: ${{ inputs.target_sha || github.event.pull_request.head.sha }}
+          TARGET_REF: ${{ inputs.target_ref || github.event.pull_request.head.ref || 'main' }}
           CHECKED_OUT_SHA: ${{ env.CHECKED_OUT_SHA }}
           RUNNER_STARTED_AT: ${{ env.RUNNER_STARTED_AT }}
           STORAGE_SYNTAX: ${{ steps.storage_syntax.outcome }}
