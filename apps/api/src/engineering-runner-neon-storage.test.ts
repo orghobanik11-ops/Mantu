@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { createEngineeringRunnerNeonBucket } from "./engineering-runner-neon-storage.js";
 
 const key = "runner-evidence/attestation-555555555555/evidence.json";
@@ -77,4 +78,26 @@ describe("Engineering runner Neon object-storage adapter", () => {
       fetcher,
     })).toThrow("configuration_invalid");
   });
+
+  it("stores immutable JSON patch objects through the runner object gateway", async () => {
+    const bytes = new TextEncoder().encode("{\"patches\":[]}");
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const key = `runner-patches/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333/${digest}.json`;
+    const fetcher = vi.fn(async () => new Response(null, { status: 201, headers: { etag: "patch-etag" } }));
+    const bucket = createEngineeringRunnerNeonBucket({
+      functionUrl: "https://files.example.test",
+      serviceToken: "test-only-internal-service-token-with-32-bytes",
+      fetcher,
+    });
+    const result = await bucket.put(key, bytes, {
+      onlyIf: { etagDoesNotMatch: "*" },
+      httpMetadata: { contentType: "application/json" },
+    });
+    expect(result).toEqual({ etag: "patch-etag" });
+    const [url, init] = fetcher.mock.calls[0];
+    expect(String(url)).toBe("https://files.example.test/internal/engineering/runner-objects");
+    expect(new Headers(init?.headers).get("content-type")).toBe("application/json");
+    expect(new Headers(init?.headers).get("x-object-key")).toBe(key);
+  });
+
 });

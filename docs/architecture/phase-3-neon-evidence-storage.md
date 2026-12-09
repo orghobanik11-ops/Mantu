@@ -13,7 +13,7 @@ Neon already hosts the database and a private, branch-scoped `mantu-files` bucke
 1. The API Worker verifies the task-scoped HMAC upload capability and the live DB lease.
 2. The API Worker recomputes the evidence SHA-256 and exact size before calling the Neon Function over HTTPS.
 3. The API Worker authenticates to the Neon Function using `ENGINEERING_EVIDENCE_SERVICE_TOKEN`. This secret is shared only by the trusted Worker and the Neon Function.
-4. The Neon Function validates the canonical `runner-evidence/` key, token, byte limit (10 MiB), content type, expected byte count, and SHA-256.
+4. The Neon Function validates the canonical `runner-evidence/` or `runner-patches/` key, token, byte limit (10 MiB), content type, expected byte count, and SHA-256.
 5. The Neon Function checks that the key does not already exist. It refuses all existing-key writes; retries must read the existing bytes and verify them against the immutable DB manifest.
 6. Reads return bytes only after the Neon Function checks stored metadata, actual length, and SHA-256. The Worker reader also enforces the manifest's exact byte ceiling.
 7. The Neon DB manifest remains the authority. An object without a ready manifest is never accepted by the reviewer/executor.
@@ -48,4 +48,4 @@ The token must not be placed in workflow inputs, repository files, logs, or the 
 - Invalid key, size, content type, or digest: 400/413/415, no object write.
 - Existing key: 409; Worker may recover only after re-reading and hashing the exact stored bytes.
 - Storage failure or integrity failure: bounded 502; DB manifest remains pending/untrusted.
-- No delete endpoint is exposed for runner evidence.
+- No delete endpoint is exposed for runner object.

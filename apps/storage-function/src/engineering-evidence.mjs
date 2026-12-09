@@ -94,6 +94,9 @@ export async function handleInternalRunnerEvidence(request, dependencies) {
     if (!bytes) return json({ error: "evidence_body_invalid" }, 400);
     const actualDigest = createHash("sha256").update(bytes).digest("hex");
     if (actualDigest !== expectedDigest.toLowerCase()) return json({ error: "evidence_digest_mismatch" }, 400);
+    if (objectKey.startsWith("runner-patches/") && !objectKey.endsWith(`/${actualDigest}.json`)) {
+      return json({ error: "patch_object_key_digest_mismatch" }, 400);
+    }
 
     try {
       const existing = await dependencies.s3.send(new HeadObjectCommand({ Bucket: bucket, Key: objectKey }));

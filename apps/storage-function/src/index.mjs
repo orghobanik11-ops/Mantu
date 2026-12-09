@@ -186,7 +186,7 @@ async function deleteFile(userId, fileId) {
 export default {
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === "/internal/engineering/runner-evidence") {
+    if (url.pathname === "/internal/engineering/runner-objects") {
       return handleInternalRunnerEvidence(request, {
         s3,
         serviceToken: process.env.ENGINEERING_EVIDENCE_SERVICE_TOKEN || "",

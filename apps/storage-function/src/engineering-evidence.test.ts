@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { handleInternalRunnerEvidence, validRunnerEvidenceKey } from "./engineering-evidence.mjs";
+import { handleInternalRunnerEvidence, validEngineeringRunnerObjectKey, validRunnerEvidenceKey } from "./engineering-evidence.mjs";
 
 const serviceToken = "test-only-internal-service-token-with-32-bytes";
 const objectKey = "runner-evidence/attestation-555555555555/evidence.json";
@@ -7,7 +7,7 @@ const bytes = new TextEncoder().encode("immutable evidence");
 const sha256 = "762eae78c6f230f3e1ebea889e8e57ef06b80a5cf3a062e19a6dd569dbe772f9";
 
 function request(method: string, body?: Uint8Array, headers: Record<string, string> = {}) {
-  return new Request("https://files.test/internal/engineering/runner-evidence", {
+  return new Request("https://files.test/internal/engineering/runner-objects", {
     method,
     headers: {
       authorization: "Bearer " + serviceToken,
@@ -25,7 +25,7 @@ function s3Mock(send: (command: any) => Promise<any>) {
 describe("Neon private runner evidence gateway", () => {
   it("rejects missing or incorrect service tokens before touching storage", async () => {
     const s3 = s3Mock(async () => ({}));
-    const response = await handleInternalRunnerEvidence(new Request("https://files.test/internal/engineering/runner-evidence", {
+    const response = await handleInternalRunnerEvidence(new Request("https://files.test/internal/engineering/runner-objects", {
       method: "GET",
       headers: { "x-object-key": objectKey },
     }), { s3, serviceToken, bucket: "mantu-files" });
@@ -111,5 +111,25 @@ describe("Neon private runner evidence gateway", () => {
     });
     expect(missing.status).toBe(404);
     expect(validRunnerEvidenceKey("runner-evidence/../secret")).toBe(false);
+    expect(validEngineeringRunnerObjectKey("runner-patches/22222222-2222-4222-8222-222222222222/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json")).toBe(true);
+    expect(validEngineeringRunnerObjectKey("runner-patches/../../secret.json")).toBe(false);
   });
+
+  it("rejects patch object keys that do not contain the uploaded digest", async () => {
+    const { createHash } = await import("node:crypto");
+    const patchBytes = new TextEncoder().encode("{\"patches\":[]}"); 
+    const patchSha = createHash("sha256").update(patchBytes).digest("hex");
+    const wrongKey = `runner-patches/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333/${"a".repeat(64)}.json`;
+    const s3 = s3Mock(async () => { throw new Error("storage_should_not_be_touched"); });
+    const response = await handleInternalRunnerEvidence(request("PUT", patchBytes, {
+      "x-object-key": wrongKey,
+      "content-type": "application/json",
+      "x-evidence-size-bytes": String(patchBytes.byteLength),
+      "x-content-sha256": patchSha,
+    }), { s3, serviceToken, bucket: "mantu-files" });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "patch_object_key_digest_mismatch" });
+    expect(s3.send).not.toHaveBeenCalled();
+  });
+
 });

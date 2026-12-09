@@ -4,8 +4,8 @@ const MAX_BYTES = 10 * 1024 * 1024;
 
 function validKey(key: string): boolean {
   return typeof key === "string"
-    && key.startsWith("runner-evidence/")
-    && /^runner-evidence\/[A-Za-z0-9/._-]{16,480}$/.test(key)
+    && (key.startsWith("runner-evidence/") || key.startsWith("runner-patches/"))
+    && /^runner-(?:evidence|patches)\/[A-Za-z0-9/._-]{16,480}$/.test(key)
     && !key.includes("..")
     && !key.split("/").some((segment) => segment === "." || segment === "");
 }
@@ -22,7 +22,7 @@ export function createEngineeringRunnerNeonBucket(input: {
     throw new Error("engineering_runner_neon_storage_configuration_invalid");
   }
   const fetcher = input.fetcher ?? fetch;
-  const endpoint = new URL("/internal/engineering/runner-evidence", base);
+  const endpoint = new URL("/internal/engineering/runner-objects", base);
 
   return {
     async put(key, value, options) {
