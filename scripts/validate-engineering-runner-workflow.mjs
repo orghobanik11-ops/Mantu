@@ -132,7 +132,7 @@ const requiredSignedMigration = [
 for (const value of requiredSignedMigration) {
   if (!signedMigration.includes(value)) throw new Error(`engineering_runner_signed_migration_contract_missing:${value}`);
 }
-if (!signedMigration.startsWith("BEGIN;\\n") || !signedMigration.endsWith("COMMIT;\\n")
+if (!signedMigration.startsWith("BEGIN;\n") || !signedMigration.endsWith("COMMIT;\n")
   || (signedMigration.match(/^COMMIT;$/gm) ?? []).length !== 1) {
   throw new Error("engineering_runner_signed_migration_sql_structure_invalid");
 }
