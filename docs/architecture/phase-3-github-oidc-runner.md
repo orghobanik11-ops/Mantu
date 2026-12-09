@@ -1,6 +1,6 @@
 # Phase 3 — GitHub Actions OIDC runner trust model
 
-Status: OIDC claim verifier and tests, plus Worker-only Ed25519 attestation signer and tests, are present on the Phase 3 branch. Workflow finalization, task-session binding, Worker callback, and replay persistence are not wired yet.
+Status: OIDC claim verifier and tests, Worker-only Ed25519 attestation signer and tests, task-bound runner session store, migration 011, and the `/engineering/runner/session/claim` Worker endpoint are present on the Phase 3 branch. The session table is applied only on the isolated Neon development branch. The finalizer callback, evidence-to-attestation persistence, real `workflow_dispatch`, and replay/timeout acceptance remain open.
 
 ## Decision
 

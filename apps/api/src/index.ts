@@ -7,6 +7,7 @@ import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { handleEngineeringRunnerUpload } from "./engineering-runner-upload-handler.js";
 import { handleEngineeringRunnerCapabilityRequest } from "./engineering-runner-capability-handler.js";
+import { handleEngineeringRunnerSessionClaim } from "./engineering-runner-session-handler.js";
 import { createEngineeringRunnerNeonBucket } from "./engineering-runner-neon-storage.js";
 import type { LearningSql } from "./engineering-worker.js";
 import { engineeringDispatchGateStatus, isEngineeringDispatchAllowed } from "./engineering-dispatch-gate.js";
@@ -158,6 +159,27 @@ function specialistSystemPrompt(role: string, profile: ReturnType<typeof assessT
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+
+    if (url.pathname === "/engineering/runner/session/claim") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
+      if (!env.NEON_FILES_FUNCTION_URL || !env.ENGINEERING_EVIDENCE_SERVICE_TOKEN || env.ENGINEERING_EVIDENCE_SERVICE_TOKEN.length < 32) {
+        return json({ error: "engineering_runner_object_storage_not_configured" }, 503);
+      }
+      try {
+        const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
+        return await handleEngineeringRunnerSessionClaim(request, {
+          sql: sql as LearningSql,
+          bucket: createEngineeringRunnerNeonBucket({
+            functionUrl: env.NEON_FILES_FUNCTION_URL,
+            serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN,
+          }),
+        });
+      } catch {
+        return json({ error: "engineering_runner_session_claim_unavailable" }, 503);
+      }
+    }
 
     if (url.pathname === "/engineering/runner/artifacts/capability") {
       if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
