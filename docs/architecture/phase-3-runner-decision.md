@@ -6,7 +6,7 @@ Date: 2026-12-09
 
 ## Decision
 
-Use a standard GitHub-hosted Ubuntu Actions runner with a digest-pinned Node container as the first disposable task-validation environment for Montu's public repository. Pin the host label to `ubuntu-24.04`, the container to `node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844`, and record host image, Node, and npm versions in the evidence manifest. Keep the existing Cloudflare Worker as the browser-facing API/control plane and Neon as the durable task/run store.
+Use a standard GitHub-hosted Ubuntu Actions runner with a digest-pinned Node container as the first disposable task-validation environment for Montu's public repository. Pin the host label to `ubuntu-24.04`, the container to `node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844`, and record the host label, container OS, Node, and npm versions in the evidence manifest. Keep the existing Cloudflare Worker as the browser-facing API/control plane and Neon as the durable task/run store.
 
 Do not provision a dedicated VM, always-on worker, or paid Cloudflare Container for the first milestone. Revisit Cloudflare Containers only if the task workload requires capabilities or resource limits that Actions cannot safely provide.
 
