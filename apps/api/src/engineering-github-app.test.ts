@@ -54,6 +54,20 @@ describe("Engineering GitHub App client", () => {
     await client.createEngineeringBranch("mantu/engineering/22222222-2222-4222-8222-222222222222", "b".repeat(40));
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
+  it("creates a missing feature branch and verifies the expected base SHA", async () => {
+    const pem = await testKeyPem();
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({ token: "ghs_short_lived_installation_token", expires_at: "2026-12-09T19:00:00Z" }))
+      .mockResolvedValueOnce(response({ message: "Not Found" }, 404))
+      .mockResolvedValueOnce(response({ ref: "refs/heads/mantu/engineering/11111111-22222222" }, 201));
+    const client = createEngineeringGitHubAppClient({ appId: "12345", installationId: "67890", privateKeyPem: pem }, { fetcher, now: () => Date.parse("2026-12-09T18:00:00Z") });
+    await client.ensureEngineeringBranch("mantu/engineering/11111111-22222222", "a".repeat(40));
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher.mock.calls[1][0]).toContain("/git/ref/heads/mantu/engineering/11111111-22222222");
+    expect(JSON.parse(String((fetcher.mock.calls[2][1] as RequestInit).body))).toEqual({
+      ref: "refs/heads/mantu/engineering/11111111-22222222", sha: "a".repeat(40),
+    });
+  });
   it("rejects non-engineering refs and invalid workflow inputs before network access", async () => {
     const fetcher = vi.fn();
     const client = createEngineeringGitHubAppClient({ appId: "12345", installationId: "67890", privateKeyPem: "invalid" }, { fetcher });
