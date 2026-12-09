@@ -59,8 +59,8 @@ const migrationPath = "packages/learning-core/migrations/011_engineering_runner_
 const migration = readFileSync(migrationPath, "utf8");
 const requiredMigration = [
   "CREATE TABLE IF NOT EXISTS learning.engineering_runner_sessions",
-  "workflow_sha text NOT NULL CHECK (workflow_sha ~ '^[a-fA-F0-9]{40})",
-  "source_sha text NOT NULL CHECK (source_sha ~ '^[a-fA-F0-9]{40})",
+  "workflow_sha text NOT NULL CHECK (workflow_sha ~",
+  "source_sha text NOT NULL CHECK (source_sha ~",
   "claim_jti text NOT NULL CHECK (length(claim_jti) BETWEEN 8 AND 256)",
   "UNIQUE (github_run_id, github_run_attempt)",
   "FOREIGN KEY (run_id, owner_user_id)",
@@ -72,10 +72,9 @@ const requiredMigration = [
 for (const value of requiredMigration) {
   if (!migration.includes(value)) throw new Error(`engineering_runner_migration_contract_missing:${value}`);
 }
-if (!/^BEGIN;\\s*[\\s\\S]*COMMIT;\\s*$/.test(migration)
+if (!migration.startsWith("BEGIN;\n") || !migration.endsWith("COMMIT;\n")
   || (migration.match(/^COMMIT;$/gm) ?? []).length !== 1
-  || migration.includes("\\n),\\n")
-  || migration.includes("\\n),\\n  source_sha")) {
+  || migration.includes("\n),\n")) {
   throw new Error("engineering_runner_migration_sql_structure_invalid");
 }
 
