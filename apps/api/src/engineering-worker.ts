@@ -483,6 +483,38 @@ export type EngineeringTaskSpecification = {
   acceptanceCriteria: string[];
 };
 
+/** Reads the complete JSON checkpoint for an active task without trusting caller-supplied state. */
+export async function loadEngineeringTaskCheckpoint(
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
+): Promise<Record<string, unknown>> {
+  validateLeaseIdentity(task);
+  if (!UUID_RE.test(task.run_id)) throw new Error("engineering_lease_run_identity_invalid");
+  const rows = await sql`
+    SELECT t.checkpoint
+    FROM learning.engineering_tasks t
+    INNER JOIN learning.engineering_runs r
+      ON r.id = t.run_id AND r.owner_user_id = t.owner_user_id
+    WHERE t.id = ${task.task_id}::uuid
+      AND t.run_id = ${task.run_id}::uuid
+      AND t.owner_user_id = ${task.owner_user_id}::uuid
+      AND t.lease_token = ${task.lease_token}::uuid
+      AND t.lease_expires_at > clock_timestamp()
+      AND t.status IN ('implementing', 'testing', 'reviewing')
+      AND r.status = 'running'
+    LIMIT 1
+  `;
+  if (rows.length !== 1) throw new Error("engineering_task_checkpoint_not_found");
+  let checkpoint: unknown = rows[0].checkpoint;
+  if (typeof checkpoint === "string") {
+    try { checkpoint = JSON.parse(checkpoint); } catch { throw new Error("engineering_task_checkpoint_invalid"); }
+  }
+  if (!checkpoint || typeof checkpoint !== "object" || Array.isArray(checkpoint)) {
+    throw new Error("engineering_task_checkpoint_invalid");
+  }
+  return checkpoint as Record<string, unknown>;
+}
+
 /** Loads only the owner-scoped task specification while the current lease is live. */
 export async function loadEngineeringTaskSpecification(
   sql: LearningSql,
