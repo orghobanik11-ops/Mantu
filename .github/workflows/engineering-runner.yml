@@ -441,8 +441,31 @@ jobs:
               signal: AbortSignal.timeout(30_000),
             });
             if (!uploadResponse.ok) throw new Error(`runner_evidence_upload_failed_http_${uploadResponse.status}`);
-            uploaded.push({ attestationId, command: evidence.command, sha256, sizeBytes: bytes.byteLength });
+            uploaded.push({ attestationId, objectKey, command: evidence.command, sha256, sizeBytes: bytes.byteLength });
           }
-          console.log(`Uploaded ${uploaded.length} independently hashed command evidence objects for session ${process.env.ENGINEERING_SESSION_ID}.`);
+
+          if (uploaded.length !== 7) throw new Error("required_runner_evidence_upload_count_invalid");
+          const finalizeResponse = await fetch(new URL("/engineering/runner/session/finalize", base), {
+            method: "POST",
+            headers: { authorization: `Bearer ${tokenPayload.value}`, "content-type": "application/json" },
+            body: JSON.stringify({
+              sessionId: process.env.ENGINEERING_SESSION_ID,
+              runId: process.env.ENGINEERING_RUN_ID,
+              taskId: process.env.ENGINEERING_TASK_ID,
+              evidenceArtifacts: uploaded,
+            }),
+            signal: AbortSignal.timeout(30_000),
+          });
+          const finalizeText = await finalizeResponse.text();
+          if (!finalizeResponse.ok) {
+            let code = "runner_session_finalization_failed";
+            try { code = JSON.parse(finalizeText).error ?? code; } catch {}
+            throw new Error(`${code}_http_${finalizeResponse.status}`);
+          }
+          const finalized = JSON.parse(finalizeText);
+          if (finalized.status !== "verified" || finalized.attestation_count !== 7) {
+            throw new Error("runner_session_finalization_response_invalid");
+          }
+          console.log(`Verified and uploaded ${uploaded.length} independently hashed command evidence objects for session ${process.env.ENGINEERING_SESSION_ID}.`);
           NODE
 
