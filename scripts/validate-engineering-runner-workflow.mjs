@@ -108,6 +108,7 @@ const requiredMigration = [
   "FOREIGN KEY (task_id, run_id, owner_user_id)",
   "engineering_runner_sessions_status_expiry_idx",
   "engineering_runner_sessions_task_idx",
+  "signed_attestations jsonb NOT NULL DEFAULT '[]'::jsonb",
   "GRANT SELECT, INSERT, UPDATE ON TABLE learning.engineering_runner_sessions TO mantu_app;",
 ];
 for (const value of requiredMigration) {
@@ -117,6 +118,23 @@ if (!migration.startsWith("BEGIN;\n") || !migration.endsWith("COMMIT;\n")
   || (migration.match(/^COMMIT;$/gm) ?? []).length !== 1
   || migration.includes("\n),\n")) {
   throw new Error("engineering_runner_migration_sql_structure_invalid");
+}
+
+const signedMigrationPath = "packages/learning-core/migrations/012_engineering_runner_signed_attestations.sql";
+const signedMigration = readFileSync(signedMigrationPath, "utf8");
+const requiredSignedMigration = [
+  "ADD COLUMN IF NOT EXISTS signed_attestations jsonb NOT NULL DEFAULT '[]'::jsonb",
+  "DROP CONSTRAINT IF EXISTS engineering_runner_sessions_signed_attestations_check",
+  "ADD CONSTRAINT engineering_runner_sessions_signed_attestations_check",
+  "DROP CONSTRAINT IF EXISTS engineering_runner_sessions_finalized_check",
+  "jsonb_array_length(signed_attestations) = 7",
+];
+for (const value of requiredSignedMigration) {
+  if (!signedMigration.includes(value)) throw new Error(`engineering_runner_signed_migration_contract_missing:${value}`);
+}
+if (!signedMigration.startsWith("BEGIN;\\n") || !signedMigration.endsWith("COMMIT;\\n")
+  || (signedMigration.match(/^COMMIT;$/gm) ?? []).length !== 1) {
+  throw new Error("engineering_runner_signed_migration_sql_structure_invalid");
 }
 
 console.log("Engineering runner workflow, migration, and environment isolation contracts passed.");
