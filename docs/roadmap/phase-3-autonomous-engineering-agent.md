@@ -1,6 +1,6 @@
 # Phase 3 — Autonomous Engineering Agent
 
-Status: active implementation. Phase 3.0 source-level reconciliation, ownership matrix, and threat model are documented; the production/staging Neon storage branch mapping is corrected on this branch. Phase 3.1's secretless PR runner smoke test passed on commit `f3e4f14508c05344d9276bd46bcd559618eca165` (all six required validation commands, YAML/security contract, artifact upload); the evidence sidecar SHA-256 was independently recomputed and matched. Later Neon storage gateway changes are awaiting a fresh CI run. No trusted workflow_dispatch, queue integration, Worker evidence verification, or signed attestation has been accepted yet.
+Status: active implementation. Phase 3.0 source-level reconciliation, ownership matrix, and threat model are documented; the production/staging Neon storage branch mapping is corrected on this branch. Phase 3.1's secretless PR runner smoke test passed on commit `d44901c1db04d998783e5f56d4462e676e995a1b` (67 test files, 1,132 tests; API typecheck/build, Web build, Learning Core typecheck, storage syntax, immutable runner image and workflow security contract all passed). The downloaded artifact's SHA-256 sidecar was independently recomputed and matched. OIDC verifier and Worker-side Ed25519 signer modules now have unit tests. The Neon evidence function is deployed only on the isolated dev branch; staging credentials and live Worker callback remain open. No trusted workflow_dispatch, queue integration, Worker evidence verification, or signed attestation has been accepted yet.
 
 Base: `main` at `de5240de1d121313e210948b4475c17ec21120f6` (Phase 1 + Phase 2 baseline).
 
@@ -52,7 +52,7 @@ Acceptance: source inventory, ownership matrix, threat model, and testable secur
 7. Finalize the signing architecture. The signing key must not be readable by generated code, repository tests, dependencies or the sandbox's untrusted processes. If that cannot be demonstrated, keep runner attestations disabled.
 8. Add adversarial tests for command injection, network exfiltration, cross-task access, artifact substitution, replay, timeout, cancellation and sandbox cleanup.
 
-Acceptance: PR CI has parsed the workflow and passed the secretless runner smoke test (run `48300171108`). A fresh run must validate the latest Neon gateway code. A real workflow_dispatch from `main`, Worker-side GitHub OIDC verification, task-bound upload callback, trusted Worker-signed attestation, failure/timeout paths, and adversarial cases remain unverified.
+Acceptance: PR CI parsed the workflow and passed the secretless runner smoke test (run `48303426725`, 67 files / 1,132 tests). The artifact sidecar matched the independently recomputed manifest digest. A real workflow_dispatch from `main`, Worker-side GitHub OIDC verification, task-bound upload callback, trusted Worker-signed attestation, failure/timeout paths, and adversarial cases remain unverified.
 
 ### Phase 3.2 — Live queue-to-worker integration
 1. Wire the dedicated `mantu-engineering` queue handler to the existing lease-aware consumer.
