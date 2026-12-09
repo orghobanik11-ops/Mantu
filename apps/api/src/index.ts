@@ -8,6 +8,9 @@ import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { handleEngineeringRunnerUpload } from "./engineering-runner-upload-handler.js";
 import { handleEngineeringRunnerCapabilityRequest } from "./engineering-runner-capability-handler.js";
 import { handleEngineeringRunnerOidcCapabilityRequest } from "./engineering-runner-oidc-capability-handler.js";
+import { handleEngineeringRunnerSessionFinalization } from "./engineering-runner-finalization-handler.js";
+import { createManifestBackedEngineeringRunnerArtifactReader } from "./engineering-runner-artifact-manifest.js";
+import { createEngineeringRunnerR2ObjectStore } from "./engineering-runner-r2-store.js";
 import { handleEngineeringRunnerSessionClaim } from "./engineering-runner-session-handler.js";
 import { createEngineeringRunnerNeonBucket } from "./engineering-runner-neon-storage.js";
 import type { LearningSql } from "./engineering-worker.js";
@@ -179,6 +182,37 @@ export default {
         });
       } catch {
         return json({ error: "engineering_runner_session_claim_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/engineering/runner/session/finalize") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
+      if (!env.NEON_FILES_FUNCTION_URL || !env.ENGINEERING_EVIDENCE_SERVICE_TOKEN
+        || env.ENGINEERING_EVIDENCE_SERVICE_TOKEN.length < 32) {
+        return json({ error: "engineering_evidence_storage_not_configured" }, 503);
+      }
+      if (!env.ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY || !env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY) {
+        return json({ error: "engineering_runner_attestation_keys_not_configured" }, 503);
+      }
+      try {
+        const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
+        const bucket = createEngineeringRunnerNeonBucket({
+          functionUrl: env.NEON_FILES_FUNCTION_URL,
+          serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN,
+        });
+        const artifactReader = createManifestBackedEngineeringRunnerArtifactReader(
+          sql as LearningSql,
+          createEngineeringRunnerR2ObjectStore(bucket),
+        );
+        return await handleEngineeringRunnerSessionFinalization(request, {
+          sql: sql as LearningSql,
+          artifactReader,
+          privateKeyPkcs8Base64: env.ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY,
+          publicKeyBase64: env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY,
+        });
+      } catch {
+        return json({ error: "engineering_runner_session_finalization_unavailable" }, 503);
       }
     }
 
