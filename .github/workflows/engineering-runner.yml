@@ -67,6 +67,8 @@ jobs:
             echo "::error::Checked out commit does not match requested target SHA."
             exit 1
           fi
+          echo "CHECKED_OUT_SHA=$ACTUAL_SHA" >> "$GITHUB_ENV"
+          echo "RUNNER_STARTED_AT=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
           mkdir -p engineering-evidence
 
       - name: Setup Node
@@ -104,6 +106,8 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
           TASK_ID: ${{ inputs.task_id }}
           TARGET_SHA: ${{ inputs.target_sha }}
+          CHECKED_OUT_SHA: ${{ env.CHECKED_OUT_SHA }}
+          RUNNER_STARTED_AT: ${{ env.RUNNER_STARTED_AT }}
           STORAGE_SYNTAX: ${{ steps.storage_syntax.outcome }}
           TYPECHECK: ${{ steps.typecheck.outcome }}
           API_BUILD: ${{ steps.api_build.outcome }}
@@ -129,7 +133,7 @@ jobs:
             run_id: process.env.RUN_ID,
             task_id: process.env.TASK_ID,
             target_sha: process.env.TARGET_SHA,
-            checked_out_sha: process.env.GITHUB_SHA,
+            checked_out_sha: process.env.CHECKED_OUT_SHA,
             workflow_ref: process.env.GITHUB_REF,
             node_version: process.version,
             started_at: process.env.RUNNER_STARTED_AT ?? null,
