@@ -1,6 +1,6 @@
 # Phase 3 — Neon private evidence storage decision
 
-Status: implementation added on `phase-3/autonomous-engineering-agent`; staging credentials and runtime deployment are not yet configured.
+Status: implementation and unit tests added on `phase-3/autonomous-engineering-agent`; the function bundle is deployed to the isolated Neon development branch `br-steep-mouse-bi1mcpar` with a dev-only service token. The Phase 3 runner CI passed 67 test files / 1,132 tests. Staging credentials and live HTTP PUT/GET verification remain open; production was not changed.
 
 ## Decision
 
@@ -24,7 +24,7 @@ Neon already hosts the database and a private, branch-scoped `mantu-files` bucke
 - `apps/storage-function/src/index.mjs`: internal route registration; user file routes remain JWT-authenticated and separate.
 - `apps/api/src/engineering-runner-neon-storage.ts`: Worker-side adapter; no AWS SDK credentials in the Worker.
 - `apps/api/src/engineering-runner-neon-storage.test.ts`: adapter tests.
-- `apps/storage-function/src/engineering-evidence.test.ts`: service auth, size/digest validation, immutable conflict, verified read, and missing-object tests.
+- `apps/storage-function/src/engineering-evidence.test.ts`: service auth, size/digest validation, immutable conflict, verified read, and missing-object tests. The bundle is deployed only to the isolated development Neon branch for later live verification.
 - `.github/workflows/engineering-runner.yml`: Node syntax check for the new storage gateway and full regression suite.
 
 ## Environment isolation
