@@ -152,7 +152,6 @@ describe("Engineering runner evidence upload route", () => {
     const response = await worker.fetch(new Request("https://mantu.test/engineering/runner/artifacts", {
       method: "PUT",
     }), {
-      ENGINEERING_EVIDENCE_BUCKET: { put: vi.fn() },
       ENGINEERING_UPLOAD_HMAC_SECRET: "test-only-worker-secret-that-is-at-least-32-bytes",
     } as any);
     expect(response.status).toBe(503);
