@@ -29,7 +29,7 @@ function constantTimeSecretMatch(expected, provided) {
 
 export function validEngineeringRunnerObjectKey(value) {
   return typeof value === "string"
-    && /^runner-evidence\/[A-Za-z0-9/._-]{16,480}$/.test(value)
+    && /^runner-(?:evidence|patches)\/[A-Za-z0-9/._-]{16,480}$/.test(value)
     && !value.includes("..")
     && !value.split("/").some((part) => part === "." || part === "");
 }
