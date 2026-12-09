@@ -1,38 +1,68 @@
-name: Deploy Mantu Worker
+name: Deploy Mantu Production
 
 on:
+  workflow_run:
+    workflows: ["Mantu CI"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: mantu-production-deploy
+  cancel-in-progress: false
 
 jobs:
   deploy:
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') }}
     runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
     steps:
-      - name: Require deployment credentials
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::Missing repository secret CLOUDFLARE_API_TOKEN. Add a scoped Cloudflare API token before deploying."
-            exit 1
-          fi
-      - name: Checkout
+      - name: Checkout validated release commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Install monorepo dependencies
         run: npm install --no-audit --no-fund
-      - name: Deploy Worker
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: 8bce093018af0f96b547eccf476d7214
-          workingDirectory: apps/api
-          command: deploy
-      - name: Verify Cloudflare Queue producer and consumers
+      - name: Require production deployment credentials
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Missing Mantu_Api_Token or CLOUDFLARE_API_TOKEN repository secret."
+            exit 1
+          fi
+      - name: Verify production web auth cookie secret exists
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 8bce093018af0f96b547eccf476d7214
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/mantu-web/secrets" -o web-secrets.json
+          node -e '
+            const data = require("./web-secrets.json");
+            if (!data.success) throw new Error("Could not inspect production web Worker secrets");
+            if (!(data.result || []).some(secret => secret.name === "NEON_AUTH_COOKIE_SECRET")) {
+              throw new Error("NEON_AUTH_COOKIE_SECRET is missing from mantu-web; production deploy is blocked before any Worker changes.");
+            }
+            console.log("Production web auth cookie secret is present.");
+          '
+      - name: Deploy production API Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 8bce093018af0f96b547eccf476d7214
+        working-directory: apps/api
+        run: npx wrangler deploy
+      - name: Verify production queues and platform readiness
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 8bce093018af0f96b547eccf476d7214
         run: |
           set -euo pipefail
@@ -45,21 +75,24 @@ jobs:
             const queues = new Map((data.result || []).map(queue => [queue.queue_name, queue]));
             const tasks = queues.get("mantu-tasks");
             const dlq = queues.get("mantu-tasks-dlq");
-            if (!tasks || !dlq) throw new Error("Task or dead-letter queue is missing");
-            if (!(tasks.producers || []).some(p => p.type === "worker" && p.script === "mantu")) throw new Error("Mantu task queue producer is not bound");
-            if (!(tasks.consumers || []).some(c => c.type === "worker" && c.script_name === "mantu")) throw new Error("Mantu task queue consumer is not bound");
-            if (!(dlq.consumers || []).some(c => c.type === "worker" && c.script_name === "mantu")) throw new Error("Mantu dead-letter queue consumer is not bound");
-            console.log("Cloudflare Queue producer, task consumer, and dead-letter consumer are connected.");
+            const engineering = queues.get("mantu-engineering");
+            if (!tasks || !dlq || !engineering) throw new Error("A required platform queue is missing");
+            const hasProducer = queue => (queue.producers || []).some(p => p.type === "worker" && p.script === "mantu");
+            const hasConsumer = queue => (queue.consumers || []).some(c => c.type === "worker" && c.script_name === "mantu");
+            if (!hasProducer(tasks) || !hasConsumer(tasks) || !hasConsumer(dlq)) throw new Error("Mantu task queue producer/consumer is not bound");
+            if (!hasProducer(engineering)) throw new Error("Mantu Engineering queue producer is not bound");
+            const learning = queues.get("mantu-learning");
+            if (learning && ((learning.producers || []).some(p => p.script === "mantu") || (learning.consumers || []).some(c => c.script_name === "mantu"))) {
+              throw new Error("Learning Master queue must remain separate from the platform release");
+            }
+            console.log("Production platform queues are connected; Learning Master remains unbound.");
           '
-      - name: Smoke test deployed Worker
-        run: |
-          set -euo pipefail
           for attempt in 1 2 3 4 5 6; do
             if curl --fail --silent --show-error https://mantu.orghobanik11.workers.dev/ready -o ready.json; then
               break
             fi
             if [ "$attempt" -eq 6 ]; then
-              echo "::error::Worker health endpoint did not become available."
+              echo "::error::Production API readiness endpoint did not become available."
               exit 1
             fi
             sleep 5
@@ -67,14 +100,31 @@ jobs:
           node -e '
             const fs = require("node:fs");
             const health = JSON.parse(fs.readFileSync("ready.json", "utf8"));
-            if (health.status !== "ready") throw new Error("Worker readiness check failed");
-            if (health.database !== "connected") throw new Error("Neon database connection failed");
+            if (health.platform_status !== "ready") throw new Error("Production platform readiness check failed");
+            if (health.database !== "connected") throw new Error("Production Neon database connection failed");
+            if (health.bindings?.task_queue !== "configured") throw new Error("Production Task Queue binding is missing");
+            if (health.bindings?.provider_health_kv !== "configured") throw new Error("Production provider health KV binding is missing");
+            if (health.bindings?.file_storage_function !== "configured") throw new Error("Production Neon file storage function binding is missing");
             if (health.provider_key_counts?.total !== 11) throw new Error("Expected 11 configured provider keys");
             if (health.provider_key_counts?.gemini !== 4 || health.provider_key_counts?.xai !== 5 || health.provider_key_counts?.openrouter !== 2) throw new Error("Provider key distribution must be Gemini 4, Grok 5, OpenRouter 2");
-            if (health.provider_key_counts?.active_total !== 6) throw new Error("Expected six free-first active keys while xAI billing guard is off");
-            if (health.provider_key_counts?.xai_enabled !== false) throw new Error("xAI billing guard must remain off by default");
-            if (health.bindings?.task_queue !== "configured") throw new Error("Task Queue binding is missing");
-            if (health.bindings?.provider_health_kv !== "configured") throw new Error("Provider health KV binding is missing");
-if (health.bindings?.file_storage_function !== "configured") throw new Error("Neon file storage function binding is missing");
-            console.log("Worker ready; Neon database and Object Storage verified; 11 keys detected; six free-first keys active; queue and KV bound.");
+            if (health.provider_key_counts?.active_total !== 6 || health.provider_key_counts?.xai_enabled !== false) throw new Error("Free-first provider policy must remain active with xAI billing guard off");
+            if (health.bindings?.learning_queue === "configured") throw new Error("Learning Master must remain separate from the platform release");
+            console.log("Production API is ready; database, task queue, provider KV and file storage are connected.");
+          '
+      - name: Build production web Worker
+        run: npm run build:vinext:production --workspace @mantu/web
+      - name: Deploy production web Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 8bce093018af0f96b547eccf476d7214
+        run: npm run deploy:vinext:production --workspace @mantu/web
+      - name: Verify production web and Neon Auth proxy
+        run: |
+          node --input-type=module -e '
+          const base = "https://mantu-web.orghobanik11.workers.dev";
+          const page = await fetch(base);
+          if (!page.ok) throw new Error("Production web returned " + page.status);
+          const auth = await fetch(base + "/api/auth/get-session");
+          if (![200, 401].includes(auth.status)) throw new Error("Production Neon Auth proxy returned " + auth.status);
+          console.log("Production web and Neon Auth session proxy passed.");
           '
