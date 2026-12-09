@@ -99,7 +99,7 @@ export async function planEngineeringPatchSet(
         JSON.stringify(input.task),
         "AVAILABLE SAFE SOURCE PATHS:",
         JSON.stringify(pathIndex),
-      ].join("\\n"),
+      ].join("\n"),
     },
   ], 2048, callModel);
   const selection = parseModelJson(selectionContent);
