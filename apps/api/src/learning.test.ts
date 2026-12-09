@@ -409,6 +409,11 @@ describe("Learning Master practical assessment API", () => {
       return [];
     });
     vi.mocked(createDatabase).mockReturnValue({ sql } as any);
+    (sql as any).transaction = vi.fn(async (queries: Array<Promise<unknown>>) => {
+      const results: unknown[] = [];
+      for (const query of queries) results.push(await query);
+      return results;
+    });
     vi.mocked(chat).mockReset();
   });
 
