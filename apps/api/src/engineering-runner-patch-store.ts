@@ -193,7 +193,7 @@ export async function loadEngineeringRunnerPatchCheckpoint(
       AND t.owner_user_id = ${task.owner_user_id}::uuid
       AND t.lease_token = ${task.lease_token}::uuid
       AND t.lease_expires_at > clock_timestamp()
-      AND t.status IN ('implementing', 'testing')
+      AND t.status IN ('implementing', 'testing', 'reviewing')
       AND r.status = 'running'
     LIMIT 1
   `;
