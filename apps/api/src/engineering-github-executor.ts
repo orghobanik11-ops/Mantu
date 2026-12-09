@@ -30,7 +30,9 @@ export type EngineeringGitHubTreeChange = {
 
 export type EngineeringGitHubRepositoryAdapter = {
   readBranchHead(branch: string): Promise<{ commitSha: string; treeSha: string }>;
+  readDefaultBranchHead(): Promise<{ commitSha: string; treeSha: string }>;
   readRecursiveTree(treeSha: string): Promise<EngineeringGitHubTreeSnapshot>;
+  readBlob(blobSha: string): Promise<string>;
   createBlob(content: string): Promise<{ sha: string }>;
   createTree(baseTreeSha: string, changes: readonly EngineeringGitHubTreeChange[]): Promise<{ sha: string }>;
   createCommit(input: { message: string; treeSha: string; parentSha: string }): Promise<{ sha: string }>;
