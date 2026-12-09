@@ -51,7 +51,7 @@ for (const value of required) {
 if (/\$\{\{\s*secrets\./i.test(source)) {
   throw new Error("engineering_runner_workflow_must_not_receive_secrets");
 }
-const oidcPermissionCount = (source.match(/id-token:\\s*write/g) ?? []).length;
+const oidcPermissionCount = (source.match(/id-token:\s*write/g) ?? []).length;
 const claimJobStart = source.indexOf("  runner-session-claim:");
 const validationJobStart = source.indexOf("  isolated-validation:");
 const uploadJobStart = source.indexOf("  runner-evidence-upload:");
@@ -62,7 +62,7 @@ const validationJob = validationJobStart >= 0 && uploadJobStart > validationJobS
   ? source.slice(validationJobStart, uploadJobStart)
   : "";
 const uploadJob = uploadJobStart >= 0 ? source.slice(uploadJobStart) : "";
-const hasOidcEnvironment = (job) => job.includes("environment:\\n      name: mantu-engineering-runner")
+const hasOidcEnvironment = (job) => job.includes("environment:\n      name: mantu-engineering-runner")
   && job.includes("id-token: write");
 if (oidcPermissionCount !== 2 || !hasOidcEnvironment(claimJob) || !hasOidcEnvironment(uploadJob)
   || source.slice(0, claimJobStart).includes("id-token: write")
