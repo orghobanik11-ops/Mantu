@@ -120,7 +120,7 @@ export function providerEnv(env: Env): RouterEnv {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROVIDERS = new Set<ProviderName>(["gemini", "xai", "openrouter"]);
-// Keep false until a reviewed isolated runner and queue consumer are actually wired.
+// Code-level queue consumer and reviewed runner/review executors are wired; runtime flags keep dispatch fail-closed until staging is configured.
 const ENGINEERING_CONSUMER_WIRED = true;
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
