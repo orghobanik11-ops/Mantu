@@ -10,13 +10,13 @@ const task = {
   lease_token: "44444444-4444-4444-8444-444444444444",
   attempts: 1, lease_expires_at: "2026-12-09T19:00:00.000Z",
 };
-const patches = [{ path: "apps/api/src/example.ts", operation: "create", content: "export const ok = true;" }];
+const patches = [{ path: "apps/api/src/example.ts", operation: "add", content: "export const ok = true;" }];
 const patchBytes = new TextEncoder().encode(JSON.stringify(patches));
 const patchObjectSha = createHash("sha256").update(patchBytes).digest("hex");
 const baseHeadSha = "a".repeat(40);
 const patchSha = createHash("sha256").update(JSON.stringify({
   baseHeadSha,
-  patches: [{ path: "apps/api/src/example.ts", operation: "create", content: "export const ok = true;" }],
+  patches: [{ path: "apps/api/src/example.ts", operation: "add", content: "export const ok = true;" }],
 })).digest("hex");
 const patchCheckpoint = {
   baseHeadSha, patchSha256: patchSha, patchObjectSha256: patchObjectSha,
