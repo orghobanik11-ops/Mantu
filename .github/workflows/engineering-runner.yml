@@ -89,6 +89,7 @@ jobs:
       - name: Record validation completion
         if: always()
         run: |
+          mkdir -p engineering-evidence
           {
             echo
             echo "- Completed: $(date -u +%FT%TZ)"
