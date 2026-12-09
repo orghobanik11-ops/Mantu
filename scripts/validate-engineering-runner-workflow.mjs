@@ -38,7 +38,7 @@ if (!source.includes("workflow_dispatch:") || !source.includes("pull_request:"))
 }
 const wrangler = readFileSync("apps/api/wrangler.toml", "utf8");
 const defaultConfig = wrangler.split("[env.staging]")[0] ?? "";
-const stagingConfig = wrangler.split("[env.staging.vars]")[1]?.split("\\n[")[0] ?? "";
+const stagingConfig = wrangler.split("[env.staging.vars]")[1] ?? "";
 if (!defaultConfig.includes('NEON_FILES_FUNCTION_URL = "https://br-wispy-truth-bifce53z-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech/"')) {
   throw new Error("production_worker_must_use_production_neon_storage_branch");
 }
