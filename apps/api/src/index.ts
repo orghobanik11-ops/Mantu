@@ -14,7 +14,6 @@ import { createEngineeringRunnerR2ObjectStore } from "./engineering-runner-r2-st
 import { createEngineeringGitHubAppClient } from "./engineering-github-app.js";
 import { createEngineeringAutonomousExecutor } from "./engineering-autonomous-executor.js";
 import { consumeEngineeringQueueMessage } from "./engineering-consumer.js";
-import type { RouterEnv } from "@mantu/ai-router";
 import { handleEngineeringRunnerSessionClaim } from "./engineering-runner-session-handler.js";
 import { createEngineeringRunnerNeonBucket } from "./engineering-runner-neon-storage.js";
 import type { LearningSql } from "./engineering-worker.js";
@@ -37,10 +36,6 @@ type Env = {
   GITHUB_APP_ID?: string;
   GITHUB_APP_INSTALLATION_ID?: string;
   GITHUB_APP_PRIVATE_KEY?: string;
-  ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY?: string;
-  ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY?: string;
-  ENGINEERING_UPLOAD_HMAC_SECRET?: string;
-  ENGINEERING_QUEUE?: { send(message: unknown): Promise<unknown> };
   [key: string]: unknown;
   DATABASE_URL?: string;
   LEARNING_DATABASE_URL?: string;
@@ -174,87 +169,6 @@ function specialistSystemPrompt(role: string, profile: ReturnType<typeof assessT
 }
 
 export default {
-  async queue(
-    batch: { queue: string; messages: Array<{ body: unknown; ack(): void; retry(options?: { delaySeconds?: number }): void }> },
-    env: Env,
-  ): Promise<void> {
-    if (batch.queue !== "mantu-engineering" && batch.queue !== "mantu-staging-engineering") {
-      for (const message of batch.messages) message.retry({ delaySeconds: 300 });
-      return;
-    }
-    const required = env.ENGINEERING_CONSUMER_ENABLED === "true"
-      && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true"
-      && Boolean(env.ENGINEERING_QUEUE)
-      && Boolean(env.LEARNING_DATABASE_URL)
-      && Boolean(env.NEON_FILES_FUNCTION_URL)
-      && Boolean(env.ENGINEERING_EVIDENCE_SERVICE_TOKEN && env.ENGINEERING_EVIDENCE_SERVICE_TOKEN.length >= 32)
-      && Boolean(env.ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY)
-      && Boolean(env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY)
-      && Boolean(env.ENGINEERING_UPLOAD_HMAC_SECRET && env.ENGINEERING_UPLOAD_HMAC_SECRET.length >= 32)
-      && Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_INSTALLATION_ID && env.GITHUB_APP_PRIVATE_KEY)
-      && Boolean(env.GEMINI_API_KEY && env.OPENROUTER_API_KEY);
-    if (!required) {
-      for (const message of batch.messages) message.retry({ delaySeconds: 300 });
-      return;
-    }
-    let sql: ReturnType<typeof createDatabase>["sql"];
-    let executor: ReturnType<typeof createEngineeringAutonomousExecutor>;
-    try {
-      const database = createDatabase(env.LEARNING_DATABASE_URL!);
-      sql = database.sql;
-      const github = createEngineeringGitHubAppClient({
-        appId: env.GITHUB_APP_ID,
-        installationId: env.GITHUB_APP_INSTALLATION_ID,
-        privateKeyPem: env.GITHUB_APP_PRIVATE_KEY,
-      });
-      const patchBucket = createEngineeringRunnerNeonBucket({
-        functionUrl: env.NEON_FILES_FUNCTION_URL!,
-        serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN!,
-      });
-      const artifactReader = createManifestBackedEngineeringRunnerArtifactReader(
-        sql as LearningSql,
-        createEngineeringRunnerR2ObjectStore(patchBucket),
-      );
-      const autonomousExecutor = createEngineeringAutonomousExecutor({
-        sql: sql as LearningSql,
-        github,
-        patchBucket,
-        routerEnv: env as unknown as RouterEnv,
-      });
-      executor = async (task, context) => {
-        if (context.stage === "execute" && env.ENGINEERING_DISPATCH_ENABLED !== "true") {
-          throw new Error("engineering_dispatch_disabled");
-        }
-        return autonomousExecutor(task, context);
-      };
-    } catch {
-      for (const message of batch.messages) message.retry({ delaySeconds: 60 });
-      return;
-    }
-    for (const message of batch.messages) {
-      const messageStage = message.body && typeof message.body === "object" && !Array.isArray(message.body)
-        ? (message.body as Record<string, unknown>).stage
-        : undefined;
-      if (messageStage !== "runner-completed" && env.ENGINEERING_DISPATCH_ENABLED !== "true") {
-        message.retry({ delaySeconds: 300 });
-        continue;
-      }
-      try {
-        await consumeEngineeringQueueMessage(
-          sql as LearningSql,
-          message,
-          "mantu-engineering-consumer",
-          executor,
-          1800,
-          env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY,
-          artifactReader,
-        );
-      } catch {
-        message.retry({ delaySeconds: 60 });
-      }
-    }
-  },
-
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
