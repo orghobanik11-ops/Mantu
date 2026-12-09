@@ -45,6 +45,8 @@ jobs:
         run: npx --yes prettier@3.6.2 --parser yaml .github/workflows/engineering-runner.yml > /dev/null
       - name: Verify security contract
         run: node scripts/validate-engineering-runner-workflow.mjs
+      - name: Test task-scoped patch application
+        run: node --test scripts/apply-engineering-runner-patch.test.mjs
 
   runner-session-claim:
     if: github.event_name == 'workflow_dispatch'
@@ -64,8 +66,6 @@ jobs:
       - name: Request audience-bound GitHub OIDC token and claim task session
         id: claim
         env:
-          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
           ENGINEERING_API_BASE_URL: ${{ vars.MANTU_ENGINEERING_API_URL }}
           ENGINEERING_RUN_ID: ${{ inputs.run_id }}
           ENGINEERING_TASK_ID: ${{ inputs.task_id }}
@@ -111,12 +111,13 @@ jobs:
             throw new Error("engineering_session_claim_context_mismatch");
           }
           const encoded = Buffer.from(JSON.stringify(claim), "utf8").toString("base64");
-          appendFileSync(process.env.GITHUB_OUTPUT, `claim_payload_b64=${encoded}\\n`);
+          appendFileSync(process.env.GITHUB_OUTPUT, `claim_payload_b64=${encoded}\n`);
           console.log("GitHub OIDC identity verified and one lease-bound task session claimed.");
           NODE
 
   isolated-validation:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+    needs: [runner-session-claim]
+    if: always() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && needs.runner-session-claim.result == 'success'))
     name: Ephemeral task validation
     runs-on: ubuntu-24.04
     container:
