@@ -8,7 +8,7 @@ export type EngineeringRunnerObjectStore = {
     key: string,
     value: Uint8Array,
     options: { onlyIf: { etagDoesNotMatch: "*" }; httpMetadata: { contentType: string } },
-  ): Promise<{ etag: string } | null>;
+  ): Promise<{ etag?: string } | null>;
   get(key: string): Promise<{ body: ReadableStream<Uint8Array> | null } | null>;
 };
 
