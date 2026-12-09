@@ -56,6 +56,8 @@ function deps() {
     beginFinalization: vi.fn(async () => ({ alreadyVerified: false, finalizeJti: identity.jti })),
     completeFinalization: vi.fn(async () => undefined),
     completionQueue: { send: vi.fn(async () => undefined) },
+    completionQueueConfigured: true,
+    reviewConsumerEnabled: true,
     signAttestation: vi.fn(async (payload: any) => ({ payload, signature: "sig" })),
     verifyAttestation: vi.fn(async (attestation: any) => attestation.payload),
     nowMs: Date.parse("2026-12-09T18:02:00.000Z"),
@@ -63,6 +65,15 @@ function deps() {
 }
 
 describe("OIDC runner session finalization", () => {
+  it("fails closed when the review queue is not configured", async () => {
+    const d = deps();
+    d.completionQueueConfigured = false;
+    const response = await handleEngineeringRunnerSessionFinalization(makeRequest(), d as any);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "engineering_review_queue_not_ready" });
+    expect(d.loadSession).not.toHaveBeenCalled();
+  });
+
   it("verifies every immutable artifact and persists a complete signed attestation set", async () => {
     const d = deps();
     const response = await handleEngineeringRunnerSessionFinalization(makeRequest(), d as any);
