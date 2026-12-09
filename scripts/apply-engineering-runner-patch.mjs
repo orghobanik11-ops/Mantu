@@ -35,10 +35,10 @@ function validatePath(value) {
 
 export function validateRunnerPatchPayload(payload, expected) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)
-    || !UUID.test(payload.session_id ?? "") || payload.run_id !== expected.runId
-    || payload.task_id !== expected.taskId || !SHA40.test(payload.base_head_sha ?? "")
-    || payload.base_head_sha.toLowerCase() !== expected.targetSha.toLowerCase()
-    || !SHA40.test(expected.targetSha) || !Array.isArray(payload.patch_set)
+    || typeof payload.session_id !== "string" || !UUID.test(payload.session_id) || payload.run_id !== expected.runId
+    || payload.task_id !== expected.taskId || typeof payload.base_head_sha !== "string"
+    || !SHA40.test(payload.base_head_sha) || typeof expected.targetSha !== "string" || !SHA40.test(expected.targetSha)
+    || payload.base_head_sha.toLowerCase() !== expected.targetSha.toLowerCase() || !Array.isArray(payload.patch_set)
     || payload.patch_set.length < 1 || payload.patch_set.length > 20) {
     throw new Error("runner_patch_claim_context_invalid");
   }
