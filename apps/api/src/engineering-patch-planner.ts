@@ -9,8 +9,8 @@ import {
 import type { EngineeringTaskSpecification, LearningSql } from "./engineering-worker.js";
 
 const MAX_CONTEXT_FILES = 6;
-const MAX_CONTEXT_BYTES = 96 * 1024;
-const MAX_TREE_PATHS = 400;
+const MAX_CONTEXT_BYTES = 64 * 1024;
+const MAX_TREE_PATHS = 200;
 const SAFE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".md", ".css", ".html", ".sql", ".json"]);
 
 function isSafeContextPath(path: string): boolean {
