@@ -97,7 +97,7 @@ jobs:
             fi
             sleep 5
           done
-          node -e 'const fs=require("node:fs"); const h=JSON.parse(fs.readFileSync("ready.json","utf8")); if(h.platform_status!=="ready" || h.database!=="connected") throw new Error("Staging platform readiness failed"); console.log("Phase 2 candidate deployed to isolated staging and platform readiness passed.");'
+          node -e 'const fs=require("node:fs"); const h=JSON.parse(fs.readFileSync("ready.json","utf8")); if(h.platform_status!=="ready" || h.database!=="connected") throw new Error("Staging platform readiness failed"); if(h.learning_database!=="connected") throw new Error("Staging Learning database connection failed"); if(h.file_storage!=="connected") throw new Error("Staging Neon evidence storage function is not healthy"); if(h.bindings?.engineering_queue!=="configured") throw new Error("Staging Engineering Queue binding is missing"); if(h.bindings?.engineering_consumer!=="disabled") throw new Error("Staging Engineering consumer must be wired but remain disabled"); if(h.bindings?.engineering_dispatch!=="disabled") throw new Error("Staging Engineering dispatch must remain disabled"); console.log("Phase 3 staging passed database, evidence storage, Engineering Queue wiring, and fail-closed readiness checks.");'
       - name: Run Phase 2 staging end-to-end tests
         if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: npm run test:phase2:staging
