@@ -175,10 +175,10 @@ jobs:
           TARGET_SHA: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$TARGET_SHA"
 
-      - name: Checkout trusted runner patch tooling
+      - name: Checkout runner patch tooling snapshot
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.sha }}
           path: .mantu-runner-tools
           persist-credentials: false
           fetch-depth: 1
