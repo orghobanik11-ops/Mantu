@@ -168,7 +168,7 @@ describe("Engineering Queue fail-closed routing", () => {
       queue: "mantu-engineering",
       messages: [{ body: { outbox_id: "1", task_id: "not-a-platform-task" }, ack, retry }],
     } as any, {} as any);
-    expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 300 });
     expect(ack).not.toHaveBeenCalled();
   });
 
@@ -178,7 +178,7 @@ describe("Engineering Queue fail-closed routing", () => {
       queue: "mantu-engineering-dlq",
       messages: [{ body: {}, ack: vi.fn(), retry }],
     } as any, {} as any);
-    expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 300 });
   });
 });
 
