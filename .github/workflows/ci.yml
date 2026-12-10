@@ -75,7 +75,7 @@ jobs:
         if: (github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-3/')) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/phase-3/')) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/phase-3/'))
         run: npm run test:phase3
       - name: Deploy Phase 2 candidate to isolated staging Worker
-        if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/') || startsWith(github.head_ref, 'phase-3/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.MONTU_BUILD_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 8bce093018af0f96b547eccf476d7214
