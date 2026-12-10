@@ -15,7 +15,7 @@ describe("engineering GitHub REST adapter", () => {
   it("reads branch heads and complete recursive tree snapshots", async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(jsonResponse({
-        commit: { sha: SHA, commit: { tree: { sha: TREE } } },
+        commit: { sha: SHA, commit: { tree: { sha: TREE } }, parents: [{ sha: "c".repeat(40) }] },
       }))
       .mockResolvedValueOnce(jsonResponse({
         sha: TREE,
@@ -30,7 +30,7 @@ describe("engineering GitHub REST adapter", () => {
     });
 
     await expect(adapter.readBranchHead("mantu/engineering/run-1"))
-      .resolves.toEqual({ commitSha: SHA, treeSha: TREE });
+      .resolves.toEqual({ commitSha: SHA, treeSha: TREE, parentSha: "c".repeat(40) });
     await expect(adapter.readRecursiveTree(TREE)).resolves.toEqual({
       sha: TREE,
       truncated: false,
@@ -46,6 +46,17 @@ describe("engineering GitHub REST adapter", () => {
       .toBe("Bearer test-token");
     expect(fetcher.mock.calls[0][1]?.redirect).toBe("error");
     expect(fetcher.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("reads a commit's base tree for safe branch-update recovery", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ tree: { sha: TREE } }));
+    const adapter = createEngineeringGitHubAdapter({
+      owner: "orghobanik11-ops", repository: "Mantu", token: "test-token", fetcher,
+    });
+    await expect(adapter.readCommitTree(SHA)).resolves.toEqual({ treeSha: TREE });
+    expect(fetcher.mock.calls[0][0]).toBe(
+      `https://api.github.com/repos/orghobanik11-ops/Mantu/git/commits/${SHA}`,
+    );
   });
 
   it("reads the default branch and bounded UTF-8 blobs for patch planning", async () => {
