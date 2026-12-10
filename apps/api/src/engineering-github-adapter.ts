@@ -51,7 +51,12 @@ type GitHubBranchResponse = {
   commit?: {
     sha?: string;
     commit?: { tree?: { sha?: string } };
+    parents?: Array<{ sha?: string }>;
   };
+};
+
+type GitHubCommitResponse = {
+  tree?: { sha?: string };
 };
 
 type GitHubTreeResponse = {
@@ -152,7 +157,18 @@ export function createEngineeringGitHubAdapter(
       if (!commitSha || !treeSha || !SHA_PATTERN.test(commitSha) || !SHA_PATTERN.test(treeSha)) {
         throw new Error("engineering_repository_head_invalid");
       }
-      return { commitSha, treeSha };
+      const parentSha = data.commit?.parents?.[0]?.sha;
+      return { commitSha, treeSha, ...(parentSha && SHA_PATTERN.test(parentSha) ? { parentSha } : {}) };
+    },
+
+    async readCommitTree(commitSha) {
+      if (!SHA_PATTERN.test(commitSha)) throw new Error("engineering_repository_commit_sha_invalid");
+      const data = await request<GitHubCommitResponse>(
+        "GET", `/git/commits/${encodeURIComponent(commitSha)}`,
+      );
+      const treeSha = data.tree?.sha;
+      if (!treeSha || !SHA_PATTERN.test(treeSha)) throw new Error("engineering_repository_commit_tree_invalid");
+      return { treeSha };
     },
 
     async readRecursiveTree(treeSha): Promise<EngineeringGitHubTreeSnapshot> {
