@@ -16,6 +16,7 @@ function makeAdapter(overrides: Partial<EngineeringGitHubRepositoryAdapter> = {}
   const adapter: EngineeringGitHubRepositoryAdapter = {
     readBranchHead: vi.fn(async () => ({ commitSha: HEAD, treeSha: TREE })),
     readDefaultBranchHead: vi.fn(async () => ({ commitSha: HEAD, treeSha: TREE })),
+    readCommitTree: vi.fn(async () => ({ treeSha: TREE })),
     readBlob: vi.fn(async () => "export const context = true;"),
     readRecursiveTree: vi.fn(async () => ({
       sha: TREE,
@@ -275,6 +276,27 @@ describe("engineering GitHub branch executor", () => {
       .rejects.toThrow("engineering_repository_head_mismatch");
     expect(adapter.readRecursiveTree).not.toHaveBeenCalled();
     expect(adapter.createBlob).not.toHaveBeenCalled();
+  });
+
+  it("recovers an already-created exact branch commit after checkpoint persistence failed", async () => {
+    const adapter = makeAdapter({
+      readBranchHead: vi.fn(async () => ({
+        commitSha: NEW_COMMIT,
+        treeSha: NEW_TREE,
+        parentSha: HEAD,
+      })),
+    });
+    const result = await commitEngineeringPatchesToBranch(adapter, await withIndependentReviews());
+    expect(result).toEqual({
+      branch: validInput.branch,
+      parentSha: HEAD,
+      commitSha: NEW_COMMIT,
+      changedFiles: 3,
+    });
+    expect(adapter.readCommitTree).toHaveBeenCalledWith(HEAD);
+    expect(adapter.createTree).toHaveBeenCalledWith(TREE, expect.any(Array));
+    expect(adapter.createCommit).not.toHaveBeenCalled();
+    expect(adapter.updateBranchRef).not.toHaveBeenCalled();
   });
 
   it("rejects truncated or mismatched tree snapshots before creating blobs", async () => {
