@@ -281,7 +281,9 @@ describe("claimVerifiedEngineeringTaskForReview", () => {
     expect(statement).toContain("s.status = 'verified'");
     expect(statement).toContain("jsonb_array_length(s.signed_attestations) = 7");
     expect(statement).toContain("s.github_run_id");
-    expect(statement).toContain("s.lease_token = t.lease_token");
+    expect(statement).toContain("active_session.lease_token = t.lease_token");
+    expect(statement).toContain("t.status = 'retry_wait'");
+    expect(statement).toContain("s.patch_sha256 = t.checkpoint");
     expect(statement).toContain("status = 'reviewing'");
   });
 
