@@ -34,6 +34,15 @@ export function isEngineeringConsumerConfigured(env: Record<string, unknown>): b
     return false;
   }
 
+  const appId = env.GITHUB_APP_ID as string;
+  const installationId = env.GITHUB_APP_INSTALLATION_ID as string;
+  if (!/^[1-9][0-9]{0,15}$/.test(appId)
+    || !/^[1-9][0-9]{0,19}$/.test(installationId)
+    || !Number.isSafeInteger(Number(appId))
+    || !Number.isSafeInteger(Number(installationId))) {
+    return false;
+  }
+
   if ((env.ENGINEERING_EVIDENCE_SERVICE_TOKEN as string).length < 32
     || (env.ENGINEERING_UPLOAD_HMAC_SECRET as string).length < 32) {
     return false;
