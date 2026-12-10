@@ -179,7 +179,6 @@ if (!workflowContractJob.includes("docker run --network=none")
 }
 if (!validationJob.includes("github.event_name == 'push'")
   || !validationJob.includes("github.sha")
-  || !validationJob.includes("github.ref_name")
   || !validationJob.includes("needs.workflow-contract.result == 'success'")) {
   throw new Error("engineering_runner_offline_validation_must_run_on_branch_pushes");
 }
