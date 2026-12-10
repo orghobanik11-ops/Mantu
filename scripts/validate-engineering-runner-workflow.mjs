@@ -64,7 +64,7 @@ for (const value of [
   'queue = "mantu-staging-engineering"',
   'dead_letter_queue = "mantu-staging-engineering-dlq"',
   'ENGINEERING_CONSUMER_ENABLED = "false"',
-  'ENGINEERING_QUEUE_CONSUMER_CONFIGURED = "false"',
+  'ENGINEERING_QUEUE_CONSUMER_CONFIGURED = "true"',
 ]) {
   if (!wranglerConfig.includes(value)) throw new Error(`engineering_runner_staging_queue_contract_missing:${value}`);
 }
@@ -165,7 +165,7 @@ const stagingConfig = wrangler.split("[env.staging.vars]")[1] ?? "";
 if (!defaultConfig.includes('NEON_FILES_FUNCTION_URL = "https://br-green-poetry-bif4ealm-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech/"')) {
   throw new Error("production_worker_must_use_production_neon_storage_branch");
 }
-if (!stagingConfig.includes('NEON_FILES_FUNCTION_URL = "https://br-wispy-truth-bifce53z-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech/"')) {
+if (!stagingConfig.includes('NEON_FILES_FUNCTION_URL = "https://br-ancient-bread-bixvpx2b-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech/"')) {
   throw new Error("staging_worker_must_use_staging_neon_storage_branch");
 }
 
