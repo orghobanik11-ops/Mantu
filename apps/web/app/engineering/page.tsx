@@ -14,6 +14,43 @@ type EngineeringTask = {
   max_attempts: number;
   last_error?: string | null;
   commit_sha?: string | null;
+  has_checkpoint?: boolean;
+  has_runner_patch?: boolean;
+  has_github_commit?: boolean;
+};
+type EngineeringEvent = {
+  id: string;
+  actor: string;
+  action: string;
+  resource_type: string;
+  resource_id?: string | null;
+  details?: Record<string, unknown>;
+  created_at: string;
+};
+type EngineeringProviderUsage = {
+  provider: string;
+  model_id: string;
+  request_count: number;
+  cost_usd: number | string;
+  input_tokens: number;
+  output_tokens: number;
+};
+type EngineeringReview = {
+  task_id: string;
+  provider: string;
+  model_id: string;
+  verdict: string;
+  acceptance_criteria_covered: boolean;
+  findings_count: number;
+  unsupported_claims_count: number;
+  created_at: string;
+};
+type EngineeringEvidenceSummary = {
+  total_count: number;
+  ready_count: number;
+  pending_count: number;
+  total_bytes: number | string;
+  latest_ready_at?: string | null;
 };
 type EngineeringRun = {
   id: string;
@@ -30,6 +67,10 @@ type EngineeringRun = {
   budget_used: number;
   created_at: string;
   tasks: EngineeringTask[];
+  events?: EngineeringEvent[];
+  provider_usage?: EngineeringProviderUsage[];
+  reviews?: EngineeringReview[];
+  evidence_summary?: EngineeringEvidenceSummary;
 };
 
 const defaultTasks = [
@@ -47,6 +88,27 @@ const defaultTasks = [
     acceptance_criteria: ["Patch is narrowly scoped", "Tests and rollback notes are included"],
   },
 ];
+
+function formatEngineeringAction(action: string) {
+  return action.replace(/^engineering_/, "").replace(/[._]/g, " ");
+}
+
+function formatEngineeringTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function isReconciliationEvent(event: EngineeringEvent) {
+  return /reconcil|recovery|propagat/.test(event.actor)
+    || /budget_blocked|lease_recovered|blocked_by_dependency/.test(event.action);
+}
+
+function formatBytes(value: number | string) {
+  const bytes = Math.max(0, Number(value) || 0);
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export default function EngineeringAgentPage() {
   const [runs, setRuns] = useState<EngineeringRun[]>([]);
