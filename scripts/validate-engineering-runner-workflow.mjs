@@ -22,7 +22,7 @@ const required = [
   "npm run build --workspace @mantu/api",
   "npm run build --workspace @mantu/web",
   "npm run typecheck --workspace @mantu/learning-core",
-  "npm install --no-audit --no-fund",
+  "npm install --ignore-scripts --no-audit --no-fund --package-lock=false",
   "npm test",
   "runner-session-claim:",
   "environment:",
@@ -32,7 +32,7 @@ const required = [
   "/engineering/runner/session/claim",
   "needs: [runner-session-claim]",
   "ENGINEERING_RUNNER_CLAIM_B64",
-  "node --test scripts/apply-engineering-runner-patch.node-test.mjs",
+  "node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs",
   "node .mantu-runner-tools/scripts/apply-engineering-runner-patch.mjs",
   "runner-evidence-upload:",
   "ENGINEERING_SESSION_ID",
@@ -53,6 +53,14 @@ const required = [
   "step.started_at",
   "step.completed_at",
   "mantu-engineering-runner-upload",
+  "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+  "docker pull node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844",
+  "docker run --network=none",
+  "run-engineering-offline.sh",
+  "npm rebuild --no-audit --no-fund",
+  "Checkout trusted runner validation tools",
+  "Checkout trusted runner patch tooling",
+  "node .mantu-runner-tools/scripts/validate-engineering-runner-workflow.mjs",
 ];
 for (const value of required) {
   if (!source.includes(value)) throw new Error(`engineering_runner_workflow_contract_missing:${value}`);
@@ -151,6 +159,19 @@ if (!claimJob.includes("ACTIONS_ID_TOKEN_REQUEST_URL") || !claimJob.includes("AC
 }
 if (validationJob.includes("continue-on-error")) {
   throw new Error("engineering_runner_validation_steps_must_fail_closed");
+}
+if (validationJob.includes("container:")
+  || !validationJob.includes("docker run --network=none")
+  || !validationJob.includes("npm install --ignore-scripts")
+  || !validationJob.includes("npm rebuild --no-audit --no-fund")
+  || !validationJob.includes("docker pull node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844")) {
+  throw new Error("engineering_runner_validation_must_execute_offline_without_package_scripts");
+}
+const workflowContractJob = source.slice(source.indexOf("  workflow-contract:"), claimJobStart);
+if (!workflowContractJob.includes("github.event.pull_request.base.sha")
+  || !workflowContractJob.includes(".mantu-runner-tools/scripts/validate-engineering-runner-workflow.mjs")
+  || !workflowContractJob.includes(".mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs")) {
+  throw new Error("engineering_runner_pr_contract_must_use_trusted_base_tools");
 }
 const actionRefs = [...source.matchAll(/^\s*uses:\s*[^@\s]+@([^\s#]+).*$/gm)];
 if (actionRefs.length < 3 || actionRefs.some((match) => !/^[a-f0-9]{40}$/i.test(match[1]))) {
