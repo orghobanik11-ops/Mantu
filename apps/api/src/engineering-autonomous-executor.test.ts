@@ -59,8 +59,8 @@ describe("Engineering autonomous task executor", () => {
   it("dispatches implementation tasks to the isolated GitHub runner", async () => {
     const sql = vi.fn(async (strings: TemplateStringsArray) => {
       const query = strings.join("");
-      if (query.includes("SELECT t.checkpoint")) return [{ checkpoint: { runnerPatch: patchCheckpoint } }];
       if (query.includes("runner_patch")) return [{ runner_patch: patchCheckpoint }];
+      if (query.includes("SELECT t.checkpoint")) return [{ checkpoint: { runnerPatch: patchCheckpoint } }];
       return [{ id: task.task_id }];
     }) as any;
     const github = {
