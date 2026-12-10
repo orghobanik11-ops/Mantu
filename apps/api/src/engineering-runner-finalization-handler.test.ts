@@ -110,4 +110,21 @@ describe("OIDC runner session finalization", () => {
     expect(response.status).toBe(409);
     expect(d.completeFinalization).not.toHaveBeenCalled();
   });
+  it("rejects evidence that does not identify the pinned runner image", async () => {
+    const d = deps();
+    const list = artifacts();
+    const first = list[0];
+    const evidence = JSON.parse(new TextDecoder().decode(first.bytes));
+    evidence.runner_container_image = "node:latest";
+    const bytes = new TextEncoder().encode(JSON.stringify(evidence));
+    first.bytes = bytes;
+    first.sha256 = createHash("sha256").update(bytes).digest("hex");
+    d.artifactReader.readArtifact = vi.fn(async ({ attestationId }: { attestationId: string }) =>
+      list.find(item => item.attestationId === attestationId)?.bytes ?? null);
+    const manifest = list.map(({ bytes: _bytes, ...item }) => item);
+    const response = await handleEngineeringRunnerSessionFinalization(makeRequest(manifest), d as any);
+    expect(response.status).toBe(400);
+    expect(d.completeFinalization).not.toHaveBeenCalled();
+  });
+
 });
