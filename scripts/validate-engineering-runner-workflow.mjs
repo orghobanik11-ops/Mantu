@@ -30,7 +30,7 @@ const required = [
   "id-token: write",
   "https://mantu-staging.orghobanik11.workers.dev",
   "/engineering/runner/session/claim",
-  "needs: [runner-session-claim]",
+  "needs: [workflow-contract, runner-session-claim]",
   "ENGINEERING_RUNNER_CLAIM_B64",
   "node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs",
   "node .mantu-runner-tools/scripts/apply-engineering-runner-patch.mjs",
