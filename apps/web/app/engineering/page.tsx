@@ -103,6 +103,10 @@ function isReconciliationEvent(event: EngineeringEvent) {
     || /budget_blocked|lease_recovered|blocked_by_dependency/.test(event.action);
 }
 
+function latestReconciliationEvent(events?: EngineeringEvent[]) {
+  return events?.find(isReconciliationEvent);
+}
+
 function formatBytes(value: number | string) {
   const bytes = Math.max(0, Number(value) || 0);
   if (bytes < 1024) return `${bytes} B`;
@@ -247,9 +251,43 @@ export default function EngineeringAgentPage() {
           </div>
           <div style={{ display: "grid", gap: 7, marginTop: 12 }}>
             {(run.tasks ?? []).map(task => <div key={task.id} style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12 }}>
-              <span>{task.sequence + 1}. {task.title}</span><span style={{ opacity: .65, whiteSpace: "nowrap" }}>{task.status} · {task.attempts}/{task.max_attempts}</span>
+              <span>{task.sequence + 1}. {task.title}</span><span style={{ opacity: .65, whiteSpace: "nowrap" }}>{task.status} · {task.attempts}/{task.max_attempts}{task.has_runner_patch ? " · patch" : ""}{task.has_github_commit ? " · commit" : ""}</span>
             </div>)}
           </div>
+          <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 9, marginTop: 12 }}>
+            <div style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", fontSize: 12 }}>
+              <strong>Provider usage</strong>
+              {(run.provider_usage ?? []).length ? (run.provider_usage ?? []).map(usage => <div key={`${usage.provider}:${usage.model_id}`} style={{ marginTop: 5, opacity: .75 }}>
+                {usage.provider} · {usage.request_count} requests · ${Number(usage.cost_usd).toFixed(4)}
+              </div>) : <div style={{ marginTop: 5, opacity: .55 }}>No provider calls recorded.</div>}
+            </div>
+            <div style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", fontSize: 12 }}>
+              <strong>Runner evidence</strong>
+              <div style={{ marginTop: 5, opacity: .75 }}>
+                {run.evidence_summary?.ready_count ?? 0}/{run.evidence_summary?.total_count ?? 0} ready · {formatBytes(run.evidence_summary?.total_bytes ?? 0)}
+              </div>
+              {run.evidence_summary?.latest_ready_at ? <div style={{ marginTop: 4, opacity: .55 }}>Latest: {formatEngineeringTime(run.evidence_summary.latest_ready_at)}</div> : null}
+            </div>
+            <div style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", fontSize: 12 }}>
+              <strong>Independent reviews</strong>
+              {(run.reviews ?? []).length ? (run.reviews ?? []).slice(0, 4).map(review => <div key={`${review.task_id}:${review.provider}:${review.created_at}`} style={{ marginTop: 5, opacity: .75 }}>
+                {review.provider} · {review.verdict} · {review.findings_count} findings
+              </div>) : <div style={{ marginTop: 5, opacity: .55 }}>No reviews recorded.</div>}
+            </div>
+          </section>
+          {latestReconciliationEvent(run.events) ? <div style={{ marginTop: 10, fontSize: 12, opacity: .75 }}>
+            <strong>Latest reconciliation/recovery:</strong> {formatEngineeringAction(latestReconciliationEvent(run.events)!.action)} · {formatEngineeringTime(latestReconciliationEvent(run.events)!.created_at)}
+          </div> : null}
+          <section style={{ marginTop: 12, padding: 11, borderRadius: 9, background: "rgba(255,255,255,.025)" }}>
+            <strong style={{ fontSize: 12 }}>Notifications & activity</strong>
+            {(run.events ?? []).length ? <div style={{ display: "grid", gap: 7, marginTop: 8 }}>
+              {(run.events ?? []).slice(0, 6).map(event => <div key={event.id} style={{ fontSize: 11, borderTop: "1px solid rgba(150,160,190,.12)", paddingTop: 7 }}>
+                <strong>{formatEngineeringAction(event.action)}</strong>
+                <span style={{ opacity: .6 }}> · {event.actor} · {formatEngineeringTime(event.created_at)}</span>
+                {typeof event.details?.reason === "string" ? <div style={{ opacity: .6, marginTop: 3 }}>{event.details.reason}</div> : null}
+              </div>)}
+            </div> : <div style={{ fontSize: 11, opacity: .55, marginTop: 6 }}>No durable activity events recorded yet.</div>}
+          </section>
         </article>)}
       </section>
     </div>
