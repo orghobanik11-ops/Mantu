@@ -387,7 +387,7 @@ jobs:
           if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash) throw new Error("engineering_api_url_invalid");
           if (!process.env.ACTIONS_ID_TOKEN_REQUEST_URL || !process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) throw new Error("github_oidc_request_context_missing");
           const tokenUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
-          tokenUrl.searchParams.set("audience", "mantu-engineering-runner");
+          tokenUrl.searchParams.set("audience", "mantu-engineering-runner-upload");
           const tokenResponse = await fetch(tokenUrl, {
             headers: { authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` },
             signal: AbortSignal.timeout(10_000),
