@@ -103,7 +103,7 @@ describe("Engineering runner OIDC claim handler", () => {
   });
 
   it("rejects malformed or extra request fields", async () => {
-    const deps: any = { sql: vi.fn(), bucket: {}, verifyToken: vi.fn(async () => identity) };
+    const deps: any = { sql: vi.fn(), bucket: {}, completionQueueConfigured: true, reviewConsumerEnabled: true, dispatchEnabled: true, verifyToken: vi.fn(async () => identity) };
     expect((await handleEngineeringRunnerSessionClaim(request({ runId, taskId, ownerUserId: "spoof" }), deps)).status).toBe(400);
     expect((await handleEngineeringRunnerSessionClaim(request({ runId: "bad", taskId }), deps)).status).toBe(400);
   });
@@ -112,6 +112,9 @@ describe("Engineering runner OIDC claim handler", () => {
     const deps: any = {
       sql: vi.fn(),
       bucket: {},
+      completionQueueConfigured: true,
+      reviewConsumerEnabled: true,
+      dispatchEnabled: true,
       verifyToken: vi.fn(async () => identity),
       claimSession: vi.fn(async () => { throw new Error("engineering_runner_task_lease_expired"); }),
     };
