@@ -5,7 +5,7 @@ const identity = {
   repository: "orghobanik11-ops/Mantu", repositoryId: "1480627544",
   workflowRef: "orghobanik11-ops/Mantu/.github/workflows/engineering-runner.yml@refs/heads/main",
   workflowSha: "a".repeat(40), sourceSha: "b".repeat(40), ref: "refs/heads/main",
-  eventName: "workflow_dispatch" as const, environment: "mantu-engineering-runner",
+  eventName: "workflow_dispatch" as const, environment: "mantu-engineering-runner-upload",
   runnerEnvironment: "github-hosted", runId: 1234, runAttempt: 1,
   jti: "github-oidc-jti-123456789", actor: "owner", jobWorkflowRef: null,
 };
