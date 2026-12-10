@@ -41,6 +41,7 @@ describe("OIDC-bound engineering artifact capability", () => {
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ token: "short-lived-capability", object_key: requestBody.objectKey });
     expect(deps.loadSession).toHaveBeenCalledWith(deps.sql, identity, requestBody.runId, requestBody.taskId);
+    expect(deps.verifyToken).toHaveBeenCalledWith("x".repeat(200), { purpose: "upload" });
     expect(deps.issueToken).toHaveBeenCalledWith(deps.sql, expect.objectContaining({
       task_id: requestBody.taskId, run_id: requestBody.runId,
     }), expect.objectContaining({ attestationId: requestBody.attestationId, objectKey: requestBody.objectKey }), deps.uploadHmacSecret, undefined);
