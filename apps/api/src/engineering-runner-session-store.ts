@@ -349,6 +349,7 @@ export async function beginEngineeringRunnerSessionFinalization(
         FROM learning.engineering_tasks t
         JOIN learning.engineering_runs r ON r.id = t.run_id AND r.owner_user_id = t.owner_user_id
         WHERE t.id = s.task_id AND t.run_id = s.run_id AND t.owner_user_id = s.owner_user_id
+          AND t.lease_token = s.lease_token
           AND t.lease_expires_at > now() AND r.status = 'running'
       )
     RETURNING s.id::text, s.finalize_jti
