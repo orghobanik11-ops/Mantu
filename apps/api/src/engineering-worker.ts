@@ -225,6 +225,7 @@ export async function claimVerifiedEngineeringTaskForReview(
         SELECT 1 FROM learning.engineering_runner_sessions s
         WHERE s.task_id = t.id AND s.run_id = t.run_id AND s.owner_user_id = t.owner_user_id
           AND s.github_run_id = ${envelope.outbox_id}::bigint
+          AND s.lease_token = t.lease_token
           AND s.status = 'verified' AND s.expires_at > clock_timestamp()
           AND jsonb_typeof(s.signed_attestations) = 'array'
           AND jsonb_array_length(s.signed_attestations) = 7
