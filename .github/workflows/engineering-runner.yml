@@ -200,13 +200,13 @@ jobs:
             *) echo "Unknown offline validation command." >&2; exit 64 ;;
           esac
           docker run --network=none --rm \
-            --user "$(id -u):$(id -g)" \
             --pids-limit 512 --memory 6g --cpus 2 \
-            --cap-drop ALL --security-opt no-new-privileges \
+            --security-opt no-new-privileges \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace" \
             --mount "type=bind,src=/tmp/mantu-neon-function,dst=/tmp/mantu-neon-function" \
             --workdir /workspace \
-            --env HOME=/tmp --env CI=true --env NEXT_TELEMETRY_DISABLED=1 \
+            --env HOME=/tmp --env CI=true --env GITHUB_ACTIONS=true \
+            --env GITHUB_WORKSPACE=/workspace --env NEXT_TELEMETRY_DISABLED=1 \
             "$NODE_IMAGE" bash -lc "$command"
           SH
           chmod 700 "$RUNNER_TEMP/run-engineering-offline.sh"
