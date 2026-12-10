@@ -1,6 +1,8 @@
 name: Mantu Engineering Runner
 
 on:
+  push:
+    branches: ["phase-3/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -31,13 +33,13 @@ concurrency:
 
 jobs:
   workflow-contract:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     name: Validate runner workflow security contract
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - name: Checkout pull request snapshot
+      - name: Checkout workflow snapshot
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
