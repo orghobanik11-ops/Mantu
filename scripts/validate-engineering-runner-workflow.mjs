@@ -169,6 +169,11 @@ if (!stagingConfig.includes('NEON_FILES_FUNCTION_URL = "https://br-ancient-bread
   throw new Error("staging_worker_must_use_staging_neon_storage_branch");
 }
 
+const productionDeployWorkflow = readFileSync(".github/workflows/deploy-worker.yml", "utf8");
+if (!productionDeployWorkflow.includes("vars.MANTU_PRODUCTION_DEPLOY_ENABLED == 'true'")) {
+  throw new Error("production_deployment_must_require_explicit_opt_in");
+}
+
 const migrationPath = "packages/learning-core/migrations/011_engineering_runner_sessions.sql";
 const migration = readFileSync(migrationPath, "utf8");
 const requiredMigration = [
