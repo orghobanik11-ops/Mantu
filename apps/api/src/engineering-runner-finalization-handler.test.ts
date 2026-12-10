@@ -128,4 +128,39 @@ describe("OIDC runner session finalization", () => {
     expect(d.completeFinalization).not.toHaveBeenCalled();
   });
 
+  it("re-enqueues the idempotent review handoff when a concurrent finalizer already verified the session", async () => {
+    const d = deps();
+    const manifest = artifacts().map(({ attestationId, objectKey, sha256, sizeBytes, command }) => ({
+      attestationId, objectKey, sha256, sizeBytes, command,
+    }));
+    const bundleSha256 = createHash("sha256").update(JSON.stringify(manifest)).digest("hex");
+    const verifiedSession = {
+      ...session,
+      status: "verified",
+      evidence_bundle_sha256: bundleSha256,
+      signed_attestations: Array.from({ length: ENGINEERING_REQUIRED_RUNNER_COMMANDS.length }, () => ({
+        payload: {}, signature: "sig",
+      })),
+    };
+    d.beginFinalization = vi.fn(async () => ({ alreadyVerified: true, finalizeJti: identity.jti })) as any;
+    d.loadSession = vi.fn()
+      .mockResolvedValueOnce({ session, task, patchCheckpoint: {} })
+      .mockResolvedValueOnce({ session: verifiedSession, task, patchCheckpoint: {} }) as any;
+
+    const response = await handleEngineeringRunnerSessionFinalization(makeRequest(), d as any);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "verified",
+      review_queued: true,
+      attestation_count: ENGINEERING_REQUIRED_RUNNER_COMMANDS.length,
+    });
+    expect(d.completionQueue.send).toHaveBeenCalledTimes(1);
+    expect(d.completionQueue.send).toHaveBeenCalledWith(expect.objectContaining({
+      stage: "runner-completed",
+      run_id: runId,
+      task_id: taskId,
+      outbox_id: String(identity.runId),
+    }));
+  });
+
 });
