@@ -1,6 +1,6 @@
 # Phase 3.0 — Baseline inventory, ownership matrix, and threat model
 
-Status: source and staging audit refreshed on 2026-12-10 at branch head `0bf284ec8ed4d7cb675d22a75866e868324e0024`. Mantu CI #4195 and Engineering Runner #344 passed. Runner #344 passed the workflow security contract and full validation in a pinned `--network=none` container, including offline dependency rebuild and full regression. The dashboard exposes durable audit activity, provider usage, evidence summaries, reviewer verdicts, checkpoint state, and GitHub runner-log links. The Phase 3 Worker, queue, and Neon evidence Function are provisioned; migrations 013/014 are applied to `phase3-staging`. Runtime consumer/dispatch flags remain disabled, and trusted live E2E is not yet proven.
+Status: source and staging audit refreshed on 2026-12-10 at branch head `c0bf2e35ff38447c3ed4f32760f0597ed2a1d004`. Mantu CI #4201/#4202 and Engineering Runner #350/#351 passed. Runner #344 passed the workflow security contract and full validation in a pinned `--network=none` container, including offline dependency rebuild and full regression. The dashboard exposes durable audit activity, provider usage, evidence summaries, reviewer verdicts, checkpoint state, and GitHub runner-log links. The Phase 3 Worker, queue, and Neon evidence Function are provisioned; migrations 013/014 are applied to `phase3-staging`. Runtime consumer/dispatch flags remain disabled, and trusted live E2E is not yet proven.
 
 ## Scope and method
 
