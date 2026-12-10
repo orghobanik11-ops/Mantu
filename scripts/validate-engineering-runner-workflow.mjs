@@ -234,7 +234,7 @@ for (const value of [
 ]) {
   if (!sessionStore.includes(value)) throw new Error(`engineering_runner_session_lease_fence_missing:${value}`);
 }
-if (!workerSource.includes("s.lease_token = t.lease_token")) {
+if (!workerSource.includes("active_session.lease_token = t.lease_token")) {
   throw new Error("engineering_runner_completion_lease_fence_missing");
 }
 
