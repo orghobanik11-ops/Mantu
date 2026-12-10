@@ -14,6 +14,12 @@ describe("engineering dispatch safety gate", () => {
     expect(isEngineeringDispatchAllowed({ enabled: true, consumerWired: true, queueConfigured: true })).toBe(true);
   });
 
+  it("blocks dispatch when the consumer is wired but explicitly disabled", () => {
+    const input = { enabled: true, consumerWired: true, consumerEnabled: false, queueConfigured: true };
+    expect(isEngineeringDispatchAllowed(input)).toBe(false);
+    expect(engineeringDispatchGateStatus(input)).toBe("blocked_consumer_disabled");
+  });
+
   it("reports why dispatch is unavailable", () => {
     expect(engineeringDispatchGateStatus({ enabled: false, consumerWired: true, queueConfigured: true })).toBe("disabled");
     expect(engineeringDispatchGateStatus({ enabled: true, consumerWired: true, queueConfigured: false })).toBe("blocked_queue_missing");
