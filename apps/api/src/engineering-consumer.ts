@@ -126,6 +126,10 @@ export async function consumeEngineeringQueueMessage(
     return { status: "duplicate" };
   }
 
+  const retryOptions = envelope.stage === "runner-completed"
+    ? { stage: "runner-completed" as const, outboxId: envelope.outbox_id }
+    : { stage: "execute" as const };
+
   const context: EngineeringExecutionContext = {
     task,
     stage: envelope.stage ?? "execute",
@@ -171,6 +175,7 @@ export async function consumeEngineeringQueueMessage(
         task,
         safeFailureCode(error),
         retryDelay(task.attempts),
+        retryOptions,
       );
       if (transition === null) {
         // The lease may have expired before the fenced retry update. Preserve
@@ -193,7 +198,7 @@ export async function consumeEngineeringQueueMessage(
   if (execution.awaitingRunner === true) {
     if (execution.commitSha !== undefined || execution.result.runner_dispatched !== true) {
       try {
-        const transition = await retryEngineeringTask(sql, task, "engineering_runner_dispatch_result_invalid", retryDelay(task.attempts));
+        const transition = await retryEngineeringTask(sql, task, "engineering_runner_dispatch_result_invalid", retryDelay(task.attempts), retryOptions);
         if (transition === null) {
           message.retry({ delaySeconds: 30 });
           return { status: "stale_lease" };
