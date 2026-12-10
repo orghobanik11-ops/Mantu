@@ -1,6 +1,6 @@
 # Phase 3.0 — Baseline inventory, ownership matrix, and threat model
 
-Status: implementation audit completed against `main` and the Phase 3 branch as of 2026-12-09. This document records source-level findings; it does not claim that the live queue consumer or runner is deployed.
+Status: source audit refreshed on 2026-12-10. The Phase 3 queue consumer, executor, GitHub Actions runner, OIDC endpoints, and evidence path are wired in source; the staging Worker, queue consumer binding, and Neon evidence Function are provisioned. Runtime consumer/dispatch flags remain disabled, and trusted live E2E is not yet proven. This document distinguishes deployed infrastructure from unverified runtime behavior.
 
 ## Scope and method
 
@@ -12,15 +12,15 @@ Reviewed the repository tree, API Worker routes and environment contract, Wrangl
 |---|---|---|
 | Owner-scoped run/task API and dashboard | `apps/api/src/index.ts`, `apps/web/app/engineering/page.tsx`, migrations 002–008 | Implemented primitives and UI |
 | Durable task plan/outbox | `engineering-worker.ts`, `engineering-dispatcher.ts`, migration 002 and 008 | Implemented; dispatch feature-flagged |
-| Queue claim, lease, checkpoint, retry and metering | `engineering-worker.ts`, `engineering-consumer.ts` | Consumer core implemented; no live executor wired |
+| Queue claim, lease, checkpoint, retry and metering | `engineering-worker.ts`, `engineering-consumer.ts`, `index.ts` | Consumer and reviewed executor wired in source; staging queue is attached; runtime flags remain disabled |
 | Recovery and budget/dependency reconciliation | `engineering-recovery.ts`, `engineering-run-reconciliation.ts`, `engineering-dependency-propagation.ts` | Scheduled maintenance wired in Worker |
 | Runner evidence schema and Ed25519 verification | `engineering-runner-attestation.ts`, `engineering-runner-attestation-store.ts` | Verification primitives and persistence tests |
-| Artifact manifest/read/upload/capability | `engineering-runner-artifact*.ts`, `engineering-runner-upload*.ts`, `engineering-runner-neon-storage.ts`, `apps/storage-function/src/engineering-evidence.mjs` | Worker routes and bounded Neon private-storage adapter/gateway implemented; service token and staging runtime verification remain open |
+| Artifact manifest/read/upload/capability | `engineering-runner-artifact*.ts`, `engineering-runner-upload*.ts`, `engineering-runner-neon-storage.ts`, `apps/storage-function/src/engineering-evidence.mjs` | Worker routes and bounded Neon private-storage gateway are implemented; Phase 3 staging Function is deployed; secret values require owner rotation and live PUT/GET verification remains open |
 | Independent reviewer gate | `engineering-review-gate.ts`, `engineering-review-provider.ts`, `engineering-review-store.ts`, `engineering-review-executor.ts` | Two-reviewer primitives and durable persistence |
-| GitHub branch-only patch commit | `engineering-patch-policy.ts`, `engineering-github-executor.ts`, `engineering-github-adapter.ts` | Source primitives; live scoped GitHub App identity not wired |
-| Queue consumer handler | `apps/api/src/index.ts` | Explicitly fail-closed; `ENGINEERING_CONSUMER_WIRED = false`; messages retry |
+| GitHub branch-only patch commit | `engineering-patch-policy.ts`, `engineering-github-executor.ts`, `engineering-github-adapter.ts`, `engineering-github-app.ts` | Scoped GitHub App token minting and branch-only executor are wired; App is installed on this repository; Actions read/write permission and live E2E remain pending |
+| Queue consumer handler | `apps/api/src/index.ts`, `engineering-consumer-config.ts` | `ENGINEERING_CONSUMER_WIRED = true`; staging queue binding is attached; `ENGINEERING_CONSUMER_ENABLED=false` keeps execution fail-closed |
 | Outbox dispatcher | `apps/api/src/index.ts`, `engineering-dispatcher.ts` | Cron maintenance invokes only when dispatch gate allows; gate remains closed |
-| Runner orchestration | `.github/workflows/engineering-runner.yml` on Phase 3 branch | Manual-dispatch validation slice only; not connected to Worker queue |
+| Runner orchestration | `.github/workflows/engineering-runner.yml`, `engineering-runner-dispatch.ts`, `engineering-github-app.ts` | Worker-to-GitHub workflow dispatch and OIDC claim/finalization paths are wired in source; trusted live dispatch remains unverified |
 | Notifications and operational visibility | Engineering API/dashboard and audit events | Run lifecycle exists; durable event notifications/reconciliation UI remain to verify/implement |
 
 ## Route, queue, credential, and data ownership matrix
@@ -30,12 +30,12 @@ Reviewed the repository tree, API Worker routes and environment contract, Wrangl
 | Authenticated Engineering run/task API | Authenticated owner; DB checks owner ID | Existing user session/JWT verification in API | Owner-scoped |
 | `POST /engineering/runner/artifacts/capability` | Trusted runner-control caller; DB verifies owner/run/task/live lease | `ENGINEERING_RUNNER_CONTROL_SECRET` authenticates caller; Worker-only `ENGINEERING_UPLOAD_HMAC_SECRET` signs one-object capability | Returns 503 until DB and secrets configured |
 | `PUT /engineering/runner/artifacts` | One pending manifest under live lease | Short-lived HMAC capability binds owner/run/task/lease/attestation/key/digest/size; HMAC secret remains Worker-side | Returns 503 until DB, R2 binding and HMAC secret configured |
-| `mantu-engineering` queue | Queue message is an identifier envelope only; DB remains authority | Cloudflare Queue binding; no authority from message fields alone | Producer binding exists; no consumer binding in Wrangler; Worker retries messages fail-closed |
-| Scheduled dispatcher/reconciler | Worker cron; durable Neon rows are authoritative | Worker-side `LEARNING_DATABASE_URL`; queue producer binding | Dispatch flag false and consumer wiring false |
-| Runner workflow | GitHub Actions workflow and exact checked-out SHA | Current workflow grants only `contents: read`; checkout credentials disabled; no application/provider/database/cloud secrets | Manual dispatch only; CI has not exercised this workflow |
-| GitHub branch commit | Trusted API/control plane only | Requires scoped GitHub App installation token; must never enter model prompt or runner | Adapter exists; App token issuance and live execution not wired |
+| `mantu-staging-engineering` queue | Queue message is an identifier envelope only; DB remains authority | Cloudflare Queue binding; no authority from message fields alone | Staging producer/consumer and DLQ are provisioned; consumer and dispatch flags remain false |
+| Scheduled dispatcher/reconciler | Worker cron; durable Neon rows are authoritative | Worker-side `LEARNING_DATABASE_URL`; staging queue producer binding | Cron and queue wiring exist; dispatch flag false, consumer flag false |
+| Runner workflow | GitHub Actions workflow and exact checked-out SHA | Validation job is secretless and read-only; OIDC permission is limited to trusted claim/upload jobs; checkout credentials disabled | Manual dispatch workflow exists; PR CI validates the secretless path, but trusted OIDC live E2E is unverified |
+| GitHub branch commit | Trusted API/control plane only | Short-lived scoped GitHub App installation token; never enters model prompt or runner | App and token minting are wired; Actions permission and trusted branch-commit E2E remain pending |
 | Reviewer persistence | Lease-fenced DB writes for exact base SHA + patch digest | Provider credentials stay in trusted Worker; usage recorded under lease | Unit-tested primitives; full live orchestration not verified |
-| Evidence store | Existing private Neon `mantu-files` bucket via `mantufiles` Neon Function; Neon manifest is durable index | Worker-only service token and HMAC; Neon Function keeps S3 credentials; artifact content is untrusted until independently read/hash-checked | Gateway and adapter implemented on Phase 3 branch; staging service token and runtime verification not configured |
+| Evidence store | Existing private Neon `mantu-files` bucket via `mantufiles` Neon Function; Neon manifest is durable index | Worker-only service token and HMAC; Neon Function keeps S3 credentials; artifact content is untrusted until independently read/hash-checked | Phase 3 staging Function is deployed and Worker bindings exist; owner must rotate secrets and live upload/read/hash verification remains open |
 
 ## Verified safety invariants and limits
 
