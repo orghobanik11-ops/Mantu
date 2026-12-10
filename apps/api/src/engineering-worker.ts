@@ -422,12 +422,32 @@ export async function completeEngineeringTask(
   return rows.length > 0;
 }
 /** Releases a failed task with bounded delay and creates its next idempotent outbox event. */
+export type EngineeringRetryOptions = {
+  stage?: "execute" | "runner-completed";
+  outboxId?: string;
+};
+
+/** Releases a failed task with bounded delay and preserves the runner-review stage when retrying review work. */
 export async function retryEngineeringTask(
-  sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, reason: string, delaySeconds = 30,
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">,
+  reason: string,
+  delaySeconds = 30,
+  options: EngineeringRetryOptions = {},
 ): Promise<"retry_wait" | "failed" | null> {
   validateLeaseIdentity(task);
-  if (typeof reason !== "string" || !reason.trim() || reason.length > 1000 || /[\u0000-\u001f\u007f]/.test(reason)) throw new Error("engineering_task_error_invalid");
+  if (typeof reason !== "string" || !reason.trim() || reason.length > 1000 || /[\\u0000-\\u001f\\u007f]/.test(reason)) throw new Error("engineering_task_error_invalid");
   if (!Number.isInteger(delaySeconds) || delaySeconds < 1 || delaySeconds > 1800) throw new Error("engineering_retry_delay_invalid");
+  const retryStage = options.stage ?? "execute";
+  if (retryStage !== "execute" && retryStage !== "runner-completed") throw new Error("engineering_retry_stage_invalid");
+  if (retryStage === "runner-completed") {
+    if (typeof options.outboxId !== "string" || !/^[1-9]\\d{0,19}$/.test(options.outboxId)) {
+      throw new Error("engineering_retry_outbox_id_invalid");
+    }
+  } else if (options.outboxId !== undefined) {
+    throw new Error("engineering_retry_outbox_id_invalid");
+  }
+  const retryOutboxId = options.outboxId ?? null;
   const rows = await sql`
     with candidate as materialized (
       select t.id, t.run_id, t.owner_user_id
@@ -457,8 +477,13 @@ export async function retryEngineeringTask(
     ),
     retry_outbox as (
       insert into learning.engineering_task_outbox (owner_user_id, run_id, task_id, idempotency_key, payload, next_attempt_at)
-      select owner_user_id, run_id, id, 'engineering:' || run_id::text || ':' || id::text || ':attempt:' || (attempts + 1)::text,
-        jsonb_build_object('owner_user_id', owner_user_id, 'run_id', run_id, 'task_id', id),
+      select owner_user_id, run_id, id,
+        'engineering:' || run_id::text || ':' || id::text || ':attempt:' || (attempts + 1)::text
+          || case when ${retryStage} = 'runner-completed' then ':review:' || ${retryOutboxId} else '' end,
+        jsonb_build_object('owner_user_id', owner_user_id, 'run_id', run_id, 'task_id', id)
+          || case when ${retryStage} = 'runner-completed'
+            then jsonb_build_object('stage', 'runner-completed', 'outbox_id', ${retryOutboxId})
+            else '{}'::jsonb end,
         now() + (${delaySeconds}::text || ' seconds')::interval
       from task_update where status = 'retry_wait'
       on conflict (idempotency_key) do nothing returning id
@@ -484,14 +509,14 @@ export async function retryEngineeringTask(
     audit as (
       insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
       select t.owner_user_id, 'engineering_worker', 'engineering_task.retry_scheduled', 'engineering_task', t.id::text,
-        jsonb_build_object('status', t.status, 'attempts', t.attempts, 'delay_seconds', ${delaySeconds})
+        jsonb_build_object('status', t.status, 'attempts', t.attempts, 'delay_seconds', ${delaySeconds},
+          'retry_stage', ${retryStage}, 'outbox_id', ${retryOutboxId})
       from task_update t returning id
     )
     select t.status from task_update t inner join run_update r on r.id = t.run_id where exists (select 1 from audit)
   `;
   return rows.length ? rows[0].status as "retry_wait" | "failed" : null;
 }
-
 
 export type EngineeringTaskSpecification = {
   title: string;
