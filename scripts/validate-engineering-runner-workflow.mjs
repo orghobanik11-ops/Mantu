@@ -13,13 +13,9 @@ const required = [
   "runs-on: ubuntu-24.04",
   "image: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844",
   "node --version",
-  "runner_host_label: \"ubuntu-24.04\"",
-  "runner_container_os: containerOs",
   "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
-  "actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4",
   "timeout-minutes: 10",
   "timeout-minutes: 3",
-  "retention-days: 1",
   "node --check apps/storage-function/src/index.mjs",
   "node --check apps/storage-function/src/engineering-evidence.mjs",
   "npm run typecheck --workspace @mantu/api",
@@ -28,7 +24,6 @@ const required = [
   "npm run typecheck --workspace @mantu/learning-core",
   "npm install --no-audit --no-fund",
   "npm test",
-  "Unsigned runner report",
   "runner-session-claim:",
   "environment:",
   "name: mantu-engineering-runner",
@@ -40,13 +35,19 @@ const required = [
   "node --test scripts/apply-engineering-runner-patch.node-test.mjs",
   "node .mantu-runner-tools/scripts/apply-engineering-runner-patch.mjs",
   "runner-evidence-upload:",
-  "actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0",
   "ENGINEERING_SESSION_ID",
   "/engineering/runner/artifacts/capability/oidc",
   "/engineering/runner/session/finalize",
   "attestation_count !== 7",
   "runner-evidence/",
   "actions: read",
+  "GITHUB_TOKEN: ${{ github.token }}",
+  "/actions/runs/",
+  "/jobs?per_page=100",
+  "Ephemeral task validation",
+  "validationJob.conclusion !== \"success\"",
+  "mantu-engineering-runner-upload",
+  "mantu-engineering-runner-upload\");
 ];
 for (const value of required) {
   if (!source.includes(value)) throw new Error(`engineering_runner_workflow_contract_missing:${value}`);
@@ -123,9 +124,11 @@ const validationJob = validationJobStart >= 0 && uploadJobStart > validationJobS
   ? source.slice(validationJobStart, uploadJobStart)
   : "";
 const uploadJob = uploadJobStart >= 0 ? source.slice(uploadJobStart) : "";
-const hasOidcEnvironment = (job) => job.includes("environment:\n      name: mantu-engineering-runner")
+const hasOidcEnvironment = (job, name) => job.includes("environment:\n      name: " + name)
   && job.includes("id-token: write");
-if (oidcPermissionCount !== 2 || !hasOidcEnvironment(claimJob) || !hasOidcEnvironment(uploadJob)
+if (oidcPermissionCount !== 2
+  || !hasOidcEnvironment(claimJob, "mantu-engineering-runner")
+  || !hasOidcEnvironment(uploadJob, "mantu-engineering-runner-upload")
   || source.slice(0, claimJobStart).includes("id-token: write")
   || validationJob.includes("id-token: write")) {
   throw new Error("engineering_runner_oidc_permission_must_be_scoped_to_trusted_control_jobs");
@@ -135,6 +138,9 @@ if (!claimJob.includes("ACTIONS_ID_TOKEN_REQUEST_URL") || !claimJob.includes("AC
   || !claimJob.includes("/engineering/runner/session/claim")
   || !uploadJob.includes("ACTIONS_ID_TOKEN_REQUEST_URL")
   || !uploadJob.includes("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+  || !uploadJob.includes('tokenUrl.searchParams.set("audience", "mantu-engineering-runner-upload")')
+  || !uploadJob.includes("GITHUB_TOKEN: ${{ github.token }}")
+  || !uploadJob.includes("/actions/runs/")
   || !uploadJob.includes("/engineering/runner/artifacts/capability/oidc")) {
   throw new Error("engineering_runner_oidc_exchange_or_upload_missing");
 }
