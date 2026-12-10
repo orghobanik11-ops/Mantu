@@ -216,7 +216,8 @@ jobs:
 
       - name: Test task-scoped patch application
         id: patch_tests
-        run: "$RUNNER_TEMP/run-engineering-offline.sh" runner-patch-tests
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" runner-patch-tests
 
       - name: Apply only the claimed task patch set
         id: patch_apply
@@ -253,15 +254,18 @@ jobs:
 
       - name: Verify pinned Node toolchain
         id: toolchain
-        run: "$RUNNER_TEMP/run-engineering-offline.sh" toolchain
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" toolchain
 
       - name: Check storage function syntax
         id: storage_syntax
-        run: "$RUNNER_TEMP/run-engineering-offline.sh" storage-syntax
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" storage-syntax
 
       - name: Check private evidence gateway syntax
         id: evidence_syntax
-        run: "$RUNNER_TEMP/run-engineering-offline.sh" evidence-syntax
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" evidence-syntax
 
       - name: Install dependencies without running package scripts
         id: dependencies
@@ -269,31 +273,38 @@ jobs:
 
       - name: Rebuild dependency scripts without network
         id: dependency_scripts
-        run: "$RUNNER_TEMP/run-engineering-offline.sh" dependency-scripts
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" dependency-scripts
 
       - name: Build Neon private evidence function bundle
         id: neon_function_bundle
-        run: "$RUNNER_TEMP/run-engineering-offline.sh" neon-function-bundle
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" neon-function-bundle
 
       - name: Worker API typecheck
         id: typecheck
-        run: "$RUNNER_TEMP/run-engineering-offline.sh" api-typecheck
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" api-typecheck
 
       - name: Worker API build
         id: api_build
-        run: "$RUNNER_TEMP/run-engineering-offline.sh" api-build
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" api-build
 
       - name: Web application build
         id: web_build
-        run: "$RUNNER_TEMP/run-engineering-offline.sh" web-build
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" web-build
 
       - name: Learning core typecheck
         id: learning_typecheck
-        run: "$RUNNER_TEMP/run-engineering-offline.sh" learning-typecheck
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" learning-typecheck
 
       - name: Full regression suite
         id: full_tests
-        run: "$RUNNER_TEMP/run-engineering-offline.sh" full-regression
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" full-regression
 
       - name: Publish isolated Neon function bundle for manual staging promotion
         if: github.event_name == 'pull_request'
