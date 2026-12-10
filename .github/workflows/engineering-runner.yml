@@ -37,16 +37,23 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Checkout
+      - name: Checkout pull request snapshot
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Checkout trusted runner validation tools
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .mantu-runner-tools
+          persist-credentials: false
+          fetch-depth: 1
       - name: Parse workflow YAML
         run: npx --yes prettier@3.6.2 --parser yaml .github/workflows/engineering-runner.yml > /dev/null
-      - name: Verify security contract
-        run: node scripts/validate-engineering-runner-workflow.mjs
-      - name: Test task-scoped patch application
-        run: node --test scripts/apply-engineering-runner-patch.node-test.mjs
+      - name: Verify security contract with trusted tooling
+        run: node .mantu-runner-tools/scripts/validate-engineering-runner-workflow.mjs
+      - name: Test task-scoped patch application with trusted tooling
+        run: node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs
 
   runner-session-claim:
     if: github.event_name == 'workflow_dispatch'
@@ -122,8 +129,6 @@ jobs:
     if: always() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && needs.runner-session-claim.result == 'success'))
     name: Ephemeral task validation
     runs-on: ubuntu-24.04
-    container:
-      image: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
     timeout-minutes: 10
     steps:
       - name: Require trusted workflow ref
@@ -158,19 +163,60 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Set up pinned host Node for dependency download
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.5
+
       - name: Checkout trusted runner patch tooling
-        if: github.event_name == 'workflow_dispatch'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
           path: .mantu-runner-tools
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Pull pinned offline validation image
+        run: docker pull node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
+
+      - name: Prepare network-isolated validation command runner
+        env:
+          NODE_IMAGE: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
+        run: |
+          mkdir -p /tmp/mantu-neon-function
+          cat > "$RUNNER_TEMP/run-engineering-offline.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          command_id="${1:-}"
+          case "$command_id" in
+            toolchain) command='test "$(node --version)" = "v22.23.5"' ;;
+            runner-patch-tests) command='node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs' ;;
+            storage-syntax) command='node --check apps/storage-function/src/index.mjs' ;;
+            evidence-syntax) command='node --check apps/storage-function/src/engineering-evidence.mjs' ;;
+            dependency-scripts) command='npm rebuild --no-audit --no-fund' ;;
+            neon-function-bundle) command='bash scripts/build-neon-function.sh /tmp/mantu-neon-function && test -s /tmp/mantu-neon-function/function.zip && test -s /tmp/mantu-neon-function/index.mjs && node --check /tmp/mantu-neon-function/index.mjs && node --check /tmp/mantu-neon-function/bundle.cjs' ;;
+            api-typecheck) command='npm run typecheck --workspace @mantu/api' ;;
+            api-build) command='npm run build --workspace @mantu/api' ;;
+            web-build) command='npm run build --workspace @mantu/web' ;;
+            learning-typecheck) command='npm run typecheck --workspace @mantu/learning-core' ;;
+            full-regression) command='npm test' ;;
+            *) echo "Unknown offline validation command." >&2; exit 64 ;;
+          esac
+          docker run --network=none --rm \
+            --user "$(id -u):$(id -g)" \
+            --pids-limit 512 --memory 6g --cpus 2 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace" \
+            --mount "type=bind,src=/tmp/mantu-neon-function,dst=/tmp/mantu-neon-function" \
+            --workdir /workspace \
+            --env HOME=/tmp --env CI=true --env NEXT_TELEMETRY_DISABLED=1 \
+            "$NODE_IMAGE" bash -lc "$command"
+          SH
+          chmod 700 "$RUNNER_TEMP/run-engineering-offline.sh"
+
       - name: Test task-scoped patch application
         id: patch_tests
-        if: github.event_name == 'workflow_dispatch'
-        run: node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs
+        run: "$RUNNER_TEMP/run-engineering-offline.sh" runner-patch-tests
 
       - name: Apply only the claimed task patch set
         id: patch_apply
@@ -207,48 +253,47 @@ jobs:
 
       - name: Verify pinned Node toolchain
         id: toolchain
-        run: test "$(node --version)" = "v22.23.5"
+        run: "$RUNNER_TEMP/run-engineering-offline.sh" toolchain
 
       - name: Check storage function syntax
         id: storage_syntax
-        run: node --check apps/storage-function/src/index.mjs
+        run: "$RUNNER_TEMP/run-engineering-offline.sh" storage-syntax
 
       - name: Check private evidence gateway syntax
         id: evidence_syntax
-        run: node --check apps/storage-function/src/engineering-evidence.mjs
+        run: "$RUNNER_TEMP/run-engineering-offline.sh" evidence-syntax
 
-      - name: Install dependencies
+      - name: Install dependencies without running package scripts
         id: dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+
+      - name: Rebuild dependency scripts without network
+        id: dependency_scripts
+        run: "$RUNNER_TEMP/run-engineering-offline.sh" dependency-scripts
 
       - name: Build Neon private evidence function bundle
         id: neon_function_bundle
-        run: |
-          bash scripts/build-neon-function.sh /tmp/mantu-neon-function
-          test -s /tmp/mantu-neon-function/function.zip
-          test -s /tmp/mantu-neon-function/index.mjs
-          node --check /tmp/mantu-neon-function/index.mjs
-          node --check /tmp/mantu-neon-function/bundle.cjs
+        run: "$RUNNER_TEMP/run-engineering-offline.sh" neon-function-bundle
 
       - name: Worker API typecheck
         id: typecheck
-        run: npm run typecheck --workspace @mantu/api
+        run: "$RUNNER_TEMP/run-engineering-offline.sh" api-typecheck
 
       - name: Worker API build
         id: api_build
-        run: npm run build --workspace @mantu/api
+        run: "$RUNNER_TEMP/run-engineering-offline.sh" api-build
 
       - name: Web application build
         id: web_build
-        run: npm run build --workspace @mantu/web
+        run: "$RUNNER_TEMP/run-engineering-offline.sh" web-build
 
       - name: Learning core typecheck
         id: learning_typecheck
-        run: npm run typecheck --workspace @mantu/learning-core
+        run: "$RUNNER_TEMP/run-engineering-offline.sh" learning-typecheck
 
       - name: Full regression suite
         id: full_tests
-        run: npm test
+        run: "$RUNNER_TEMP/run-engineering-offline.sh" full-regression
 
       - name: Publish isolated Neon function bundle for manual staging promotion
         if: github.event_name == 'pull_request'
