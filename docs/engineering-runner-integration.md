@@ -123,3 +123,19 @@ Do not enable dispatch until every item is verified:
 Until all checks pass, keep the dispatch gate closed. A configured Queue binding alone is not proof that a consumer exists.
 
 - Read-only `EXPLAIN (FORMAT JSON)` planning of the propagation statement succeeded against the isolated Neon development branch. `ANALYZE` was not used, so no CTE updates or audit inserts were executed; this validates SQL parsing/planning only, not runtime locking or data behavior.
+
+
+## Latest verified staging acceptance — 2026-12-11
+
+Main CI run [48619913815](https://github.com/orghobanik11-ops/Mantu/actions/runs/48619913815), attempt 3, completed successfully on commit `be9941d2abf8d0afb22eac10bf4f36490d92cf06`. Evidence from the run:
+
+- Worker API typecheck/build, web build, Cloudflare compatibility checks, staging and production web build validation, and Neon file-function bundle build passed.
+- Staging API candidate deployment and readiness passed. The queue binding and evidence-storage readiness passed while engineering consumer and dispatch remained disabled.
+- Phase 1 and Phase 2 blocking regression suites passed; Phase 2 staging E2E passed.
+- Staging web Worker build, deployment, and verification passed.
+- Deployed Phase 1 API/Web smoke checks and Neon Auth/private-file owner-isolation E2E passed.
+- The non-blocking full suite passed: 77 test files, 1,203 tests.
+
+The staging Neon Auth trusted-origin allowlist now includes `https://mantu-web-staging.orghobanik11.workers.dev`. On the isolated `phase3-staging` branch only, `require_email_verification=false` is set so generated `example.com` E2E accounts can authenticate without an inbox. Production Auth settings were not changed.
+
+**Phase 3 live acceptance is still open.** This CI run did not execute the trusted `workflow_dispatch` OIDC claim/evidence/signature/reviewer/branch-commit path; the Phase 3-specific blocking test step is conditional on a `phase-3/**` branch event, and was skipped on this `main` push. The full Vitest suite did cover the engineering modules, but that is not a substitute for live runner acceptance or the dedicated patch-helper Node test. Keep `ENGINEERING_CONSUMER_ENABLED=false` and `ENGINEERING_DISPATCH_ENABLED=false` until the GitHub App Actions write permission and coordinated secret rotation are verified, then complete the staging-only live acceptance and failure matrix.
