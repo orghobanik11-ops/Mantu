@@ -212,6 +212,32 @@ if (!workerSource.includes("leaseSeconds > 1800")
   throw new Error("engineering_runner_lease_window_contract_missing");
 }
 
+const leaseMigrationPath = "packages/learning-core/migrations/014_engineering_runner_lease_binding.sql";
+const leaseMigration = readFileSync(leaseMigrationPath, "utf8");
+for (const value of [
+  "ADD COLUMN IF NOT EXISTS lease_token uuid",
+  "engineering_runner_sessions_lease_token_required",
+  "CHECK (lease_token IS NOT NULL) NOT VALID",
+  "engineering_runner_sessions_lease_idx",
+]) {
+  if (!leaseMigration.includes(value)) throw new Error(`engineering_runner_lease_migration_contract_missing:${value}`);
+}
+if (!leaseMigration.startsWith("BEGIN;\\n") || !leaseMigration.endsWith("COMMIT;\\n")
+  || (leaseMigration.match(/^COMMIT;$/gm) ?? []).length !== 1) {
+  throw new Error("engineering_runner_lease_migration_sql_structure_invalid");
+}
+const sessionStore = readFileSync("apps/api/src/engineering-runner-session-store.ts", "utf8");
+for (const value of [
+  "s.lease_token = t.lease_token",
+  "t.lease_token = s.lease_token",
+  "lease_token, github_run_id",
+]) {
+  if (!sessionStore.includes(value)) throw new Error(`engineering_runner_session_lease_fence_missing:${value}`);
+}
+if (!workerSource.includes("s.lease_token = t.lease_token")) {
+  throw new Error("engineering_runner_completion_lease_fence_missing");
+}
+
 const signedMigrationPath = "packages/learning-core/migrations/012_engineering_runner_signed_attestations.sql";
 const signedMigration = readFileSync(signedMigrationPath, "utf8");
 const requiredSignedMigration = [
