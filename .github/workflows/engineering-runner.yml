@@ -221,6 +221,15 @@ jobs:
         id: dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Build Neon private evidence function bundle
+        id: neon_function_bundle
+        run: |
+          bash scripts/build-neon-function.sh /tmp/mantu-neon-function
+          test -s /tmp/mantu-neon-function/function.zip
+          test -s /tmp/mantu-neon-function/index.mjs
+          node --check /tmp/mantu-neon-function/index.mjs
+          node --check /tmp/mantu-neon-function/bundle.cjs
+
       - name: Worker API typecheck
         id: typecheck
         run: npm run typecheck --workspace @mantu/api
@@ -240,6 +249,15 @@ jobs:
       - name: Full regression suite
         id: full_tests
         run: npm test
+
+      - name: Publish isolated Neon function bundle for manual staging promotion
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mantu-neon-function-${{ github.sha }}
+          path: /tmp/mantu-neon-function/function.zip
+          if-no-files-found: error
+          retention-days: 1
 
   runner-evidence-upload:
     needs: [runner-session-claim, isolated-validation]
