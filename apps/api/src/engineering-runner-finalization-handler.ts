@@ -197,17 +197,23 @@ export async function handleEngineeringRunnerSessionFinalization(
         evidence = parsed as Record<string, unknown>;
       } catch { return json({ error: "runner_finalization_evidence_json_invalid" }, 400); }
       const expectedFields = ["base_head_sha", "command", "completed_at", "exit_code", "node_version", "run_id", "runner_container_image", "schema_version", "started_at", "task_id"];
+      const startedAtMs = Date.parse(typeof evidence.started_at === "string" ? evidence.started_at : "");
+      const completedAtMs = Date.parse(typeof evidence.completed_at === "string" ? evidence.completed_at : "");
+      const verificationNowMs = dependencies.nowMs ?? Date.now();
       if (Object.keys(evidence).sort().join(",") !== expectedFields.sort().join(",")
         || evidence.schema_version !== 1 || evidence.run_id !== body.runId || evidence.task_id !== body.taskId
         || evidence.base_head_sha !== context.session.base_head_sha
         || evidence.command !== artifact.command || evidence.exit_code !== 0
-        || typeof evidence.runner_container_image !== "string" || typeof evidence.node_version !== "string"
-        || typeof evidence.completed_at !== "string" || !Number.isFinite(Date.parse(evidence.completed_at))) {
+        || evidence.runner_container_image !== "node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844"
+        || evidence.node_version !== "v22.23.5"
+        || !Number.isFinite(startedAtMs) || !Number.isFinite(completedAtMs)
+        || new Date(startedAtMs).toISOString() !== evidence.started_at
+        || new Date(completedAtMs).toISOString() !== evidence.completed_at
+        || completedAtMs < startedAtMs || completedAtMs > verificationNowMs + 60_000) {
         return json({ error: "runner_finalization_evidence_context_invalid" }, 400);
       }
-      const evidenceIssuedAt = new Date(Date.parse(evidence.completed_at)).toISOString();
-      const evidenceExpiresAt = new Date(Date.parse(evidenceIssuedAt) + 15 * 60_000).toISOString();
-      const verificationNowMs = dependencies.nowMs ?? Date.now();
+      const evidenceIssuedAt = new Date(completedAtMs).toISOString();
+      const evidenceExpiresAt = new Date(completedAtMs + 15 * 60_000).toISOString();
       if (Date.parse(evidenceExpiresAt) <= verificationNowMs) return json({ error: "runner_finalization_evidence_expired" }, 409);
       const payload = {
         version: 1 as const,
