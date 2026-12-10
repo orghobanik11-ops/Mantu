@@ -470,7 +470,9 @@ export async function loadEngineeringRunnerSignedAttestations(
       AND s.status = 'verified'
       AND s.expires_at > now()
       AND t.lease_token = ${task.lease_token}::uuid
-      AND s.lease_token = ${task.lease_token}::uuid
+      AND s.lease_token IS NOT NULL
+      AND s.base_head_sha = t.checkpoint->'runnerPatch'->>'baseHeadSha'
+      AND s.patch_sha256 = t.checkpoint->'runnerPatch'->>'patchSha256'
       AND t.lease_expires_at > now()
       AND t.status IN ('implementing', 'testing', 'reviewing')
       AND r.status = 'running'
