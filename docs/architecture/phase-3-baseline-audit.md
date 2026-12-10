@@ -1,6 +1,6 @@
 # Phase 3.0 — Baseline inventory, ownership matrix, and threat model
 
-Status: source and staging audit refreshed on 2026-12-10 at commit `348176878110e4f2b778e0bb1d5c9b1ab1681701`. CI push #4155, PR #4156, and runner validation #314 passed. The dashboard exposes durable audit activity, provider usage, evidence summaries, reviewer verdicts, checkpoint state, and GitHub runner-log links. The Phase 3 Worker, queue, and Neon evidence Function are provisioned; migrations 013/014 are applied to `phase3-staging`. Runtime consumer/dispatch flags remain disabled, and trusted live E2E is not yet proven.
+Status: source and staging audit refreshed on 2026-12-10 at branch head `0bf284ec8ed4d7cb675d22a75866e868324e0024`. Mantu CI #4195 and Engineering Runner #344 passed. Runner #344 passed the workflow security contract and full validation in a pinned `--network=none` container, including offline dependency rebuild and full regression. The dashboard exposes durable audit activity, provider usage, evidence summaries, reviewer verdicts, checkpoint state, and GitHub runner-log links. The Phase 3 Worker, queue, and Neon evidence Function are provisioned; migrations 013/014 are applied to `phase3-staging`. Runtime consumer/dispatch flags remain disabled, and trusted live E2E is not yet proven.
 
 ## Scope and method
 
@@ -21,6 +21,7 @@ Reviewed the repository tree, API Worker routes and environment contract, Wrangl
 | Queue consumer handler | `apps/api/src/index.ts`, `engineering-consumer-config.ts` | `ENGINEERING_CONSUMER_WIRED = true`; staging queue binding is attached; `ENGINEERING_CONSUMER_ENABLED=false` keeps execution fail-closed |
 | Outbox dispatcher | `apps/api/src/index.ts`, `engineering-dispatcher.ts` | Cron maintenance invokes only when dispatch gate allows; gate remains closed |
 | Runner orchestration | `.github/workflows/engineering-runner.yml`, `engineering-runner-dispatch.ts`, `engineering-github-app.ts` | Worker-to-GitHub workflow dispatch and OIDC claim/finalization paths are wired in source; trusted live dispatch remains unverified |
+| Runner validation isolation | `.github/workflows/engineering-runner.yml` | Pinned Node container | Dependency download uses `--ignore-scripts`; dependency rebuild, typechecks, builds, and regression tests run inside `--network=none`; OIDC claim/upload remain separate trusted jobs |
 | Notifications and operational visibility | `learning.ts`, Engineering dashboard, `audit_events` | Durable owner-scoped audit events are surfaced as notifications; latest recovery/reconciliation, provider usage, evidence, reviewer verdicts, and runner links are visible |
 
 ## Route, queue, credential, and data ownership matrix
