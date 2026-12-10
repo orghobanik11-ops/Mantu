@@ -113,7 +113,17 @@ export function parseEngineeringQueueEnvelope(value: unknown): EngineeringQueueE
     if (typeof row[key] !== "string" || !UUID_RE.test(row[key] as string)) throw new Error(`engineering_queue_${key}_invalid`);
   }
   if (typeof row.idempotency_key !== "string" || !row.idempotency_key.trim() || row.idempotency_key.length > 300 || /[\u0000-\u001f\u007f]/.test(row.idempotency_key)) throw new Error("engineering_queue_idempotency_key_invalid");
-  return { outbox_id: row.outbox_id, owner_user_id: row.owner_user_id as string, run_id: row.run_id as string, task_id: row.task_id as string, idempotency_key: row.idempotency_key };
+  if (row.stage !== undefined && row.stage !== "execute" && row.stage !== "runner-completed") {
+    throw new Error("engineering_queue_stage_invalid");
+  }
+  return {
+    outbox_id: row.outbox_id,
+    owner_user_id: row.owner_user_id as string,
+    run_id: row.run_id as string,
+    task_id: row.task_id as string,
+    idempotency_key: row.idempotency_key,
+    ...(row.stage === undefined ? {} : { stage: row.stage as "execute" | "runner-completed" }),
+  };
 }
 
 /** Atomically claims a ready task. Every later write must use the returned lease token. */
