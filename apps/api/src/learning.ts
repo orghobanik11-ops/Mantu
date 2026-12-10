@@ -196,7 +196,27 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
             )
             from learning.engineering_runner_artifacts evidence
             where evidence.owner_user_id = r.owner_user_id and evidence.run_id = r.id
-          ) as evidence_summary
+          ) as evidence_summary,
+          coalesce((
+            select json_agg(json_build_object(
+              'github_run_id', runner_session.github_run_id,
+              'github_run_attempt', runner_session.github_run_attempt,
+              'status', runner_session.status,
+              'created_at', runner_session.created_at,
+              'finalized_at', runner_session.finalized_at,
+              'evidence_count', runner_session.evidence_count
+            ) order by runner_session.created_at desc)
+            from (
+              select github_run_id::text as github_run_id, github_run_attempt, status,
+                created_at, finalized_at,
+                case when jsonb_typeof(signed_attestations) = 'array'
+                  then jsonb_array_length(signed_attestations) else 0 end as evidence_count
+              from learning.engineering_runner_sessions
+              where owner_user_id = r.owner_user_id and run_id = r.id
+              order by created_at desc
+              limit 5
+            ) runner_session
+          ), '[]'::json) as runner_sessions
         from learning.engineering_runs r
         where r.owner_user_id = ${ownerId}::uuid
         order by r.created_at desc
