@@ -286,3 +286,16 @@ Proposed activation sequence:
 7. The consumer reads only the manifest-selected object, enforces the 10 MiB limit, recomputes SHA-256 from the returned bytes, and compares the result with both the manifest and signed attestation before durable evidence insertion.
 
 R2 Bucket Lock strengthens storage-level retention but does not replace the manifest, access controls, signed attestations, byte-level hash verification, or audit trail. A successful API enablement check is not a substitute for the hosted conditional-write and lock acceptance tests. Until those tests pass and the owner approves the retention policy, keep the Engineering consumer and dispatcher disabled.
+
+
+### Latest implementation and CI verification (2026-12-10)
+
+- Task completion and retry operations are separate lease-fenced functions again. A failed `runner-completed` review retry preserves the original stage and GitHub run identity, so it does not accidentally dispatch implementation work again.
+- Runner patch object keys are bound to `patchObjectSha256` (the stored object's byte digest), not `patchSha256` (the canonical patch content digest).
+- Dispatch is fail-closed until the queue consumer is both configured and enabled. Readiness distinguishes `not_wired`, `disabled`, and `enabled`; a disabled consumer blocks dispatch.
+- Mantu CI run #4022 passed the blocking Phase 1, Phase 2, and Phase 3 regression suites, all Worker/Web/Neon Function builds, and the non-blocking full suite.
+- Mantu Engineering Runner run #259 passed the workflow security contract and ephemeral validation job. Its full regression suite passed 1,192 tests across 76 files. The GitHub OIDC claim and evidence-upload jobs were skipped because this was a pull-request event; a real `workflow_dispatch` claim/upload/finalization run remains untested.
+- The Phase 3 test script now allows the shell to expand its test-file glob. The built Neon Function artifact was inspected and contains root-level `index.mjs` and `package.json`, correcting the previous bundle-entrypoint packaging problem. It has not yet been deployed.
+- Live Cloudflare queue audit: production `mantu-engineering` has a producer but no consumer; staging `mantu-staging-engineering` has neither producer nor consumer; the referenced `mantu-staging-engineering-dlq` queue does not yet exist. The staging Worker has not been deployed with the current queue bindings.
+
+These CI results validate the branch's code and regression coverage, not live autonomous execution. Keep all execution flags disabled until the database branch, Worker/Neon secrets, GitHub App credentials, staging queue/DLQ bindings, and end-to-end OIDC/evidence/review flow are configured and verified.
