@@ -41,19 +41,16 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Checkout trusted runner validation tools
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: .mantu-runner-tools
-          persist-credentials: false
-          fetch-depth: 1
       - name: Parse workflow YAML
         run: npx --yes prettier@3.6.2 --parser yaml .github/workflows/engineering-runner.yml > /dev/null
-      - name: Verify security contract with trusted tooling
-        run: node .mantu-runner-tools/scripts/validate-engineering-runner-workflow.mjs
-      - name: Test task-scoped patch application with trusted tooling
-        run: node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs
+      - name: Pull pinned offline validation image
+        run: docker pull node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
+      - name: Verify security contract without network access
+        run: |
+          docker run --network=none --rm --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844 node scripts/validate-engineering-runner-workflow.mjs
+      - name: Test task-scoped patch application without network access
+        run: |
+          docker run --network=none --rm --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844 node --test scripts/apply-engineering-runner-patch.node-test.mjs
 
   runner-session-claim:
     if: github.event_name == 'workflow_dispatch'
@@ -213,6 +210,7 @@ jobs:
             "$NODE_IMAGE" bash -lc "$command"
           SH
           chmod 700 "$RUNNER_TEMP/run-engineering-offline.sh"
+          echo "NODE_IMAGE=$NODE_IMAGE" >> "$GITHUB_ENV"
 
       - name: Test task-scoped patch application
         id: patch_tests
