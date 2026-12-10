@@ -10,10 +10,10 @@ function hasCredential(env: Record<string, unknown>, pattern: RegExp): boolean {
 /**
  * Runtime prerequisites for the engineering queue consumer.
  *
- * Provider keys intentionally accept the numbered secret names supported by
- * providerEnv (for example GEMINI_API_KEY1 and OPEN_ROUTER_KEY1). Requiring
- * only the unsuffixed aliases silently disabled the consumer in Cloudflare,
- * where keys are stored as numbered secrets.
+ * Provider keys intentionally accept the numbered and legacy aliases supported
+ * by providerEnv (for example GEMINI_API_KEY1, OPEN_ROUTER_KEY1, Gemini_Api_Key,
+ * and OpenRouter_Api_Key). Requiring only one exact alias silently disabled the
+ * consumer when a valid provider key existed under another supported name.
  */
 export function isEngineeringConsumerConfigured(env: Record<string, unknown>): boolean {
   const requiredStrings = [
