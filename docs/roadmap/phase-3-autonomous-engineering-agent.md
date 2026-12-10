@@ -1,6 +1,8 @@
 # Phase 3 — Autonomous Engineering Agent
 
-Status: active implementation. Phase 3.0 source-level reconciliation, ownership matrix, and threat model are documented; the production/staging Neon storage branch mapping is corrected on this branch. Phase 3.1's secretless PR runner smoke test passed on commit `fae4ae92c111be77aa59a47aef36fab93b173a60` (68 test files, 1,139 tests; API typecheck/build, Web build, Learning Core typecheck, storage syntax, immutable runner image and workflow security contract all passed). The downloaded artifact's SHA-256 sidecar was independently recomputed and matched. OIDC claim verification, Worker-side Ed25519 signing primitives, immutable `runner-patches/` object storage, the task-bound runner session table (migration 011), and the OIDC claim endpoint are implemented on the Phase 3 branch. Migration 011 is applied only to the isolated Neon development branch `br-steep-mouse-bi1mcpar`. The Neon Function still needs redeployment for the new runner-object route; staging secrets, finalizer callback, signed attestation persistence, and a trusted workflow_dispatch remain open.
+Status (2026-12-10): Phase 3 source implementation is substantially wired across the owner-scoped queue consumer, isolated GitHub Actions runner, OIDC-bound task sessions, manifest-bound Neon evidence storage, Worker-side Ed25519 attestations, independent Gemini/OpenRouter review, and feature-branch-only GitHub commit/draft-PR path. The Cloudflare staging Worker, staging queue consumer, and Neon evidence Function are provisioned; dispatch and consumer flags remain disabled. The latest previously verified baseline commit `1eb3c6e810094a9a434f65b31501da395aa826c3` passed CI push, PR, and runner validation. Follow-up reliability fixes are being validated in CI before this roadmap is treated as final.
+
+**Only owner-controlled activation gates remain outside assistant execution:** grant the Mantu GitHub App Actions read/write permission; rotate the previously exposed evidence token, upload HMAC and matching Ed25519 key pair in Cloudflare/Neon; and explicitly authorize PR #10 merge after the final review. Until those are completed, the real OIDC → evidence → signing → independent review → branch commit E2E cannot be truthfully marked passed. No production merge, deployment, or autonomous execution is authorized.
 
 Base: `main` at `de5240de1d121313e210948b4475c17ec21120f6` (Phase 1 + Phase 2 baseline).
 
@@ -21,12 +23,12 @@ Already present on `main`:
 - Staging/CI regression coverage for these framework-neutral components.
 
 Still explicitly missing or unverified:
-- A trusted runner-to-Worker evidence callback and Worker-signed attestation; the current PR runner emits unsigned artifacts only.
-- Live Cloudflare Queue handler wired to the consumer and reviewed executor.
-- Worker-controlled trust configuration and a secure attestation-signing boundary.
-- Scoped GitHub App credentials and end-to-end branch-only executor wiring.
-- Live notifications and operational reconciliation visibility.
-- Full staging E2E proving the complete plan → queue → isolated execution → evidence → independent review → feature-branch commit → durable checkpoint flow.
+- Owner-approved GitHub App Actions read/write permission, required to dispatch the trusted workflow from the Worker.
+- Owner rotation of the previously exposed evidence service token, upload HMAC secret, and matching Ed25519 key pair; secret bindings exist but their write-only values cannot be independently verified in chat.
+- A trusted workflow_dispatch from `main` that completes the full OIDC claim, evidence upload/read/hash, Worker signature, durable attestation, independent review, and branch-only commit path on the isolated staging stack.
+- Live queue failure/recovery acceptance under duplicate delivery, lease expiry, provider outage, cancellation, pause, budget exhaustion, and dead-letter conditions.
+- Durable notifications and dashboard visibility for reconciliation outcomes, provider usage, evidence, reviewer verdicts, and checkpoints.
+- Final end-to-end staging acceptance and owner review of PR #10.
 
 ## Work plan and acceptance gates
 
@@ -42,19 +44,22 @@ Status: source-level inventory and threat model documented; staging/infrastructu
 Acceptance: source inventory, ownership matrix, threat model, and testable security invariants are recorded. Remaining gate: verify infrastructure-backed evidence storage and a signing boundary in staging; do not enable the consumer or dispatch flag before those are proven.
 
 ### Phase 3.1 — Isolated runner and evidence production
-1. Initial slice added: `.github/workflows/engineering-runner.yml` provides manual dispatch from the trusted `main` ref, validates run/task UUIDs, restricts the source ref to `main` or `mantu/engineering/<run-id>`, verifies the exact SHA is the current head of that ref, and runs the exact six-command validation allowlist required by the attestation verifier (dependency installation uses `npm install`, matching the repository CI because the repository currently has no `package-lock.json`) on an ephemeral GitHub-hosted Ubuntu runner. Pull requests run both a YAML/security-contract check and the same secretless ephemeral validation job against the PR head; PR artifacts are explicitly untrusted and cannot authorize commits. This workflow is not yet connected to the queue and does not accept arbitrary shell commands. Its JSON evidence report is explicitly unsigned and must not be trusted until the control plane verifies GitHub run identity/status and re-hashes retrieved artifact bytes.
+1. `.github/workflows/engineering-runner.yml` provides manual dispatch from the trusted `main` ref, validates run/task UUIDs, restricts the target to an exact `mantu/engineering/<run-id>` branch head, and runs the seven-command validation allowlist required by the attestation verifier on an ephemeral GitHub-hosted runner using a pinned Node container. Pull requests run a security-contract check and a separate secretless validation job; PR artifacts are untrusted and cannot authorize commits. The Worker-side dispatcher and queue consumer are wired to this workflow in source, but runtime flags remain off until owner gates and staging E2E pass.
 2. Pin the runner image by digest and record image/toolchain identity.
 3. For the GitHub-hosted runner MVP, outbound network cannot be default-denied; compensate by allowing only public repository snapshots and providing no provider, database, GitHub App or Cloudflare secrets. A later network-isolated sandbox must enforce default-deny egress.
 4. Load only the approved repository snapshot and validated patch; reject symlinks, path traversal, oversized files and incomplete Git trees.
 5. Execute the exact allowlisted CI commands separately with hard CPU, memory, process, disk, output and wall-time limits.
 6. The workflow uses `ubuntu-24.04` plus the immutable `node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844` container, and records the host label, container OS, Node and npm versions. It emits a bounded JSON command-outcome manifest plus SHA-256 sidecar and uploads it as a task-scoped artifact with one-day retention.
-7. A GitHub Actions OIDC verifier and tests are added. It binds the immutable owner/repository IDs, exact workflow path on `main`, environment, GitHub-hosted runner, allowed event, workflow/source SHA, run ID and attempt. It is not yet wired into a finalizer callback or replay store. The PR smoke test passed all six required commands and the sidecar digest matched the downloaded artifact. This remains unsigned transport only, not trusted evidence. A Neon private-storage gateway and Worker adapter now exist in source; the shared staging service token and live PUT/GET verification remain open.
+7. The GitHub Actions OIDC verifier is wired to the Worker claim and finalization endpoints. It binds immutable owner/repository IDs, exact workflow path on `main`, environment, GitHub-hosted runner, allowed event, workflow/source SHA, run ID and attempt. The Worker verifies task-scoped artifact bytes, SHA-256, runtime/command context, and persists Ed25519-signed attestations. PR validation remains secretless and is never trusted as production evidence. A Neon private-storage gateway and Worker adapter now exist in source; the shared staging service token and live PUT/GET verification remain open.
 7. Finalize the signing architecture. The signing key must not be readable by generated code, repository tests, dependencies or the sandbox's untrusted processes. If that cannot be demonstrated, keep runner attestations disabled.
 8. Add adversarial tests for command injection, network exfiltration, cross-task access, artifact substitution, replay, timeout, cancellation and sandbox cleanup.
 
-Acceptance: PR CI parsed the workflow and passed the secretless runner smoke test (run `48306812728`, 68 files / 1,139 tests). The artifact sidecar matched the independently recomputed manifest digest. A real workflow_dispatch from `main`, finalizer callback, task-bound evidence upload, trusted Worker-signed attestation persistence, failure/timeout paths, and adversarial cases remain unverified.
+Acceptance: the security-contract and ephemeral validation jobs pass in CI. The trusted workflow_dispatch, OIDC claim, task-bound upload, Neon read-back, Worker signature, and finalizer callback remain a live staging gate because the owner-controlled GitHub App permission and secret rotation are still pending.
 
 ### Phase 3.2 — Live queue-to-worker integration
+
+Implementation status: the Worker queue handler, durable consumer, executor, outbox dispatcher, retry/recovery paths, and staging queue bindings are wired in source and provisioned in staging. `ENGINEERING_CONSUMER_ENABLED` and `ENGINEERING_DISPATCH_ENABLED` remain false. Live duplicate-delivery, DLQ, lease-expiry, cancellation, pause, and budget-exhaustion acceptance is still pending.
+
 1. Wire the dedicated `mantu-engineering` queue handler to the existing lease-aware consumer.
 2. Validate queue envelopes against durable owner/run/task state; queue messages are identifiers only, never authority.
 3. Add lease renewal, pause/cancel checks, duplicate delivery handling and safe redelivery when persistence is unavailable.
@@ -65,6 +70,9 @@ Acceptance: PR CI parsed the workflow and passed the secretless runner smoke tes
 Acceptance: staging queue tests prove duplicate delivery is idempotent, stale leases cannot write, failed tasks retry only when transient, exhausted tasks dead-letter, and paused/cancelled/budget-exhausted runs do not dispatch.
 
 ### Phase 3.3 — Reviewed repository branch execution
+
+Implementation status: the branch-only executor, patch policy, durable two-provider review gate, attestation consumption, scoped GitHub App token minting, and draft-PR adapter are implemented. The Mantu Engineering Agent App is installed only on this repository with Contents read/write and Pull requests read/write; Actions read/write is the remaining owner permission. Live dispatch/commit acceptance has not been run.
+
 1. Create/use a narrowly scoped GitHub App installation for only the Mantu repository and minimum required permissions.
 2. Mint short-lived installation tokens restricted to the target repository and required permissions; never expose tokens to model prompts or sandbox processes.
 3. Connect the validated patch policy, complete Git tree validation, expected-head check and non-force branch update.
@@ -75,6 +83,9 @@ Acceptance: staging queue tests prove duplicate delivery is idempotent, stale le
 Acceptance: positive and adversarial tests prove only the exact reviewed patch can be committed to the dedicated feature branch; stale head, symlink, missing evidence, reviewer disagreement, replay and scope escalation are rejected.
 
 ### Phase 3.4 — Run operations and dashboard
+
+Implementation status: owner-scoped run/task APIs, pause/resume/cancel, budgets, attempts, task status, and audit/recovery primitives exist. The current dashboard copy has been corrected to reflect the disabled Phase 3 pipeline. Durable notifications and richer reconciliation/evidence/reviewer/checkpoint visibility remain implementation work.
+
 1. Surface current task, state, attempts, dependency blockers, budgets, provider usage, evidence, review verdict and last durable checkpoint.
 2. Add owner-scoped pause/resume/cancel controls and explicit approval prompts for any elevated action.
 3. Add durable notifications for blocked, failed, completed and approval-required runs.
@@ -84,6 +95,9 @@ Acceptance: positive and adversarial tests prove only the exact reviewed patch c
 Acceptance: UI and API tests verify owner isolation, lifecycle correctness, audit coverage, redaction and truthful status labels.
 
 ### Phase 3.5 — End-to-end staging acceptance and release review
+
+Implementation status: staging Worker, Queue/DLQ, Neon staging branch, and Neon evidence Function are provisioned. Trusted live E2E remains blocked on the owner-controlled GitHub App permission and secret rotation; no production configuration is enabled.
+
 1. Run unit tests, typechecks, builds, security/adversarial tests and database migration checks on an isolated Neon branch.
 2. Run full staging E2E from owner-created run through queue, sandbox, test evidence, independent review, branch commit and dashboard checkpoint.
 3. Test worker restart, queue redelivery, expired lease, provider outage, cost exhaustion, cancellation and artifact-store failure.
