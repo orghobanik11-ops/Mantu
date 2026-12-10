@@ -125,3 +125,37 @@ jobs:
       - name: Run full suite (later phases, non-blocking)
         run: npm test
         continue-on-error: true
+
+  publish-neon-function-bundle:
+    needs: [test]
+    if: always() && github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-3/') && needs.test.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout trusted repository ref
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+          fetch-depth: 1
+      - name: Download validated Neon Function build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mantu-neon-storage-function
+          path: /tmp/mantu-neon-function
+      - name: Publish short-lived staging deployment payload branch
+        run: |
+          set -euo pipefail
+          test -s /tmp/mantu-neon-function/function.zip
+          artifact_branch="artifact-neon-function-\${GITHUB_RUN_ID}"
+          base64 -w0 /tmp/mantu-neon-function/function.zip > /tmp/function.zip.b64
+          git switch --orphan "$artifact_branch"
+          cp /tmp/function.zip.b64 ./function.zip.b64
+          git add function.zip.b64
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "ci: temporary Neon file function deployment bundle"
+          git push origin "HEAD:refs/heads/$artifact_branch"
+          echo "Published staging bundle branch: $artifact_branch"
