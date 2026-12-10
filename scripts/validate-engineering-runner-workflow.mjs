@@ -222,7 +222,7 @@ for (const value of [
 ]) {
   if (!leaseMigration.includes(value)) throw new Error(`engineering_runner_lease_migration_contract_missing:${value}`);
 }
-if (!leaseMigration.startsWith("BEGIN;\\n") || !leaseMigration.endsWith("COMMIT;\\n")
+if (!leaseMigration.startsWith("BEGIN;\n") || !leaseMigration.endsWith("COMMIT;\n")
   || (leaseMigration.match(/^COMMIT;$/gm) ?? []).length !== 1) {
   throw new Error("engineering_runner_lease_migration_sql_structure_invalid");
 }
