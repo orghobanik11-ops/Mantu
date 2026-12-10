@@ -1,6 +1,6 @@
 # Phase 3 — Neon private evidence storage decision
 
-Status: implementation and unit tests added on `phase-3/autonomous-engineering-agent`; the function bundle is deployed to the isolated Neon development branch `br-steep-mouse-bi1mcpar` with a dev-only service token. The Phase 3 runner CI passed 67 test files / 1,132 tests. Staging credentials and live HTTP PUT/GET verification remain open; production was not changed.
+Status (2026-12-10): the private Neon Function gateway and Worker-side storage adapter are implemented and covered by regression tests on `phase-3/autonomous-engineering-agent`. The function bundle is deployed only to isolated Neon development branch `br-steep-mouse-bi1mcpar` with a dev-only service token. Latest successful runner validation #261 passed 76 test files / 1,192 tests, API typecheck/build, web build, and Learning Core typecheck. Live staging HTTP PUT/GET verification remains blocked: the `phase-1-staging` database branch has no `learning` schema, and the deployed staging Worker has no evidence service token or other Phase 3 secret bindings. Production was not changed.
 
 ## Decision
 
