@@ -66,7 +66,7 @@ export async function handleEngineeringRunnerOidcCapabilityRequest(
   const match = /^Bearer\s+([^\s]+)$/i.exec(authorization);
   if (!match) return json({ error: "oidc_token_required" }, 401);
   const verifyToken = dependencies.verifyToken ?? verifyEngineeringRunnerOidcToken;
-  const identity = await verifyToken(match[1]);
+  const identity = await verifyToken(match[1], { purpose: "upload" });
   if (!identity) return json({ error: "oidc_token_invalid" }, 401);
   if (!dependencies.uploadHmacSecret || dependencies.uploadHmacSecret.length < 32) {
     return json({ error: "upload_signing_not_configured" }, 503);
