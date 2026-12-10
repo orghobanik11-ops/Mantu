@@ -150,7 +150,7 @@ export default function EngineeringAgentPage() {
 
       <aside style={{ ...panel, borderColor: "rgba(220,170,90,.35)" }}>
         <strong style={{ fontSize: 13 }}>Execution boundary</strong>
-        <p style={{ fontSize: 12, lineHeight: 1.6, opacity: .75, marginBottom: 0 }}>This release saves validated plans and ready tasks to a durable database outbox. The dedicated queue dispatcher, repository patch executor and independent runtime reviewer are not connected yet. Creating a run does not execute code or change the repository. Merge, production deployment and database promotion remain manual-approval-only.</p>
+        <p style={{ fontSize: 12, lineHeight: 1.6, opacity: .75, marginBottom: 0 }}>The queue consumer, isolated GitHub Actions runner, evidence verification, independent review and feature-branch commit pipeline are wired in the Phase 3 code. Staging dispatch and consumer flags remain disabled until the owner-controlled security gates and live end-to-end acceptance pass. Saving a run does not execute code while those gates are closed. Pull-request merge and production deployment remain manual-approval-only.</p>
       </aside>
 
       {error && <div role="alert" style={{ ...panel, color: "#ffaaa8" }}>{error}</div>}
