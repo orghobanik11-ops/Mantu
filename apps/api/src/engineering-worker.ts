@@ -216,7 +216,16 @@ export async function claimVerifiedEngineeringTaskForReview(
       AND t.owner_user_id = ${envelope.owner_user_id}::uuid
       AND (
         (t.status IN ('implementing', 'testing') AND t.lease_token IS NOT NULL
-          AND t.lease_expires_at > clock_timestamp())
+          AND t.lease_expires_at > clock_timestamp()
+          AND EXISTS (
+            SELECT 1 FROM learning.engineering_runner_sessions active_session
+            WHERE active_session.task_id = t.id AND active_session.run_id = t.run_id
+              AND active_session.owner_user_id = t.owner_user_id
+              AND active_session.github_run_id = ${envelope.outbox_id}::bigint
+              AND active_session.lease_token = t.lease_token
+              AND active_session.status = 'verified'
+              AND active_session.expires_at > clock_timestamp()
+          ))
         OR (t.status = 'retry_wait' AND t.lease_token IS NULL
           AND t.next_run_at <= clock_timestamp() AND t.attempts < t.max_attempts)
       )
@@ -225,7 +234,9 @@ export async function claimVerifiedEngineeringTaskForReview(
         SELECT 1 FROM learning.engineering_runner_sessions s
         WHERE s.task_id = t.id AND s.run_id = t.run_id AND s.owner_user_id = t.owner_user_id
           AND s.github_run_id = ${envelope.outbox_id}::bigint
-          AND s.lease_token = t.lease_token
+          AND s.lease_token IS NOT NULL
+          AND s.base_head_sha = t.checkpoint->'runnerPatch'->>'baseHeadSha'
+          AND s.patch_sha256 = t.checkpoint->'runnerPatch'->>'patchSha256'
           AND s.status = 'verified' AND s.expires_at > clock_timestamp()
           AND jsonb_typeof(s.signed_attestations) = 'array'
           AND jsonb_array_length(s.signed_attestations) = 7
