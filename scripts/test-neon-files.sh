@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-AUTH_BASE="https://ep-dry-tooth-bitrs33u.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth"
-FUNCTION_URL="https://br-wispy-truth-bifce53z-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech"
+AUTH_BASE="https://ep-nameless-glade-bi94yj4i.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth"
+FUNCTION_URL="https://br-ancient-bread-bixvpx2b-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech"
 ORIGIN="http://localhost:3000"
 TMP_DIR="$(mktemp -d)"
 JWT_A=""

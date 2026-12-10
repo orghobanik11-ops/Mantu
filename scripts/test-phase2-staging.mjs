@@ -1,5 +1,5 @@
 const apiUrl = new URL(process.env.MANTU_STAGING_API_URL ?? "https://mantu-staging.orghobanik11.workers.dev");
-const authBase = new URL(process.env.MANTU_STAGING_AUTH_URL ?? "https://ep-dry-tooth-bitrs33u.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/");
+const authBase = new URL(process.env.MANTU_STAGING_AUTH_URL ?? "https://ep-nameless-glade-bi94yj4i.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/");
 if (process.env.MANTU_STAGING_E2E_CONFIRM !== "YES") {
   throw new Error("Set MANTU_STAGING_E2E_CONFIRM=YES to create an isolated staging auth user and workflow.");
 }
