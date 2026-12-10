@@ -1,8 +1,10 @@
 # Phase 3 — Autonomous Engineering Agent
 
-Status (2026-12-10): Phase 3 source implementation is substantially wired across the owner-scoped queue consumer, isolated GitHub Actions runner, OIDC-bound task sessions, manifest-bound Neon evidence storage, Worker-side Ed25519 attestations, independent Gemini/OpenRouter review, and feature-branch-only GitHub commit/draft-PR path. The Cloudflare staging Worker, staging queue consumer, and Neon evidence Function are provisioned; dispatch and consumer flags remain disabled. The latest previously verified baseline commit `1eb3c6e810094a9a434f65b31501da395aa826c3` passed CI push, PR, and runner validation. Follow-up reliability fixes are being validated in CI before this roadmap is treated as final.
+Status (2026-12-10): Phase 3 source implementation and staging preparation are complete on commit `348176878110e4f2b778e0bb1d5c9b1ab1681701`. The queue consumer, isolated GitHub Actions runner, OIDC-bound lease sessions, manifest-bound Neon evidence storage, Worker-side Ed25519 attestations, independent Gemini/OpenRouter review, feature-branch-only GitHub commit/draft-PR path, durable activity feed, provider/evidence/review summaries, and runner-log links are wired. Reliability fixes cover concurrent finalization handoff, commit/checkpoint crash recovery, and exact task-lease fencing. CI push run #4155, PR run #4156, and runner validation run #314 all passed. The runner's trusted OIDC claim and evidence-upload jobs were intentionally skipped on the PR event, so live E2E is still unverified.
 
-**Only owner-controlled activation gates remain outside assistant execution:** grant the Mantu GitHub App Actions read/write permission; rotate the previously exposed evidence token, upload HMAC and matching Ed25519 key pair in Cloudflare/Neon; and explicitly authorize PR #10 merge after the final review. Until those are completed, the real OIDC → evidence → signing → independent review → branch commit E2E cannot be truthfully marked passed. No production merge, deployment, or autonomous execution is authorized.
+The `mantu-staging` Worker is deployed at 100%; the queue consumer binding is configured while both dispatch and consumer flags remain false. The isolated Neon `phase3-staging` branch has the 30-minute session TTL and lease-binding migrations (013 and 014) applied; no runner sessions existed when they were applied. The Neon evidence Function is deployed.
+
+**Only owner-controlled activation gates remain outside assistant execution:** grant the Mantu GitHub App Actions read/write permission; rotate the previously exposed evidence token, upload HMAC and matching Ed25519 key pair in Cloudflare/Neon; and explicitly authorize PR #10 merge after the final review. Once those are done, the assistant can run the trusted OIDC → evidence → signing → independent review → branch commit E2E and the queue/security failure matrix. No production merge, deployment, or autonomous execution is authorized.
 
 Base: `main` at `de5240de1d121313e210948b4475c17ec21120f6` (Phase 1 + Phase 2 baseline).
 
@@ -27,8 +29,7 @@ Still explicitly missing or unverified:
 - Owner rotation of the previously exposed evidence service token, upload HMAC secret, and matching Ed25519 key pair; secret bindings exist but their write-only values cannot be independently verified in chat.
 - A trusted workflow_dispatch from `main` that completes the full OIDC claim, evidence upload/read/hash, Worker signature, durable attestation, independent review, and branch-only commit path on the isolated staging stack.
 - Live queue failure/recovery acceptance under duplicate delivery, lease expiry, provider outage, cancellation, pause, budget exhaustion, and dead-letter conditions.
-- Durable notifications and dashboard visibility for reconciliation outcomes, provider usage, evidence, reviewer verdicts, and checkpoints.
-- Final end-to-end staging acceptance and owner review of PR #10.
+- Final end-to-end staging acceptance and owner review/merge of PR #10.
 
 ## Work plan and acceptance gates
 
@@ -84,7 +85,7 @@ Acceptance: positive and adversarial tests prove only the exact reviewed patch c
 
 ### Phase 3.4 — Run operations and dashboard
 
-Implementation status: owner-scoped run/task APIs, pause/resume/cancel, budgets, attempts, task status, and audit/recovery primitives exist. The current dashboard copy has been corrected to reflect the disabled Phase 3 pipeline. Durable notifications and richer reconciliation/evidence/reviewer/checkpoint visibility remain implementation work.
+Implementation status: owner-scoped run/task APIs, pause/resume/cancel, budgets, attempts, task status, and audit/recovery primitives exist. The dashboard now surfaces durable audit activity as notifications, latest reconciliation/recovery events, provider/model usage and cost, runner evidence counts/bytes, independent review verdicts, checkpoint indicators, and direct links to GitHub Actions runner logs. Raw runner logs remain retained by GitHub Actions rather than copied into the application database.
 
 1. Surface current task, state, attempts, dependency blockers, budgets, provider usage, evidence, review verdict and last durable checkpoint.
 2. Add owner-scoped pause/resume/cancel controls and explicit approval prompts for any elevated action.
@@ -96,7 +97,7 @@ Acceptance: UI and API tests verify owner isolation, lifecycle correctness, audi
 
 ### Phase 3.5 — End-to-end staging acceptance and release review
 
-Implementation status: staging Worker, Queue/DLQ, Neon staging branch, and Neon evidence Function are provisioned. Trusted live E2E remains blocked on the owner-controlled GitHub App permission and secret rotation; no production configuration is enabled.
+Implementation status: staging Worker, Queue/DLQ, Neon staging branch, and Neon evidence Function are provisioned. Neon session TTL and lease-binding migrations 013/014 are applied on `phase3-staging`. Trusted live E2E remains blocked on the owner-controlled GitHub App permission, secret rotation, and PR merge; no production configuration is enabled.
 
 1. Run unit tests, typechecks, builds, security/adversarial tests and database migration checks on an isolated Neon branch.
 2. Run full staging E2E from owner-created run through queue, sandbox, test evidence, independent review, branch commit and dashboard checkpoint.
