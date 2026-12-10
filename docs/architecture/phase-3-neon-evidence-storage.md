@@ -1,6 +1,6 @@
 # Phase 3 — Neon private evidence storage decision
 
-Status (2026-12-10): the private Neon Function gateway and Worker-side storage adapter are implemented and covered by regression tests on `phase-3/autonomous-engineering-agent`. The function bundle is deployed only to isolated Neon development branch `br-steep-mouse-bi1mcpar` with a dev-only service token. Latest successful runner validation #261 passed 76 test files / 1,192 tests, API typecheck/build, web build, and Learning Core typecheck. Live staging HTTP PUT/GET verification remains blocked: the `phase-1-staging` database branch has no `learning` schema, and the deployed staging Worker has no evidence service token or other Phase 3 secret bindings. Production was not changed.
+Status (2026-12-10): the private Neon Function gateway and Worker-side storage adapter are implemented and covered by regression tests. Runner validation #272 passed the workflow security contract, API typecheck/build, web build, Learning Core typecheck, the Neon function bundle build, and 1,196 tests across 77 files. The `phase-1-staging` database branch now has the additive base Learning schema plus migrations 002–008 and 011: 21 `learning` tables, runner sessions with signed attestations, and empty engineering run/task tables. The `mantu_app` role's read/insert/update/execute grants were verified. The `mantufiles` Function on staging is active deployment #6 but has no `ENGINEERING_EVIDENCE_SERVICE_TOKEN`; the Phase 3 dev Function's current deployment #1 failed to load because the uploaded ZIP had no root entrypoint. CI now builds a root `index.mjs`/`bundle.cjs` ZIP and retains it as an artifact, but no corrected Function deployment has yet been promoted. Live staging PUT/GET and OIDC acceptance remain blocked by missing staging Worker secrets and the GitHub App credentials. Production was not changed.
 
 ## Decision
 
@@ -32,7 +32,9 @@ Neon already hosts the database and a private, branch-scoped `mantu-files` bucke
 
 - The repository's Neon branch records identify `br-green-poetry-bif4ealm` as the default `main` branch and `br-wispy-truth-bifce53z` as the `phase-1-staging` branch.
 - The Phase 3 branch's `apps/api/wrangler.toml` maps the default Worker `NEON_FILES_FUNCTION_URL` to the `main` branch Function (`br-green-poetry-bif4ealm`) and the `staging` environment to the `phase-1-staging` Function (`br-wispy-truth-bifce53z`).
-- This is the intended source-configuration mapping only; it does not prove that either deployed Worker currently has the same runtime binding. Verify deployed Worker bindings before any staging activation. No deployment was performed by this documentation correction.
+- The `phase-1-staging` database now has the Learning/Engineering schema, but the deployed `mantu-staging` Worker still has no `LEARNING_DATABASE_URL`, Engineering Queue binding, or Phase 3 secret bindings. The `ENGINEERING_QUEUE_CONSUMER_CONFIGURED` and `ENGINEERING_CONSUMER_ENABLED` flags remain `false` by design until all secrets and live consumer wiring are verified.
+- The `phase3-engineering-dev` Function deployment currently has no active deployment; its latest attempt failed with `no entry point in bundle`. Runner CI #272 now validates the generated ZIP's root `index.mjs` and bundled `bundle.cjs` before publishing an artifact. A successful CI bundle build is not equivalent to a successful Neon Function deployment.
+- No production database schema or Worker deployment was changed.
 
 ## Secrets and release gate
 
