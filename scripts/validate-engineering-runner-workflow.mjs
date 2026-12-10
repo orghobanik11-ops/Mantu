@@ -38,7 +38,7 @@ const required = [
   "ENGINEERING_SESSION_ID",
   "/engineering/runner/artifacts/capability/oidc",
   "/engineering/runner/session/finalize",
-  "attestation_count !== 7",
+  "finalized.attestation_count !== requirements.length",
   "runner-evidence/",
   "actions: read",
   "GITHUB_TOKEN: ${{ github.token }}",
