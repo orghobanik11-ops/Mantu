@@ -306,7 +306,7 @@ export default {
           task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
           engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
           engineering_consumer: "not_wired",
-          engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED, queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
+          engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
           provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
         },
         provider_key_counts: providerStatus(providerEnv(env)),
@@ -341,7 +341,7 @@ export default {
         learning_queue: env.LEARNING_QUEUE ? "configured" : "not_configured",
         engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
         engineering_consumer: "not_wired",
-        engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED, queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
+        engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
         learning_database: env.LEARNING_DATABASE_URL ? "configured" : "not_configured",
         learning_source_allowlist: env.LEARNING_SOURCE_HOSTS?.trim() ? "configured" : "not_configured",
         provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
@@ -2352,7 +2352,7 @@ export default {
       await recoverExpiredEngineeringLeases(sql);
       await reconcileEngineeringRunBudgets(sql);
       await propagateEngineeringDependencyFailures(sql);
-      if (isEngineeringDispatchAllowed({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED, queueConfigured: Boolean(env.ENGINEERING_QUEUE) && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true" })) await processEngineeringOutbox(env);
+      if (isEngineeringDispatchAllowed({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) })) await processEngineeringOutbox(env);
     }
     if (env.LEARNING_AUTORUN_ENABLED !== "true" || !learningDatabaseUrl || !env.LEARNING_QUEUE) return;
     const { sql } = createDatabase(learningDatabaseUrl);
