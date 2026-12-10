@@ -191,7 +191,7 @@ The GitHub commit primitive now calls this verifier with the exact run/task/owne
 
 ## Isolated runner activation gate — 2026-12-03
 
-The runner workflow and OIDC-bound evidence upload path are implemented, but the end-to-end activation gate remains closed. The GitHub-hosted validation job is ephemeral, uses a pinned container, and receives no application, database, Cloudflare, provider, or OIDC credentials. It still has outbound network access, so it is not yet a default-deny network sandbox. Do not enable autonomous queue dispatch until the remaining isolation, storage, database migration, budget, and staging acceptance tests pass.
+The runner workflow and OIDC-bound evidence upload path are implemented, but the end-to-end activation gate remains closed. The GitHub-hosted validation job is ephemeral, uses a pinned container, receives no application/database/Cloudflare/provider secrets, has no `id-token: write`, and is limited to the workflow's read-only repository permission. It still has outbound network access, so it is not yet a default-deny network sandbox. Do not enable autonomous queue dispatch until the remaining isolation, storage, database migration, budget, and staging acceptance tests pass.
 
 ### Required runner contract
 
