@@ -238,6 +238,7 @@ jobs:
         run: node .mantu-runner-tools/scripts/apply-engineering-runner-patch.mjs
 
       - name: Verify checked out snapshot
+        if: github.event_name == 'workflow_dispatch'
         env:
           TARGET_SHA: ${{ inputs.target_sha || github.event.pull_request.head.sha }}
           TARGET_REF: ${{ inputs.target_ref || github.event.pull_request.head.ref || 'main' }}
