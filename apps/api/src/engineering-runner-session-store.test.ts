@@ -4,6 +4,7 @@ import {
   claimEngineeringRunnerSession,
   completeEngineeringRunnerSessionFinalization,
   loadEngineeringRunnerSessionForFinalization,
+  loadEngineeringRunnerSignedAttestations,
 } from "./engineering-runner-session-store.js";
 import type { VerifiedEngineeringRunnerIdentity } from "./engineering-runner-oidc.js";
 import { ENGINEERING_REQUIRED_RUNNER_COMMANDS } from "./engineering-runner-attestation.js";
@@ -143,6 +144,20 @@ describe("OIDC-bound engineering runner sessions", () => {
     expect(result.session.id).toBe(sessionId);
     expect(result.task.lease_token).toBe(leaseToken);
     expect(sql.mock.calls[0][0].join(" ")).toContain("s.lease_token = t.lease_token");
+  });
+
+  it("loads signed attestations only under the exact session lease", async () => {
+    const signed = ENGINEERING_REQUIRED_RUNNER_COMMANDS.map((command, index) => ({
+      payload: { command, attestationId: `66666666-6666-4666-8666-${String(index + 1).padStart(12, "0")}` },
+      signature: "trusted-signature",
+    }));
+    const sql = vi.fn(async () => [{ signed_attestations: signed }]) as any;
+    await expect(loadEngineeringRunnerSignedAttestations(sql, {
+      task_id: taskId, run_id: runId, owner_user_id: ownerUserId, lease_token: leaseToken,
+    })).resolves.toHaveLength(ENGINEERING_REQUIRED_RUNNER_COMMANDS.length);
+    const statement = sql.mock.calls[0][0].join(" ");
+    expect(statement).toContain("s.lease_token = ${task.lease_token}");
+    expect(statement).toContain("t.lease_token = ${task.lease_token}");
   });
 
   it("begins and completes finalization idempotently", async () => {
