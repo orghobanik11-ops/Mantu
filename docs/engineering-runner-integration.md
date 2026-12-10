@@ -1,5 +1,18 @@
 # Engineering Runner Integration and Enablement Gate
 
+## Current status — 2026-12-10
+
+This section supersedes older dated staging observations further below.
+
+- The Phase 3 Worker source has `ENGINEERING_CONSUMER_WIRED = true`; the Cloudflare `mantu-staging-engineering` queue and DLQ are provisioned, and the staging queue consumer is attached.
+- `mantu-staging` is deployed with the Phase 3 Worker code. The staging readiness check has passed for the Learning DB, Neon evidence storage, and queue binding. Both `ENGINEERING_CONSUMER_ENABLED` and `ENGINEERING_DISPATCH_ENABLED` remain false.
+- The `mantufiles` Neon Function is deployed on the isolated `phase3-staging` branch. Its URL and the Auth JWKS URL are configured on the staging Worker.
+- Required secret bindings exist, but their values are write-only and cannot be independently inspected. Because prior secret material was exposed in chat, the evidence service token, upload HMAC secret, and matching Ed25519 key pair must be rotated by the owner before trusted E2E. The replacement evidence token must match between the Worker and Neon Function.
+- The `Mantu Engineering Agent` GitHub App is installed only on `orghobanik11-ops/Mantu`; Contents read/write and Pull requests read/write are configured. Repository Actions read/write permission is still required for workflow dispatch.
+- CI and PR validation pass the secretless runner workflow/security contract, but PR events intentionally skip OIDC claim and evidence upload. No trusted workflow_dispatch → evidence → signature → review → branch-commit E2E has been run yet.
+
+**Owner-only actions remaining:** grant the App Actions read/write permission; rotate the listed secrets in Cloudflare/Neon; then authorize PR #10 merge after the final review. Until then, keep both runtime flags off and do not claim the live pipeline is accepted.
+
 ## Current safety state
 
 The Engineering Queue producer exists, but a reviewed isolated runner and a production queue consumer are not wired. The API therefore hard-codes `ENGINEERING_CONSUMER_WIRED = false`. Do not change this constant or set `ENGINEERING_DISPATCH_ENABLED=true` as a substitute for completing the integration.
