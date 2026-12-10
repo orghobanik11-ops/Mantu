@@ -46,6 +46,12 @@ const required = [
   "/jobs?per_page=100",
   "Ephemeral task validation",
   "validationJob.conclusion !== \"success\"",
+  "workflowRun.head_sha !== process.env.GITHUB_SHA",
+  "workflowRun.head_branch !== \"main\"",
+  "step.status !== \"completed\"",
+  "step.conclusion !== \"success\"",
+  "step.started_at",
+  "step.completed_at",
   "mantu-engineering-runner-upload",
 ];
 for (const value of required) {
@@ -142,6 +148,9 @@ if (!claimJob.includes("ACTIONS_ID_TOKEN_REQUEST_URL") || !claimJob.includes("AC
   || !uploadJob.includes("/actions/runs/")
   || !uploadJob.includes("/engineering/runner/artifacts/capability/oidc")) {
   throw new Error("engineering_runner_oidc_exchange_or_upload_missing");
+}
+if (validationJob.includes("continue-on-error")) {
+  throw new Error("engineering_runner_validation_steps_must_fail_closed");
 }
 const actionRefs = [...source.matchAll(/^\s*uses:\s*[^@\s]+@([^\s#]+).*$/gm)];
 if (actionRefs.length < 3 || actionRefs.some((match) => !/^[a-f0-9]{40}$/i.test(match[1]))) {
