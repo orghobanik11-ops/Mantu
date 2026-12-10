@@ -119,6 +119,7 @@ describe("OIDC runner session finalization", () => {
     const bytes = new TextEncoder().encode(JSON.stringify(evidence));
     first.bytes = bytes;
     first.sha256 = createHash("sha256").update(bytes).digest("hex");
+    first.sizeBytes = bytes.byteLength;
     d.artifactReader.readArtifact = vi.fn(async ({ attestationId }: { attestationId: string }) =>
       list.find(item => item.attestationId === attestationId)?.bytes ?? null);
     const manifest = list.map(({ bytes: _bytes, ...item }) => item);
