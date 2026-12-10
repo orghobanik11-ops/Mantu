@@ -186,6 +186,13 @@ if (!claimJob.includes("needs: [workflow-contract]")
   || !claimJob.includes("needs.workflow-contract.result == 'success'")) {
   throw new Error("engineering_runner_oidc_claim_must_wait_for_contract_validation");
 }
+const remoteHeadCheckStep = validationJob.slice(
+  validationJob.indexOf("      - name: Verify checked out snapshot"),
+  validationJob.indexOf("      - name: Verify pinned Node toolchain"),
+);
+if (!remoteHeadCheckStep.includes("if: github.event_name == 'workflow_dispatch'")) {
+  throw new Error("engineering_runner_remote_head_check_must_be_dispatch_only");
+}
 const actionRefs = [...source.matchAll(/^\s*uses:\s*[^@\s]+@([^\s#]+).*$/gm)];
 if (actionRefs.length < 3 || actionRefs.some((match) => !/^[a-f0-9]{40}$/i.test(match[1]))) {
   throw new Error("engineering_runner_actions_must_be_pinned_to_full_commit_sha");
