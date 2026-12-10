@@ -112,6 +112,7 @@ describe("GitHub Actions runner OIDC verification", () => {
     ["wrong workflow", { workflow_ref: "attacker/repo/.github/workflows/evil.yml@refs/heads/main" }],
     ["wrong workflow ref", { ref: "refs/heads/feature" }],
     ["pull request event", { event_name: "pull_request" }],
+    ["unconfigured scheduled event", { event_name: "schedule" }],
     ["wrong environment", { environment: "production" }],
     ["wrong runner", { runner_environment: "self-hosted" }],
     ["wrong subject", { sub: "repo:attacker/repo:environment:mantu-engineering-runner" }],
