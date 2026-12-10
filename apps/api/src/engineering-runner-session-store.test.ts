@@ -72,7 +72,7 @@ describe("OIDC-bound engineering runner sessions", () => {
     expect(result.patchSha256).toBe(patchSha256);
     expect(result.patchCheckpoint.patchObjectKey).toContain("runner-patches/");
     expect(sql).toHaveBeenCalledTimes(3);
-    expect(sql.mock.calls[1][0].join(" ")).toContain("interval '30 minutes'");
+    expect(sql.mock.calls[2][0].join(" ")).toContain("interval '30 minutes'");
   });
 
   it("rejects missing tasks, expired leases, and missing patch checkpoints", async () => {
