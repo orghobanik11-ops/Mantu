@@ -2,11 +2,12 @@ name: Build Neon File Function Release Bundle
 
 on:
   push:
-    branches: ["phase-1/**"]
+    branches: ["phase-1/**", "phase-3/**"]
     paths:
       - "apps/storage-function/**"
       - "scripts/build-neon-function.sh"
       - "package.json"
+      - ".github/workflows/build-neon-function-release.yml"
 
 permissions:
   contents: write
