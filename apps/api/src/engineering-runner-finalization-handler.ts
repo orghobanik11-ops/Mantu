@@ -130,7 +130,7 @@ export async function handleEngineeringRunnerSessionFinalization(
   const match = /^Bearer\s+([^\s]+)$/i.exec(authorization);
   if (!match) return json({ error: "oidc_token_required" }, 401);
   const verifyToken = dependencies.verifyToken ?? verifyEngineeringRunnerOidcToken;
-  const identity = await verifyToken(match[1]);
+  const identity = await verifyToken(match[1], { purpose: "upload" });
   if (!identity) return json({ error: "oidc_token_invalid" }, 401);
   if (!dependencies.completionQueue || !dependencies.completionQueueConfigured || !dependencies.reviewConsumerEnabled) {
     return json({ error: "engineering_review_queue_not_ready" }, 503);
