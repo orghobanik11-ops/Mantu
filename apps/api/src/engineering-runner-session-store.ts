@@ -179,7 +179,7 @@ export async function claimEngineeringRunnerSession(
       ${identity.runId}, ${identity.runAttempt},
       ${identity.repositoryId}, ${identity.workflowSha}, ${identity.sourceSha}, ${identity.jti},
       ${patchCheckpoint.baseHeadSha}, ${patchCheckpoint.patchSha256},
-      'claimed', LEAST(t.lease_expires_at, now() + interval '15 minutes')
+      'claimed', LEAST(t.lease_expires_at, now() + interval '30 minutes')
     FROM learning.engineering_tasks t
     JOIN learning.engineering_runs r
       ON r.id = t.run_id AND r.owner_user_id = t.owner_user_id
