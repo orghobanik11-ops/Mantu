@@ -12,6 +12,7 @@ export const ENGINEERING_REQUIRED_RUNNER_COMMANDS = [
   "npm run build --workspace @mantu/web",
   "npm run typecheck --workspace @mantu/learning-core",
   "npm test",
+  "node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs",
 ] as const;
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {

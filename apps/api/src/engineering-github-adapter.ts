@@ -51,13 +51,18 @@ type GitHubBranchResponse = {
   commit?: {
     sha?: string;
     commit?: { tree?: { sha?: string } };
+    parents?: Array<{ sha?: string }>;
   };
+};
+
+type GitHubCommitResponse = {
+  tree?: { sha?: string };
 };
 
 type GitHubTreeResponse = {
   sha?: string;
   truncated?: boolean;
-  tree?: Array<{ path?: string; mode?: string; type?: string; sha?: string }>;
+  tree?: Array<{ path?: string; mode?: string; type?: string; sha?: string; size?: number }>;
 };
 
 function assertSlug(value: string): void {
@@ -111,6 +116,34 @@ export function createEngineeringGitHubAdapter(
   }
 
   return {
+    async readDefaultBranchHead() {
+      const data = await request<GitHubBranchResponse>("GET", "/branches/main");
+      const commitSha = data.commit?.sha;
+      const treeSha = data.commit?.commit?.tree?.sha;
+      if (!commitSha || !SHA_PATTERN.test(commitSha) || !treeSha || !SHA_PATTERN.test(treeSha)) {
+        throw new Error("engineering_repository_default_branch_response_invalid");
+      }
+      return { commitSha, treeSha };
+    },
+
+    async readBlob(blobSha) {
+      if (!SHA_PATTERN.test(blobSha)) throw new Error("engineering_repository_blob_sha_invalid");
+      const data = await request<{ content?: string; encoding?: string }>(
+        "GET", `/git/blobs/${blobSha}`, undefined, 256 * 1024,
+      );
+      if (data.encoding !== "base64" || typeof data.content !== "string") {
+        throw new Error("engineering_repository_blob_response_invalid");
+      }
+      const binary = atob(data.content.replace(/\\s/g, ""));
+      if (binary.length > 128 * 1024) throw new Error("engineering_repository_blob_too_large");
+      const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      } catch {
+        throw new Error("engineering_repository_blob_not_utf8");
+      }
+    },
+
     async readBranchHead(branch) {
       if (!ENGINEERING_BRANCH_PATTERN.test(branch)) {
         throw new Error("engineering_repository_branch_not_allowed");
@@ -124,7 +157,18 @@ export function createEngineeringGitHubAdapter(
       if (!commitSha || !treeSha || !SHA_PATTERN.test(commitSha) || !SHA_PATTERN.test(treeSha)) {
         throw new Error("engineering_repository_head_invalid");
       }
-      return { commitSha, treeSha };
+      const parentSha = data.commit?.parents?.[0]?.sha;
+      return { commitSha, treeSha, ...(parentSha && SHA_PATTERN.test(parentSha) ? { parentSha } : {}) };
+    },
+
+    async readCommitTree(commitSha) {
+      if (!SHA_PATTERN.test(commitSha)) throw new Error("engineering_repository_commit_sha_invalid");
+      const data = await request<GitHubCommitResponse>(
+        "GET", `/git/commits/${encodeURIComponent(commitSha)}`,
+      );
+      const treeSha = data.tree?.sha;
+      if (!treeSha || !SHA_PATTERN.test(treeSha)) throw new Error("engineering_repository_commit_tree_invalid");
+      return { treeSha };
     },
 
     async readRecursiveTree(treeSha): Promise<EngineeringGitHubTreeSnapshot> {
@@ -140,10 +184,11 @@ export function createEngineeringGitHubAdapter(
       }
       const entries = data.tree.map((entry) => {
         if (typeof entry.path !== "string" || typeof entry.mode !== "string"
-          || typeof entry.type !== "string" || typeof entry.sha !== "string") {
+          || typeof entry.type !== "string" || typeof entry.sha !== "string"
+          || (entry.size !== undefined && (!Number.isSafeInteger(entry.size) || entry.size < 0))) {
           throw new Error("engineering_repository_tree_response_invalid");
         }
-        return { path: entry.path, mode: entry.mode, type: entry.type, sha: entry.sha };
+        return { path: entry.path, mode: entry.mode, type: entry.type, sha: entry.sha, ...(entry.size === undefined ? {} : { size: entry.size }) };
       });
       return { sha: data.sha, truncated: data.truncated, entries };
     },

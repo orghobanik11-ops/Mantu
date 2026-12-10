@@ -7,7 +7,16 @@ import { processLearningQueue } from "./learning-worker.js";
 import { processEngineeringOutbox } from "./engineering-dispatcher.js";
 import { handleEngineeringRunnerUpload } from "./engineering-runner-upload-handler.js";
 import { handleEngineeringRunnerCapabilityRequest } from "./engineering-runner-capability-handler.js";
-import type { EngineeringRunnerR2WritableBucket } from "./engineering-runner-r2-upload.js";
+import { handleEngineeringRunnerOidcCapabilityRequest } from "./engineering-runner-oidc-capability-handler.js";
+import { handleEngineeringRunnerSessionFinalization } from "./engineering-runner-finalization-handler.js";
+import { createManifestBackedEngineeringRunnerArtifactReader } from "./engineering-runner-artifact-manifest.js";
+import { createEngineeringRunnerR2ObjectStore } from "./engineering-runner-r2-store.js";
+import { createEngineeringGitHubAppClient } from "./engineering-github-app.js";
+import { createEngineeringAutonomousExecutor } from "./engineering-autonomous-executor.js";
+import { consumeEngineeringQueueMessage } from "./engineering-consumer.js";
+import { isEngineeringConsumerConfigured } from "./engineering-consumer-config.js";
+import { handleEngineeringRunnerSessionClaim } from "./engineering-runner-session-handler.js";
+import { createEngineeringRunnerNeonBucket } from "./engineering-runner-neon-storage.js";
 import type { LearningSql } from "./engineering-worker.js";
 import { engineeringDispatchGateStatus, isEngineeringDispatchAllowed } from "./engineering-dispatch-gate.js";
 import { recoverExpiredEngineeringLeases } from "./engineering-recovery.js";
@@ -23,6 +32,11 @@ import { listWorkflowDeadLetters, retryWorkflowDeadLetter } from "./workflow-dea
 import { createQueuedAgentTask } from "./workflow-agent-assignment.js";
 
 type Env = {
+  ENGINEERING_CONSUMER_ENABLED?: string;
+  ENGINEERING_QUEUE_CONSUMER_CONFIGURED?: string;
+  GITHUB_APP_ID?: string;
+  GITHUB_APP_INSTALLATION_ID?: string;
+  GITHUB_APP_PRIVATE_KEY?: string;
   [key: string]: unknown;
   DATABASE_URL?: string;
   LEARNING_DATABASE_URL?: string;
@@ -31,7 +45,9 @@ type Env = {
   TASK_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   LEARNING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
   ENGINEERING_QUEUE?: { send(message: unknown, options?: { contentType?: "json" | "text" | "bytes" | "v8" }): Promise<void> };
-  ENGINEERING_EVIDENCE_BUCKET?: EngineeringRunnerR2WritableBucket;
+  ENGINEERING_EVIDENCE_SERVICE_TOKEN?: string;
+  ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY?: string;
+  ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY?: string;
   ENGINEERING_UPLOAD_HMAC_SECRET?: string;
   ENGINEERING_RUNNER_CONTROL_SECRET?: string;
   ENGINEERING_DISPATCH_ENABLED?: string;
@@ -105,8 +121,16 @@ export function providerEnv(env: Env): RouterEnv {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROVIDERS = new Set<ProviderName>(["gemini", "xai", "openrouter"]);
-// Keep false until a reviewed isolated runner and queue consumer are actually wired.
-const ENGINEERING_CONSUMER_WIRED = false;
+// Code-level queue consumer and reviewed runner/review executors are wired; runtime flags keep dispatch fail-closed until staging is configured.
+const ENGINEERING_CONSUMER_WIRED = true;
+
+function engineeringConsumerStatus(env: Env): "not_wired" | "disabled" | "enabled" {
+  const configured = ENGINEERING_CONSUMER_WIRED
+    && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true"
+    && Boolean(env.ENGINEERING_QUEUE);
+  if (!configured) return "not_wired";
+  return env.ENGINEERING_CONSUMER_ENABLED === "true" ? "enabled" : "disabled";
+}
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
@@ -157,6 +181,82 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+
+    if (url.pathname === "/engineering/runner/session/claim") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
+      if (!env.NEON_FILES_FUNCTION_URL || !env.ENGINEERING_EVIDENCE_SERVICE_TOKEN || env.ENGINEERING_EVIDENCE_SERVICE_TOKEN.length < 32) {
+        return json({ error: "engineering_runner_object_storage_not_configured" }, 503);
+      }
+      try {
+        const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
+        return await handleEngineeringRunnerSessionClaim(request, {
+          sql: sql as LearningSql,
+          bucket: createEngineeringRunnerNeonBucket({
+            functionUrl: env.NEON_FILES_FUNCTION_URL,
+            serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN,
+          }),
+          completionQueueConfigured: Boolean(env.ENGINEERING_QUEUE)
+            && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true",
+          reviewConsumerEnabled: env.ENGINEERING_CONSUMER_ENABLED === "true",
+          dispatchEnabled: env.ENGINEERING_DISPATCH_ENABLED === "true",
+        });
+      } catch {
+        return json({ error: "engineering_runner_session_claim_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/engineering/runner/session/finalize") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
+      if (!env.NEON_FILES_FUNCTION_URL || !env.ENGINEERING_EVIDENCE_SERVICE_TOKEN
+        || env.ENGINEERING_EVIDENCE_SERVICE_TOKEN.length < 32) {
+        return json({ error: "engineering_evidence_storage_not_configured" }, 503);
+      }
+      if (!env.ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY || !env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY) {
+        return json({ error: "engineering_runner_attestation_keys_not_configured" }, 503);
+      }
+      try {
+        const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
+        const bucket = createEngineeringRunnerNeonBucket({
+          functionUrl: env.NEON_FILES_FUNCTION_URL,
+          serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN,
+        });
+        const artifactReader = createManifestBackedEngineeringRunnerArtifactReader(
+          sql as LearningSql,
+          createEngineeringRunnerR2ObjectStore(bucket),
+        );
+        return await handleEngineeringRunnerSessionFinalization(request, {
+          sql: sql as LearningSql,
+          artifactReader,
+          privateKeyPkcs8Base64: env.ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY,
+          publicKeyBase64: env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY,
+          completionQueue: env.ENGINEERING_QUEUE,
+          completionQueueConfigured: env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true",
+          reviewConsumerEnabled: env.ENGINEERING_CONSUMER_ENABLED === "true",
+        });
+      } catch {
+        return json({ error: "engineering_runner_session_finalization_unavailable" }, 503);
+      }
+    }
+
+    if (url.pathname === "/engineering/runner/artifacts/capability/oidc") {
+      if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+      if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
+      if (!env.ENGINEERING_UPLOAD_HMAC_SECRET || env.ENGINEERING_UPLOAD_HMAC_SECRET.length < 32) {
+        return json({ error: "engineering_upload_secret_not_configured" }, 503);
+      }
+      try {
+        const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
+        return await handleEngineeringRunnerOidcCapabilityRequest(request, {
+          sql: sql as LearningSql,
+          uploadHmacSecret: env.ENGINEERING_UPLOAD_HMAC_SECRET,
+        });
+      } catch {
+        return json({ error: "engineering_oidc_capability_unavailable" }, 503);
+      }
+    }
+
     if (url.pathname === "/engineering/runner/artifacts/capability") {
       if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
       if (!env.ENGINEERING_UPLOAD_HMAC_SECRET || env.ENGINEERING_UPLOAD_HMAC_SECRET.length < 32) {
@@ -179,7 +279,9 @@ export default {
 
     if (url.pathname === "/engineering/runner/artifacts") {
       if (!env.LEARNING_DATABASE_URL) return json({ error: "learning_database_not_configured" }, 503);
-      if (!env.ENGINEERING_EVIDENCE_BUCKET) return json({ error: "engineering_evidence_storage_not_configured" }, 503);
+      if (!env.NEON_FILES_FUNCTION_URL || !env.ENGINEERING_EVIDENCE_SERVICE_TOKEN || env.ENGINEERING_EVIDENCE_SERVICE_TOKEN.length < 32) {
+        return json({ error: "engineering_evidence_storage_not_configured" }, 503);
+      }
       if (!env.ENGINEERING_UPLOAD_HMAC_SECRET || env.ENGINEERING_UPLOAD_HMAC_SECRET.length < 32) {
         return json({ error: "engineering_upload_secret_not_configured" }, 503);
       }
@@ -187,7 +289,10 @@ export default {
         const { sql } = createDatabase(env.LEARNING_DATABASE_URL);
         return await handleEngineeringRunnerUpload(request, {
           sql: sql as LearningSql,
-          bucket: env.ENGINEERING_EVIDENCE_BUCKET,
+          bucket: createEngineeringRunnerNeonBucket({
+            functionUrl: env.NEON_FILES_FUNCTION_URL,
+            serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN,
+          }),
           hmacSecret: env.ENGINEERING_UPLOAD_HMAC_SECRET,
         });
       } catch {
@@ -209,8 +314,8 @@ export default {
         bindings: {
           task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
           engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
-          engineering_consumer: "not_wired",
-          engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED, queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
+          engineering_consumer: engineeringConsumerStatus(env),
+          engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", consumerEnabled: env.ENGINEERING_CONSUMER_ENABLED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
           provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
         },
         provider_key_counts: providerStatus(providerEnv(env)),
@@ -244,8 +349,8 @@ export default {
         task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
         learning_queue: env.LEARNING_QUEUE ? "configured" : "not_configured",
         engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
-        engineering_consumer: "not_wired",
-        engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED, queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
+        engineering_consumer: engineeringConsumerStatus(env),
+        engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", consumerEnabled: env.ENGINEERING_CONSUMER_ENABLED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
         learning_database: env.LEARNING_DATABASE_URL ? "configured" : "not_configured",
         learning_source_allowlist: env.LEARNING_SOURCE_HOSTS?.trim() ? "configured" : "not_configured",
         provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
@@ -1322,11 +1427,73 @@ export default {
       await processLearningQueue(batch as QueueBatch<LearningQueueMessage>, env);
       return;
     }
-    // Fail closed until an isolated runner-backed Engineering Queue consumer is
-    // deployed. Never let engineering envelopes fall through to the platform
-    // agent-task handler, which expects a different schema and trust boundary.
-    if (batch.queue === "mantu-engineering" || batch.queue === "mantu-engineering-dlq") {
-      for (const message of batch.messages) message.retry({ delaySeconds: 60 });
+    if (batch.queue === "mantu-engineering" || batch.queue === "mantu-staging-engineering") {
+      const required = isEngineeringConsumerConfigured(env);
+      if (!required) {
+        for (const message of batch.messages) message.retry({ delaySeconds: 300 });
+        return;
+      }
+      let sql: ReturnType<typeof createDatabase>["sql"];
+      let executor: ReturnType<typeof createEngineeringAutonomousExecutor>;
+      let artifactReader: ReturnType<typeof createManifestBackedEngineeringRunnerArtifactReader>;
+      try {
+        const database = createDatabase(env.LEARNING_DATABASE_URL!);
+        sql = database.sql;
+        const github = createEngineeringGitHubAppClient({
+          appId: env.GITHUB_APP_ID!,
+          installationId: env.GITHUB_APP_INSTALLATION_ID!,
+          privateKeyPem: env.GITHUB_APP_PRIVATE_KEY!,
+        });
+        const patchBucket = createEngineeringRunnerNeonBucket({
+          functionUrl: env.NEON_FILES_FUNCTION_URL!,
+          serviceToken: env.ENGINEERING_EVIDENCE_SERVICE_TOKEN!,
+        });
+        artifactReader = createManifestBackedEngineeringRunnerArtifactReader(
+          sql as LearningSql,
+          createEngineeringRunnerR2ObjectStore(patchBucket),
+        );
+        const autonomousExecutor = createEngineeringAutonomousExecutor({
+          sql: sql as LearningSql,
+          github,
+          patchBucket,
+          routerEnv: env as unknown as RouterEnv,
+        });
+        executor = async (task, context) => {
+          if (context.stage === "execute" && env.ENGINEERING_DISPATCH_ENABLED !== "true") {
+            throw new Error("engineering_dispatch_disabled");
+          }
+          return autonomousExecutor(task, context);
+        };
+      } catch {
+        for (const message of batch.messages) message.retry({ delaySeconds: 60 });
+        return;
+      }
+      for (const message of batch.messages) {
+        const body = message.body && typeof message.body === "object" && !Array.isArray(message.body)
+          ? message.body as Record<string, unknown>
+          : {};
+        if (body.stage !== "runner-completed" && env.ENGINEERING_DISPATCH_ENABLED !== "true") {
+          message.retry({ delaySeconds: 300 });
+          continue;
+        }
+        try {
+          await consumeEngineeringQueueMessage(
+            sql as LearningSql,
+            message as unknown as Parameters<typeof consumeEngineeringQueueMessage>[1],
+            "mantu-engineering-consumer",
+            executor,
+            1800,
+            env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY,
+            artifactReader,
+          );
+        } catch {
+          message.retry({ delaySeconds: 60 });
+        }
+      }
+      return;
+    }
+    if (batch.queue === "mantu-engineering-dlq" || batch.queue === "mantu-staging-engineering-dlq") {
+      for (const message of batch.messages) message.retry({ delaySeconds: 300 });
       return;
     }
     if (!env.DATABASE_URL) {
@@ -2184,7 +2351,7 @@ export default {
       await recoverExpiredEngineeringLeases(sql);
       await reconcileEngineeringRunBudgets(sql);
       await propagateEngineeringDependencyFailures(sql);
-      if (isEngineeringDispatchAllowed({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED, queueConfigured: Boolean(env.ENGINEERING_QUEUE) })) await processEngineeringOutbox(env);
+      if (isEngineeringDispatchAllowed({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", consumerEnabled: env.ENGINEERING_CONSUMER_ENABLED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) })) await processEngineeringOutbox(env);
     }
     if (env.LEARNING_AUTORUN_ENABLED !== "true" || !learningDatabaseUrl || !env.LEARNING_QUEUE) return;
     const { sql } = createDatabase(learningDatabaseUrl);

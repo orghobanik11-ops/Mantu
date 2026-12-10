@@ -6,6 +6,12 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: "Explicitly confirm deployment to production"
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
   group: mantu-production-deploy
@@ -13,7 +19,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_production == true }}
     runs-on: ubuntu-latest
     environment: production
     permissions:

@@ -7,8 +7,9 @@ concurrency:
 on:
   workflow_dispatch:
   push:
-    branches: [main, "architecture/two-brain-foundation"]
+    branches: [main, "architecture/two-brain-foundation", "phase-3/**"]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     branches: [main, "architecture/two-brain-foundation", "phase-1/**", "phase-2/**"]
 
 jobs:
@@ -31,6 +32,9 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+
+      - name: Validate engineering runner workflow YAML
+        run: npx --yes prettier@3.6.2 --parser yaml .github/workflows/engineering-runner.yml > /dev/null
       - name: Check Neon storage function syntax
         run: node --check apps/storage-function/src/index.mjs
       - name: Check staging E2E script syntax
@@ -70,8 +74,11 @@ jobs:
         run: npm run test:phase1
       - name: Run blocking Phase 2 regression tests
         run: npm run test:phase2
+      - name: Run blocking Phase 3 engineering regression tests
+        if: (github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-3/')) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/phase-3/')) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/phase-3/'))
+        run: npm run test:phase3
       - name: Deploy Phase 2 candidate to isolated staging Worker
-        if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/') || startsWith(github.head_ref, 'phase-3/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.MONTU_BUILD_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 8bce093018af0f96b547eccf476d7214
@@ -93,7 +100,7 @@ jobs:
             fi
             sleep 5
           done
-          node -e 'const fs=require("node:fs"); const h=JSON.parse(fs.readFileSync("ready.json","utf8")); if(h.platform_status!=="ready" || h.database!=="connected") throw new Error("Staging platform readiness failed"); console.log("Phase 2 candidate deployed to isolated staging and platform readiness passed.");'
+          node -e 'const fs=require("node:fs"); const h=JSON.parse(fs.readFileSync("ready.json","utf8")); if(h.platform_status!=="ready" || h.database!=="connected") throw new Error("Staging platform readiness failed"); if(h.learning_database!=="connected") throw new Error("Staging Learning database connection failed"); if(h.file_storage!=="connected") throw new Error("Staging Neon evidence storage function is not healthy"); if(h.bindings?.engineering_queue!=="configured") throw new Error("Staging Engineering Queue binding is missing"); if(h.bindings?.engineering_consumer!=="disabled") throw new Error("Staging Engineering consumer must be wired but remain disabled"); if(h.bindings?.engineering_dispatch!=="disabled") throw new Error("Staging Engineering dispatch must remain disabled"); console.log("Phase 3 staging passed database, evidence storage, Engineering Queue wiring, and fail-closed readiness checks.");'
       - name: Run Phase 2 staging end-to-end tests
         if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: npm run test:phase2:staging
@@ -121,3 +128,37 @@ jobs:
       - name: Run full suite (later phases, non-blocking)
         run: npm test
         continue-on-error: true
+
+  publish-neon-function-bundle:
+    needs: [test]
+    if: always() && github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-3/') && needs.test.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout trusted repository ref
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+          fetch-depth: 1
+      - name: Download validated Neon Function build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mantu-neon-storage-function
+          path: /tmp/mantu-neon-function
+      - name: Publish short-lived staging deployment payload branch
+        run: |
+          set -euo pipefail
+          test -s /tmp/mantu-neon-function/function.zip
+          artifact_branch="artifact-neon-function-${GITHUB_RUN_ID}"
+          base64 -w0 /tmp/mantu-neon-function/function.zip > /tmp/function.zip.b64
+          git switch --orphan "$artifact_branch"
+          cp /tmp/function.zip.b64 ./function.zip.b64
+          git add function.zip.b64
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "ci: temporary Neon file function deployment bundle"
+          git push origin "HEAD:refs/heads/$artifact_branch"
+          echo "Published staging bundle branch: $artifact_branch"

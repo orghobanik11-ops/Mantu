@@ -1,11 +1,15 @@
 import type { EngineeringIndependentReview } from "./engineering-review-gate.js";
 import { recordVerifiedEngineeringRunnerAttestation } from "./engineering-runner-attestation-store.js";
+import { loadEngineeringRunnerSignedAttestations } from "./engineering-runner-session-store.js";
+import type { EngineeringRunnerAttestation } from "./engineering-runner-attestation.js";
+import { dispatchEngineeringTaskRunner, type EngineeringGitHubRunnerDispatcher } from "./engineering-runner-dispatch.js";
 import { readAndVerifyEngineeringRunnerArtifact, type EngineeringRunnerArtifactReader } from "./engineering-runner-artifact.js";
 import { verifyEngineeringRunnerAttestation, type VerifiedEngineeringRunnerEvidence } from "./engineering-runner-attestation.js";
 import { loadEngineeringReviewsForCommit, persistEngineeringReview, type PersistEngineeringReviewResult } from "./engineering-review-store.js";
 import type { ClaimedEngineeringTask, EngineeringQueueEnvelope } from "./engineering-worker.js";
 import {
   claimEngineeringTask,
+  claimVerifiedEngineeringTaskForReview,
   completeEngineeringTask,
   parseEngineeringQueueEnvelope,
   renewEngineeringTaskLease,
@@ -23,6 +27,7 @@ export type EngineeringQueueMessage = {
 };
 export type EngineeringExecutionContext = {
   task: ClaimedEngineeringTask;
+  stage: "execute" | "runner-completed";
   renewLease(): Promise<boolean>;
   saveCheckpoint(checkpoint: Record<string, unknown>): Promise<boolean>;
   recordUsage(usage: EngineeringProviderUsage): Promise<{ recorded: boolean; budgetUsed: number }>;
@@ -32,18 +37,41 @@ export type EngineeringExecutionContext = {
     attestation: unknown,
     expected: { baseHeadSha: string; patchSha256: string },
   ): Promise<{ recorded: boolean; evidence: VerifiedEngineeringRunnerEvidence | null }>;
+  loadRunnerAttestations(): Promise<EngineeringRunnerAttestation[]>;
 };
 export type EngineeringExecutionResult = {
   result: Record<string, unknown>;
   commitSha?: string;
+  awaitingRunner?: boolean;
 };
+/** Creates the bounded executor used for the GitHub Actions implementation stage. */
+export function createEngineeringRunnerDispatchExecutor(
+  sql: EngineeringSql,
+  github: EngineeringGitHubRunnerDispatcher,
+): EngineeringTaskExecutor {
+  return async (task, context) => {
+    if (context.stage !== "execute") throw new Error("engineering_review_executor_not_configured");
+    const dispatched = await dispatchEngineeringTaskRunner(sql, task, github);
+    return {
+      result: {
+        runner_dispatched: true,
+        branch: dispatched.branch,
+        base_head_sha: dispatched.baseHeadSha,
+        patch_sha256: dispatched.patchSha256,
+        patch_count: dispatched.patchCount,
+      },
+      awaitingRunner: true,
+    };
+  };
+}
+
 export type EngineeringTaskExecutor = (
   task: ClaimedEngineeringTask,
   context: EngineeringExecutionContext,
 ) => Promise<EngineeringExecutionResult>;
 
 export type EngineeringConsumeResult =
-  | { status: "completed" | "retry_scheduled" | "failed" | "duplicate" | "invalid_message" | "stale_lease" }
+  | { status: "completed" | "runner_dispatched" | "retry_scheduled" | "failed" | "duplicate" | "invalid_message" | "stale_lease" }
   | { status: "deferred" | "infrastructure_error" };
 
 function retryDelay(attempt: number): number {
@@ -71,7 +99,7 @@ export async function consumeEngineeringQueueMessage(
   runnerArtifactReader?: EngineeringRunnerArtifactReader,
 ): Promise<EngineeringConsumeResult> {
   if (!executor || !workerId.trim() || workerId.length > 128
-    || !Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) {
+    || !Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 1800) {
     message.retry({ delaySeconds: 60 });
     return { status: "deferred" };
   }
@@ -86,7 +114,9 @@ export async function consumeEngineeringQueueMessage(
 
   let task: ClaimedEngineeringTask | null;
   try {
-    task = await claimEngineeringTask(sql, envelope, workerId, leaseSeconds);
+    task = envelope.stage === "runner-completed"
+      ? await claimVerifiedEngineeringTaskForReview(sql, envelope, workerId, leaseSeconds)
+      : await claimEngineeringTask(sql, envelope, workerId, leaseSeconds);
   } catch {
     message.retry({ delaySeconds: 30 });
     return { status: "infrastructure_error" };
@@ -96,8 +126,13 @@ export async function consumeEngineeringQueueMessage(
     return { status: "duplicate" };
   }
 
+  const retryOptions = envelope.stage === "runner-completed"
+    ? { stage: "runner-completed" as const, outboxId: envelope.outbox_id }
+    : { stage: "execute" as const };
+
   const context: EngineeringExecutionContext = {
     task,
+    stage: envelope.stage ?? "execute",
     renewLease: () => renewEngineeringTaskLease(sql, task!, leaseSeconds),
     saveCheckpoint: (checkpoint) => saveEngineeringCheckpoint(sql, task!, checkpoint),
     recordUsage: (usage) => recordEngineeringProviderUsage(sql, task!, usage),
@@ -123,6 +158,7 @@ export async function consumeEngineeringQueueMessage(
       const result = await recordVerifiedEngineeringRunnerAttestation(sql, task!, evidence);
       return { recorded: result.recorded, evidence };
     },
+    loadRunnerAttestations: () => loadEngineeringRunnerSignedAttestations(sql, task!),
   };
 
   let execution: EngineeringExecutionResult;
@@ -139,6 +175,7 @@ export async function consumeEngineeringQueueMessage(
         task,
         safeFailureCode(error),
         retryDelay(task.attempts),
+        retryOptions,
       );
       if (transition === null) {
         // The lease may have expired before the fenced retry update. Preserve
@@ -156,6 +193,25 @@ export async function consumeEngineeringQueueMessage(
       message.retry({ delaySeconds: 30 });
       return { status: "infrastructure_error" };
     }
+  }
+
+  if (execution.awaitingRunner === true) {
+    if (execution.commitSha !== undefined || execution.result.runner_dispatched !== true) {
+      try {
+        const transition = await retryEngineeringTask(sql, task, "engineering_runner_dispatch_result_invalid", retryDelay(task.attempts), retryOptions);
+        if (transition === null) {
+          message.retry({ delaySeconds: 30 });
+          return { status: "stale_lease" };
+        }
+        message.ack();
+        return transition === "retry_wait" ? { status: "retry_scheduled" } : { status: "failed" };
+      } catch {
+        message.retry({ delaySeconds: 30 });
+        return { status: "infrastructure_error" };
+      }
+    }
+    message.ack();
+    return { status: "runner_dispatched" };
   }
 
   try {

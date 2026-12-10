@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { claimEngineeringTask, completeEngineeringTask, parseEngineeringQueueEnvelope, recordEngineeringProviderUsage, renewEngineeringTaskLease, retryEngineeringTask, saveEngineeringCheckpoint } from "./engineering-worker.js";
+import { claimEngineeringTask, claimVerifiedEngineeringTaskForReview, completeEngineeringTask, loadEngineeringTaskSpecification, parseEngineeringQueueEnvelope, recordEngineeringProviderUsage, renewEngineeringTaskLease, retryEngineeringTask, saveEngineeringCheckpoint, startEngineeringTaskImplementation } from "./engineering-worker.js";
 
 const envelope = {
   outbox_id: "12", owner_user_id: "11111111-1111-4111-8111-111111111111",
@@ -12,6 +12,10 @@ function mockSql(rows: unknown[][]) { return vi.fn(async () => rows.shift() ?? [
 describe("engineering queue envelope", () => {
   it("accepts and normalizes only the required message fields", () => {
     expect(parseEngineeringQueueEnvelope({ ...envelope, ignored: "field" })).toEqual(envelope);
+  });
+  it("accepts only the explicit runner-completed stage", () => {
+    expect(parseEngineeringQueueEnvelope({ ...envelope, stage: "runner-completed" }).stage).toBe("runner-completed");
+    expect(() => parseEngineeringQueueEnvelope({ ...envelope, stage: "other" })).toThrow("engineering_queue_stage_invalid");
   });
   it("rejects malformed identifiers and oversized idempotency keys", () => {
     expect(() => parseEngineeringQueueEnvelope({ ...envelope, task_id: "not-a-uuid" })).toThrow("engineering_queue_task_id_invalid");
@@ -80,6 +84,20 @@ describe("engineering task lease fencing", () => {
     await expect(retryEngineeringTask(mockSql([[]]), lease, "stale lease", 45)).resolves.toBeNull();
     await expect(retryEngineeringTask(mockSql([]), lease, "x".repeat(1001), 45)).rejects.toThrow("engineering_task_error_invalid");
     await expect(retryEngineeringTask(mockSql([]), lease, "failure", 1801)).rejects.toThrow("engineering_retry_delay_invalid");
+    const reviewRetrySql = mockSql([[{ status: "retry_wait" }]]);
+    await expect(retryEngineeringTask(reviewRetrySql, lease, "review needs another pass", 45, {
+      stage: "runner-completed", outboxId: "12",
+    })).resolves.toBe("retry_wait");
+    const reviewRetryQuery = (reviewRetrySql.mock.calls[0][0] as TemplateStringsArray).join(" ");
+    expect(reviewRetryQuery).toContain("':review:'");
+    expect(reviewRetrySql.mock.calls[0]).toContain("runner-completed");
+    expect(reviewRetrySql.mock.calls[0]).toContain("12");
+    await expect(retryEngineeringTask(mockSql([]), lease, "review failure", 45, {
+      stage: "runner-completed",
+    })).rejects.toThrow("engineering_retry_outbox_id_invalid");
+    await expect(retryEngineeringTask(mockSql([]), lease, "execute failure", 45, {
+      stage: "execute", outboxId: "12",
+    })).rejects.toThrow("engineering_retry_outbox_id_invalid");
   });
   it("persists bounded checkpoints only when the lease remains current", async () => {
     const checkpointSql = mockSql([[{ id: lease.task_id }]]);
@@ -230,3 +248,65 @@ describe("engineering worker boundary validation", () => {
   });
 });
 
+
+
+describe("engineering task implementation transition", () => {
+  it("moves only the current claimed lease to implementing", async () => {
+    const sql = mockSql([[{ id: envelope.task_id }]]);
+    await expect(startEngineeringTaskImplementation(sql, { ...lease, run_id: envelope.run_id })).resolves.toBe(true);
+    const statement = sql.mock.calls[0][0].join("");
+    expect(statement).toContain("status = 'implementing'");
+    expect(statement).toContain("lease_expires_at > clock_timestamp()");
+    expect(statement).toContain("status IN ('claimed', 'implementing')");
+  });
+
+  it("fails closed for stale or invalid lease identities", async () => {
+    const sql = mockSql([[]]);
+    await expect(startEngineeringTaskImplementation(sql, { ...lease, run_id: envelope.run_id })).resolves.toBe(false);
+    await expect(startEngineeringTaskImplementation(sql, { ...lease, run_id: "invalid" })).rejects.toThrow("engineering_lease_run_identity_invalid");
+  });
+});
+
+
+describe("claimVerifiedEngineeringTaskForReview", () => {
+  it("claims only an unexpired task with seven verified runner attestations", async () => {
+    const sql = mockSql([[{
+      task_id: envelope.task_id, run_id: envelope.run_id, owner_user_id: envelope.owner_user_id,
+      lease_token: lease.lease_token, attempts: 1, lease_expires_at: "2026-12-09T19:00:00.000Z",
+    }]]);
+    const message = { ...envelope, stage: "runner-completed" as const };
+    await expect(claimVerifiedEngineeringTaskForReview(sql, message, "review-worker", 900))
+      .resolves.toMatchObject({ task_id: envelope.task_id, run_id: envelope.run_id, lease_token: lease.lease_token });
+    const statement = sql.mock.calls[0][0].join("");
+    expect(statement).toContain("s.status = 'verified'");
+    expect(statement).toContain("jsonb_array_length(s.signed_attestations) = 7");
+    expect(statement).toContain("s.github_run_id");
+    expect(statement).toContain("active_session.lease_token = t.lease_token");
+    expect(statement).toContain("t.status = 'retry_wait'");
+    expect(statement).toContain("s.patch_sha256 = t.checkpoint");
+    expect(statement).toContain("status = 'reviewing'");
+  });
+
+  it("rejects non-review stage messages before database access", async () => {
+    const sql = mockSql([]);
+    await expect(claimVerifiedEngineeringTaskForReview(sql, envelope, "review-worker"))
+      .rejects.toThrow("engineering_runner_review_stage_required");
+    expect(sql).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("loadEngineeringTaskSpecification", () => {
+  it("loads title, instructions, and bounded acceptance criteria under a live lease", async () => {
+    const sql = mockSql([[{ title: "Implement feature", instructions: "Update the API safely", acceptance_criteria: ["Add tests", "Keep owner isolation"] }]]);
+    await expect(loadEngineeringTaskSpecification(sql, { ...lease, run_id: envelope.run_id }))
+      .resolves.toEqual({ title: "Implement feature", instructions: "Update the API safely", acceptanceCriteria: ["Add tests", "Keep owner isolation"] });
+    expect(sql.mock.calls[0][0].join("")).toContain("lease_expires_at > clock_timestamp()");
+  });
+
+  it("rejects malformed acceptance criteria", async () => {
+    const sql = mockSql([[{ title: "Task", instructions: "Instructions", acceptance_criteria: ["ok", ""] }]]);
+    await expect(loadEngineeringTaskSpecification(sql, { ...lease, run_id: envelope.run_id }))
+      .rejects.toThrow("engineering_task_acceptance_criteria_invalid");
+  });
+});

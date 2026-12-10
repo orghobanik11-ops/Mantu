@@ -264,6 +264,28 @@ describe("lease-aware engineering queue consumer core", () => {
     expect(message.ack).toHaveBeenCalledOnce();
   });
 
+  it("preserves runner-completed stage and outbox identity when review execution is retried", async () => {
+    const sql = mockSql([[{ ...task }], [{ status: "retry_wait" }]]);
+    const message = mockMessage({ ...envelope, stage: "runner-completed" });
+    const executor = vi.fn(async () => { throw new Error("review_executor_failed"); });
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor))
+      .resolves.toEqual({ status: "retry_scheduled" });
+    expect(message.ack).toHaveBeenCalledOnce();
+    expect(sql.mock.calls[1]).toContain("runner-completed");
+    expect(sql.mock.calls[1]).toContain(envelope.outbox_id);
+  });
+
+  it("acks a dispatched runner job without prematurely completing the task", async () => {
+    const sql = mockSql([[{ ...task }]]);
+    const message = mockMessage();
+    const executor = vi.fn(async () => ({ result: { runner_dispatched: true }, awaitingRunner: true }));
+    await expect(consumeEngineeringQueueMessage(sql, message, "worker-a", executor))
+      .resolves.toEqual({ status: "runner_dispatched" });
+    expect(message.ack).toHaveBeenCalledOnce();
+    expect(message.retry).not.toHaveBeenCalled();
+    expect(sql).toHaveBeenCalledOnce();
+  });
+
   it("does not expose arbitrary exception text in persisted task errors", async () => {
     const sql = mockSql([[{ ...task }], [{ status: "failed" }]]);
     const message = mockMessage();

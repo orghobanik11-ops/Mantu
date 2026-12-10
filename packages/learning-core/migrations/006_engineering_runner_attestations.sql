@@ -15,7 +15,8 @@ create table if not exists learning.engineering_runner_attestations (
     'npm run build --workspace @mantu/api',
     'npm run build --workspace @mantu/web',
     'npm run typecheck --workspace @mantu/learning-core',
-    'npm test'
+    'npm test',
+    'node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs'
   )),
   exit_code integer not null check (exit_code = 0),
   evidence_sha256 text not null check (evidence_sha256 ~ '^[a-fA-F0-9]{64}$'),

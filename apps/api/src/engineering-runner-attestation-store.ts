@@ -69,5 +69,25 @@ export async function recordVerifiedEngineeringRunnerAttestation(
     )
     select attestation_id from inserted
   `;
-  return { recorded: rows.length === 1 };
+  if (rows.length === 1) return { recorded: true };
+  const existing = await sql`
+    SELECT attestation_id
+    FROM learning.engineering_runner_attestations
+    WHERE attestation_id = ${evidence.attestationId}::uuid
+      AND owner_user_id = ${task.owner_user_id}::uuid
+      AND run_id = ${task.run_id}::uuid
+      AND task_id = ${task.task_id}::uuid
+      AND base_head_sha = ${evidence.baseHeadSha.toLowerCase()}
+      AND patch_sha256 = ${evidence.patchSha256.toLowerCase()}
+      AND command = ${evidence.command}
+      AND exit_code = ${evidence.exitCode}
+      AND evidence_sha256 = ${evidence.evidenceSha256.toLowerCase()}
+      AND issued_at = ${evidence.issuedAt}::timestamptz
+      AND expires_at = ${evidence.expiresAt}::timestamptz
+      AND expires_at > clock_timestamp()
+    LIMIT 1
+  `;
+  // A retry of the exact same signed evidence for the same task/patch is
+  // idempotent; any altered context or expired evidence remains a rejection.
+  return { recorded: existing.length === 1 };
 }

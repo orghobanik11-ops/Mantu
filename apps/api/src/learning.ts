@@ -121,11 +121,102 @@ export async function handleLearningRequest(request: Request, env: LearningEnv, 
               'id', t.id, 'sequence', t.sequence, 'title', t.title, 'status', t.status,
               'attempts', t.attempts, 'max_attempts', t.max_attempts,
               'next_run_at', t.next_run_at, 'lease_expires_at', t.lease_expires_at,
-              'last_error', t.last_error, 'commit_sha', t.commit_sha
+              'last_error', t.last_error, 'commit_sha', t.commit_sha,
+              'has_checkpoint', t.checkpoint IS NOT NULL,
+              'has_runner_patch', coalesce(t.checkpoint ? 'runnerPatch', false),
+              'has_github_commit', coalesce(t.checkpoint ? 'githubCommit', false)
             ) order by t.sequence)
             from learning.engineering_tasks t
             where t.run_id = r.id and t.owner_user_id = r.owner_user_id
-          ), '[]'::json) as tasks
+          ), '[]'::json) as tasks,
+          coalesce((
+            select json_agg(json_build_object(
+              'id', activity.id, 'actor', activity.actor, 'action', activity.action,
+              'resource_type', activity.resource_type, 'resource_id', activity.resource_id,
+              'details', activity.details, 'created_at', activity.created_at
+            ) order by activity.created_at desc)
+            from (
+              select e.id::text as id, e.actor, e.action, e.resource_type, e.resource_id, e.details, e.created_at
+              from learning.audit_events e
+              where e.owner_user_id = r.owner_user_id
+                and (
+                  (e.resource_type = 'engineering_run' and e.resource_id = r.id::text)
+                  or (e.resource_type = 'engineering_task' and e.resource_id in (
+                    select t.id::text from learning.engineering_tasks t
+                    where t.run_id = r.id and t.owner_user_id = r.owner_user_id
+                  ))
+                )
+              order by e.created_at desc
+              limit 20
+            ) activity
+          ), '[]'::json) as events,
+          coalesce((
+            select json_agg(json_build_object(
+              'provider', usage_summary.provider, 'model_id', usage_summary.model_id,
+              'request_count', usage_summary.request_count, 'cost_usd', usage_summary.cost_usd,
+              'input_tokens', usage_summary.input_tokens, 'output_tokens', usage_summary.output_tokens
+            ) order by usage_summary.cost_usd desc)
+            from (
+              select provider, model_id, count(*)::int as request_count,
+                coalesce(sum(cost_usd), 0)::numeric as cost_usd,
+                coalesce(sum(input_tokens), 0)::int as input_tokens,
+                coalesce(sum(output_tokens), 0)::int as output_tokens
+              from learning.engineering_provider_usage
+              where owner_user_id = r.owner_user_id and run_id = r.id
+              group by provider, model_id
+            ) usage_summary
+          ), '[]'::json) as provider_usage,
+          coalesce((
+            select json_agg(json_build_object(
+              'task_id', review_summary.task_id, 'provider', review_summary.provider,
+              'model_id', review_summary.model_id, 'verdict', review_summary.verdict,
+              'acceptance_criteria_covered', review_summary.acceptance_criteria_covered,
+              'findings_count', review_summary.findings_count,
+              'unsupported_claims_count', review_summary.unsupported_claims_count,
+              'created_at', review_summary.created_at
+            ) order by review_summary.created_at desc)
+            from (
+              select task_id::text as task_id, provider, model_id, verdict, acceptance_criteria_covered,
+                jsonb_array_length(coalesce(findings, '[]'::jsonb))::int as findings_count,
+                jsonb_array_length(coalesce(unsupported_claims, '[]'::jsonb))::int as unsupported_claims_count,
+                created_at
+              from learning.engineering_reviews
+              where owner_user_id = r.owner_user_id and run_id = r.id
+              order by created_at desc
+              limit 10
+            ) review_summary
+          ), '[]'::json) as reviews,
+          (
+            select json_build_object(
+              'total_count', count(*)::int,
+              'ready_count', count(*) filter (where status = 'ready')::int,
+              'pending_count', count(*) filter (where status = 'pending')::int,
+              'total_bytes', coalesce(sum(size_bytes), 0)::bigint,
+              'latest_ready_at', max(ready_at)
+            )
+            from learning.engineering_runner_artifacts evidence
+            where evidence.owner_user_id = r.owner_user_id and evidence.run_id = r.id
+          ) as evidence_summary,
+          coalesce((
+            select json_agg(json_build_object(
+              'github_run_id', runner_session.github_run_id,
+              'github_run_attempt', runner_session.github_run_attempt,
+              'status', runner_session.status,
+              'created_at', runner_session.created_at,
+              'finalized_at', runner_session.finalized_at,
+              'evidence_count', runner_session.evidence_count
+            ) order by runner_session.created_at desc)
+            from (
+              select github_run_id::text as github_run_id, github_run_attempt, status,
+                created_at, finalized_at,
+                case when jsonb_typeof(signed_attestations) = 'array'
+                  then jsonb_array_length(signed_attestations) else 0 end as evidence_count
+              from learning.engineering_runner_sessions
+              where owner_user_id = r.owner_user_id and run_id = r.id
+              order by created_at desc
+              limit 5
+            ) runner_session
+          ), '[]'::json) as runner_sessions
         from learning.engineering_runs r
         where r.owner_user_id = ${ownerId}::uuid
         order by r.created_at desc

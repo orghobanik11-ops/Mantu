@@ -29,8 +29,11 @@ export type EngineeringGitHubTreeChange = {
 };
 
 export type EngineeringGitHubRepositoryAdapter = {
-  readBranchHead(branch: string): Promise<{ commitSha: string; treeSha: string }>;
+  readBranchHead(branch: string): Promise<{ commitSha: string; treeSha: string; parentSha?: string }>;
+  readDefaultBranchHead(): Promise<{ commitSha: string; treeSha: string }>;
+  readCommitTree(commitSha: string): Promise<{ treeSha: string }>;
   readRecursiveTree(treeSha: string): Promise<EngineeringGitHubTreeSnapshot>;
+  readBlob(blobSha: string): Promise<string>;
   createBlob(content: string): Promise<{ sha: string }>;
   createTree(baseTreeSha: string, changes: readonly EngineeringGitHubTreeChange[]): Promise<{ sha: string }>;
   createCommit(input: { message: string; treeSha: string; parentSha: string }): Promise<{ sha: string }>;
@@ -141,12 +144,23 @@ export async function commitEngineeringPatchesToBranch(
   if (!SHA_PATTERN.test(head.commitSha) || !SHA_PATTERN.test(head.treeSha)) {
     throw new Error("engineering_repository_head_invalid");
   }
-  if (head.commitSha !== input.expectedHeadSha) {
+  // Recover the narrow crash window where GitHub accepted our branch update
+  // but the Worker could not persist its task checkpoint. Only accept a direct
+  // child of the expected base, and later compare its complete tree to the
+  // exact tree reconstructed from the reviewed patch.
+  const branchAlreadyAdvanced = head.commitSha !== input.expectedHeadSha;
+  if (branchAlreadyAdvanced && head.parentSha !== input.expectedHeadSha) {
     throw new Error("engineering_repository_head_mismatch");
   }
+  let baseTreeSha = head.treeSha;
+  if (branchAlreadyAdvanced) {
+    const parent = await adapter.readCommitTree(input.expectedHeadSha);
+    if (!SHA_PATTERN.test(parent.treeSha)) throw new Error("engineering_repository_parent_tree_invalid");
+    baseTreeSha = parent.treeSha;
+  }
 
-  const snapshot = await adapter.readRecursiveTree(head.treeSha);
-  if (snapshot.truncated !== false || snapshot.sha !== head.treeSha || !Array.isArray(snapshot.entries)
+  const snapshot = await adapter.readRecursiveTree(baseTreeSha);
+  if (snapshot.truncated !== false || snapshot.sha !== baseTreeSha || !Array.isArray(snapshot.entries)
     || snapshot.entries.some((entry) => !entry || !SHA_PATTERN.test(entry.sha))) {
     throw new Error("engineering_repository_tree_incomplete");
   }
@@ -173,8 +187,17 @@ export async function commitEngineeringPatchesToBranch(
     changes.push({ path: patch.path, mode, type: "blob", sha: blob.sha });
   }
 
-  const tree = await adapter.createTree(head.treeSha, changes);
+  const tree = await adapter.createTree(baseTreeSha, changes);
   if (!SHA_PATTERN.test(tree.sha)) throw new Error("engineering_repository_tree_write_invalid");
+  if (branchAlreadyAdvanced) {
+    if (head.treeSha !== tree.sha) throw new Error("engineering_repository_head_mismatch");
+    return {
+      branch: input.branch,
+      parentSha: input.expectedHeadSha,
+      commitSha: head.commitSha,
+      changedFiles: patches.length,
+    };
+  }
   const commit = await adapter.createCommit({
     message: input.commitMessage.trim(),
     treeSha: tree.sha,

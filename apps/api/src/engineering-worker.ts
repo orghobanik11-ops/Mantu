@@ -2,7 +2,10 @@ import type { createDatabase } from "@mantu/db";
 
 export type LearningSql = ReturnType<typeof createDatabase>["sql"];
 
-export type EngineeringQueueEnvelope = { outbox_id: string; owner_user_id: string; run_id: string; task_id: string; idempotency_key: string };
+export type EngineeringQueueEnvelope = {
+  outbox_id: string; owner_user_id: string; run_id: string; task_id: string; idempotency_key: string;
+  stage?: "execute" | "runner-completed";
+};
 export type ClaimedEngineeringTask = { task_id: string; run_id: string; owner_user_id: string; lease_token: string; attempts: number; lease_expires_at: string };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -110,14 +113,24 @@ export function parseEngineeringQueueEnvelope(value: unknown): EngineeringQueueE
     if (typeof row[key] !== "string" || !UUID_RE.test(row[key] as string)) throw new Error(`engineering_queue_${key}_invalid`);
   }
   if (typeof row.idempotency_key !== "string" || !row.idempotency_key.trim() || row.idempotency_key.length > 300 || /[\u0000-\u001f\u007f]/.test(row.idempotency_key)) throw new Error("engineering_queue_idempotency_key_invalid");
-  return { outbox_id: row.outbox_id, owner_user_id: row.owner_user_id as string, run_id: row.run_id as string, task_id: row.task_id as string, idempotency_key: row.idempotency_key };
+  if (row.stage !== undefined && row.stage !== "execute" && row.stage !== "runner-completed") {
+    throw new Error("engineering_queue_stage_invalid");
+  }
+  return {
+    outbox_id: row.outbox_id,
+    owner_user_id: row.owner_user_id as string,
+    run_id: row.run_id as string,
+    task_id: row.task_id as string,
+    idempotency_key: row.idempotency_key,
+    ...(row.stage === undefined ? {} : { stage: row.stage as "execute" | "runner-completed" }),
+  };
 }
 
 /** Atomically claims a ready task. Every later write must use the returned lease token. */
 export async function claimEngineeringTask(sql: LearningSql, message: EngineeringQueueEnvelope, workerId: string, leaseSeconds = 300): Promise<ClaimedEngineeringTask | null> {
   const envelope = parseEngineeringQueueEnvelope(message);
   if (typeof workerId !== "string" || !workerId.trim() || workerId.length > 128 || /[\u0000-\u001f\u007f]/.test(workerId)) throw new Error("engineering_worker_id_invalid");
-  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) throw new Error("engineering_lease_duration_invalid");
+  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 1800) throw new Error("engineering_lease_duration_invalid");
   const rows = await sql`
     with candidate as materialized (
       select t.id, t.run_id, t.owner_user_id
@@ -174,10 +187,102 @@ export async function claimEngineeringTask(sql: LearningSql, message: Engineerin
   return { task_id: String(rows[0].task_id), run_id: String(rows[0].run_id), owner_user_id: String(rows[0].owner_user_id), lease_token: String(rows[0].lease_token), attempts: Number(rows[0].attempts), lease_expires_at: String(rows[0].lease_expires_at) };
 }
 
+/** Claims the completion callback for a task whose OIDC runner evidence is verified. */
+export async function claimVerifiedEngineeringTaskForReview(
+  sql: LearningSql,
+  message: EngineeringQueueEnvelope,
+  workerId: string,
+  leaseSeconds = 300,
+): Promise<ClaimedEngineeringTask | null> {
+  const envelope = parseEngineeringQueueEnvelope(message);
+  if (envelope.stage !== "runner-completed") throw new Error("engineering_runner_review_stage_required");
+  if (typeof workerId !== "string" || !workerId.trim() || workerId.length > 128
+    || /[\\u0000-\\u001f\\u007f]/.test(workerId)) throw new Error("engineering_worker_id_invalid");
+  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 1800) {
+    throw new Error("engineering_lease_duration_invalid");
+  }
+  const rows = await sql`
+    UPDATE learning.engineering_tasks t
+    SET status = 'reviewing',
+        worker_id = ${workerId},
+        attempts = CASE WHEN t.status = 'retry_wait' THEN t.attempts + 1 ELSE t.attempts END,
+        lease_token = COALESCE(t.lease_token, gen_random_uuid()),
+        lease_expires_at = clock_timestamp() + (${leaseSeconds}::text || ' seconds')::interval,
+        next_run_at = NULL,
+        updated_at = now()
+    FROM learning.engineering_runs r
+    WHERE t.id = ${envelope.task_id}::uuid
+      AND t.run_id = ${envelope.run_id}::uuid
+      AND t.owner_user_id = ${envelope.owner_user_id}::uuid
+      AND (
+        (t.status IN ('implementing', 'testing') AND t.lease_token IS NOT NULL
+          AND t.lease_expires_at > clock_timestamp()
+          AND EXISTS (
+            SELECT 1 FROM learning.engineering_runner_sessions active_session
+            WHERE active_session.task_id = t.id AND active_session.run_id = t.run_id
+              AND active_session.owner_user_id = t.owner_user_id
+              AND active_session.github_run_id = ${envelope.outbox_id}::bigint
+              AND active_session.lease_token = t.lease_token
+              AND active_session.status = 'verified'
+              AND active_session.expires_at > clock_timestamp()
+          ))
+        OR (t.status = 'retry_wait' AND t.lease_token IS NULL
+          AND t.next_run_at <= clock_timestamp() AND t.attempts < t.max_attempts)
+      )
+      AND r.id = t.run_id AND r.owner_user_id = t.owner_user_id AND r.status = 'running'
+      AND EXISTS (
+        SELECT 1 FROM learning.engineering_runner_sessions s
+        WHERE s.task_id = t.id AND s.run_id = t.run_id AND s.owner_user_id = t.owner_user_id
+          AND s.github_run_id = ${envelope.outbox_id}::bigint
+          AND s.lease_token IS NOT NULL
+          AND s.base_head_sha = t.checkpoint->'runnerPatch'->>'baseHeadSha'
+          AND s.patch_sha256 = t.checkpoint->'runnerPatch'->>'patchSha256'
+          AND s.status = 'verified' AND s.expires_at > clock_timestamp()
+          AND jsonb_typeof(s.signed_attestations) = 'array'
+          AND jsonb_array_length(s.signed_attestations) = 7
+      )
+    RETURNING t.id AS task_id, t.run_id, t.owner_user_id, t.lease_token, t.attempts, t.lease_expires_at
+  `;
+  if (!rows.length) return null;
+  return {
+    task_id: String(rows[0].task_id),
+    run_id: String(rows[0].run_id),
+    owner_user_id: String(rows[0].owner_user_id),
+    lease_token: String(rows[0].lease_token),
+    attempts: Number(rows[0].attempts),
+    lease_expires_at: String(rows[0].lease_expires_at),
+  };
+}
+
+/** Moves a claimed task into the isolated runner stage under its current lease. */
+export async function startEngineeringTaskImplementation(
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
+): Promise<boolean> {
+  validateLeaseIdentity(task);
+  if (!UUID_RE.test(task.run_id)) throw new Error("engineering_lease_run_identity_invalid");
+  const rows = await sql`
+    UPDATE learning.engineering_tasks t
+    SET status = 'implementing', updated_at = now()
+    WHERE t.id = ${task.task_id}::uuid
+      AND t.run_id = ${task.run_id}::uuid
+      AND t.owner_user_id = ${task.owner_user_id}::uuid
+      AND t.lease_token = ${task.lease_token}::uuid
+      AND t.lease_expires_at > clock_timestamp()
+      AND t.status IN ('claimed', 'implementing')
+      AND EXISTS (
+        SELECT 1 FROM learning.engineering_runs r
+        WHERE r.id = t.run_id AND r.owner_user_id = t.owner_user_id AND r.status = 'running'
+      )
+    RETURNING t.id
+  `;
+  return rows.length > 0;
+}
+
 /** Extends a lease only while the current worker still owns an unexpired lease. */
 export async function renewEngineeringTaskLease(sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, leaseSeconds = 300): Promise<boolean> {
   validateLeaseIdentity(task);
-  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 900) throw new Error("engineering_lease_duration_invalid");
+  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 1800) throw new Error("engineering_lease_duration_invalid");
   const rows = await sql`
     with locked_task as materialized (
       select t.id, t.run_id, t.owner_user_id
@@ -329,12 +434,32 @@ export async function completeEngineeringTask(
   return rows.length > 0;
 }
 /** Releases a failed task with bounded delay and creates its next idempotent outbox event. */
+export type EngineeringRetryOptions = {
+  stage?: "execute" | "runner-completed";
+  outboxId?: string;
+};
+
+/** Releases a failed task with bounded delay and preserves the runner-review stage when retrying review work. */
 export async function retryEngineeringTask(
-  sql: LearningSql, task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">, reason: string, delaySeconds = 30,
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "owner_user_id" | "lease_token">,
+  reason: string,
+  delaySeconds = 30,
+  options: EngineeringRetryOptions = {},
 ): Promise<"retry_wait" | "failed" | null> {
   validateLeaseIdentity(task);
   if (typeof reason !== "string" || !reason.trim() || reason.length > 1000 || /[\u0000-\u001f\u007f]/.test(reason)) throw new Error("engineering_task_error_invalid");
   if (!Number.isInteger(delaySeconds) || delaySeconds < 1 || delaySeconds > 1800) throw new Error("engineering_retry_delay_invalid");
+  const retryStage = options.stage ?? "execute";
+  if (retryStage !== "execute" && retryStage !== "runner-completed") throw new Error("engineering_retry_stage_invalid");
+  if (retryStage === "runner-completed") {
+    if (typeof options.outboxId !== "string" || !/^[1-9]\d{0,19}$/.test(options.outboxId)) {
+      throw new Error("engineering_retry_outbox_id_invalid");
+    }
+  } else if (options.outboxId !== undefined) {
+    throw new Error("engineering_retry_outbox_id_invalid");
+  }
+  const retryOutboxId = options.outboxId ?? null;
   const rows = await sql`
     with candidate as materialized (
       select t.id, t.run_id, t.owner_user_id
@@ -364,8 +489,13 @@ export async function retryEngineeringTask(
     ),
     retry_outbox as (
       insert into learning.engineering_task_outbox (owner_user_id, run_id, task_id, idempotency_key, payload, next_attempt_at)
-      select owner_user_id, run_id, id, 'engineering:' || run_id::text || ':' || id::text || ':attempt:' || (attempts + 1)::text,
-        jsonb_build_object('owner_user_id', owner_user_id, 'run_id', run_id, 'task_id', id),
+      select owner_user_id, run_id, id,
+        'engineering:' || run_id::text || ':' || id::text || ':attempt:' || (attempts + 1)::text
+          || case when ${retryStage} = 'runner-completed' then ':review:' || ${retryOutboxId} else '' end,
+        jsonb_build_object('owner_user_id', owner_user_id, 'run_id', run_id, 'task_id', id)
+          || case when ${retryStage} = 'runner-completed'
+            then jsonb_build_object('stage', 'runner-completed', 'outbox_id', ${retryOutboxId})
+            else '{}'::jsonb end,
         now() + (${delaySeconds}::text || ' seconds')::interval
       from task_update where status = 'retry_wait'
       on conflict (idempotency_key) do nothing returning id
@@ -391,10 +521,93 @@ export async function retryEngineeringTask(
     audit as (
       insert into learning.audit_events (owner_user_id, actor, action, resource_type, resource_id, details)
       select t.owner_user_id, 'engineering_worker', 'engineering_task.retry_scheduled', 'engineering_task', t.id::text,
-        jsonb_build_object('status', t.status, 'attempts', t.attempts, 'delay_seconds', ${delaySeconds})
+        jsonb_build_object('status', t.status, 'attempts', t.attempts, 'delay_seconds', ${delaySeconds},
+          'retry_stage', ${retryStage}, 'outbox_id', ${retryOutboxId})
       from task_update t returning id
     )
     select t.status from task_update t inner join run_update r on r.id = t.run_id where exists (select 1 from audit)
   `;
   return rows.length ? rows[0].status as "retry_wait" | "failed" : null;
+}
+
+export type EngineeringTaskSpecification = {
+  title: string;
+  instructions: string;
+  acceptanceCriteria: string[];
+};
+
+/** Reads the complete JSON checkpoint for an active task without trusting caller-supplied state. */
+export async function loadEngineeringTaskCheckpoint(
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
+): Promise<Record<string, unknown>> {
+  validateLeaseIdentity(task);
+  if (!UUID_RE.test(task.run_id)) throw new Error("engineering_lease_run_identity_invalid");
+  const rows = await sql`
+    SELECT t.checkpoint
+    FROM learning.engineering_tasks t
+    INNER JOIN learning.engineering_runs r
+      ON r.id = t.run_id AND r.owner_user_id = t.owner_user_id
+    WHERE t.id = ${task.task_id}::uuid
+      AND t.run_id = ${task.run_id}::uuid
+      AND t.owner_user_id = ${task.owner_user_id}::uuid
+      AND t.lease_token = ${task.lease_token}::uuid
+      AND t.lease_expires_at > clock_timestamp()
+      AND t.status IN ('implementing', 'testing', 'reviewing')
+      AND r.status = 'running'
+    LIMIT 1
+  `;
+  if (rows.length !== 1) throw new Error("engineering_task_checkpoint_not_found");
+  let checkpoint: unknown = rows[0].checkpoint;
+  if (typeof checkpoint === "string") {
+    try { checkpoint = JSON.parse(checkpoint); } catch { throw new Error("engineering_task_checkpoint_invalid"); }
+  }
+  if (!checkpoint || typeof checkpoint !== "object" || Array.isArray(checkpoint)) {
+    throw new Error("engineering_task_checkpoint_invalid");
+  }
+  return checkpoint as Record<string, unknown>;
+}
+
+/** Loads only the owner-scoped task specification while the current lease is live. */
+export async function loadEngineeringTaskSpecification(
+  sql: LearningSql,
+  task: Pick<ClaimedEngineeringTask, "task_id" | "run_id" | "owner_user_id" | "lease_token">,
+): Promise<EngineeringTaskSpecification> {
+  validateLeaseIdentity(task);
+  if (!UUID_RE.test(task.run_id)) throw new Error("engineering_lease_run_identity_invalid");
+  const rows = await sql`
+    SELECT t.title, t.instructions, t.acceptance_criteria
+    FROM learning.engineering_tasks t
+    INNER JOIN learning.engineering_runs r
+      ON r.id = t.run_id AND r.owner_user_id = t.owner_user_id
+    WHERE t.id = ${task.task_id}::uuid
+      AND t.run_id = ${task.run_id}::uuid
+      AND t.owner_user_id = ${task.owner_user_id}::uuid
+      AND t.lease_token = ${task.lease_token}::uuid
+      AND t.lease_expires_at > clock_timestamp()
+      AND t.status IN ('implementing', 'testing', 'reviewing')
+      AND r.status = 'running'
+    LIMIT 1
+  `;
+  if (rows.length !== 1 || typeof rows[0].title !== "string"
+    || !rows[0].title.trim() || rows[0].title.length > 200
+    || typeof rows[0].instructions !== "string" || !rows[0].instructions.trim()
+    || rows[0].instructions.length > 12_000) {
+    throw new Error("engineering_task_specification_not_found");
+  }
+  let acceptanceCriteria: unknown = rows[0].acceptance_criteria;
+  if (typeof acceptanceCriteria === "string") {
+    try { acceptanceCriteria = JSON.parse(acceptanceCriteria); } catch {
+      throw new Error("engineering_task_acceptance_criteria_invalid");
+    }
+  }
+  if (!Array.isArray(acceptanceCriteria) || acceptanceCriteria.length > 30
+    || acceptanceCriteria.some((item) => typeof item !== "string" || !item.trim() || item.length > 1000)) {
+    throw new Error("engineering_task_acceptance_criteria_invalid");
+  }
+  return {
+    title: rows[0].title,
+    instructions: rows[0].instructions,
+    acceptanceCriteria: acceptanceCriteria as string[],
+  };
 }

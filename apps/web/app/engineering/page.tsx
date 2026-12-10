@@ -14,6 +14,51 @@ type EngineeringTask = {
   max_attempts: number;
   last_error?: string | null;
   commit_sha?: string | null;
+  has_checkpoint?: boolean;
+  has_runner_patch?: boolean;
+  has_github_commit?: boolean;
+};
+type EngineeringEvent = {
+  id: string;
+  actor: string;
+  action: string;
+  resource_type: string;
+  resource_id?: string | null;
+  details?: Record<string, unknown>;
+  created_at: string;
+};
+type EngineeringProviderUsage = {
+  provider: string;
+  model_id: string;
+  request_count: number;
+  cost_usd: number | string;
+  input_tokens: number;
+  output_tokens: number;
+};
+type EngineeringReview = {
+  task_id: string;
+  provider: string;
+  model_id: string;
+  verdict: string;
+  acceptance_criteria_covered: boolean;
+  findings_count: number;
+  unsupported_claims_count: number;
+  created_at: string;
+};
+type EngineeringEvidenceSummary = {
+  total_count: number;
+  ready_count: number;
+  pending_count: number;
+  total_bytes: number | string;
+  latest_ready_at?: string | null;
+};
+type EngineeringRunnerSession = {
+  github_run_id: string;
+  github_run_attempt: number;
+  status: string;
+  created_at: string;
+  finalized_at?: string | null;
+  evidence_count: number;
 };
 type EngineeringRun = {
   id: string;
@@ -30,6 +75,11 @@ type EngineeringRun = {
   budget_used: number;
   created_at: string;
   tasks: EngineeringTask[];
+  events?: EngineeringEvent[];
+  provider_usage?: EngineeringProviderUsage[];
+  reviews?: EngineeringReview[];
+  evidence_summary?: EngineeringEvidenceSummary;
+  runner_sessions?: EngineeringRunnerSession[];
 };
 
 const defaultTasks = [
@@ -47,6 +97,31 @@ const defaultTasks = [
     acceptance_criteria: ["Patch is narrowly scoped", "Tests and rollback notes are included"],
   },
 ];
+
+function formatEngineeringAction(action: string) {
+  return action.replace(/^engineering_/, "").replace(/[._]/g, " ");
+}
+
+function formatEngineeringTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function isReconciliationEvent(event: EngineeringEvent) {
+  return /reconcil|recovery|propagat/.test(event.actor)
+    || /budget_blocked|lease_recovered|blocked_by_dependency/.test(event.action);
+}
+
+function latestReconciliationEvent(events?: EngineeringEvent[]) {
+  return events?.find(isReconciliationEvent);
+}
+
+function formatBytes(value: number | string) {
+  const bytes = Math.max(0, Number(value) || 0);
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export default function EngineeringAgentPage() {
   const [runs, setRuns] = useState<EngineeringRun[]>([]);
@@ -150,7 +225,7 @@ export default function EngineeringAgentPage() {
 
       <aside style={{ ...panel, borderColor: "rgba(220,170,90,.35)" }}>
         <strong style={{ fontSize: 13 }}>Execution boundary</strong>
-        <p style={{ fontSize: 12, lineHeight: 1.6, opacity: .75, marginBottom: 0 }}>This release saves validated plans and ready tasks to a durable database outbox. The dedicated queue dispatcher, repository patch executor and independent runtime reviewer are not connected yet. Creating a run does not execute code or change the repository. Merge, production deployment and database promotion remain manual-approval-only.</p>
+        <p style={{ fontSize: 12, lineHeight: 1.6, opacity: .75, marginBottom: 0 }}>The queue consumer, isolated GitHub Actions runner, evidence verification, independent review and feature-branch commit pipeline are wired in the Phase 3 code. Staging dispatch and consumer flags remain disabled until the owner-controlled security gates and live end-to-end acceptance pass. Saving a run does not execute code while those gates are closed. Pull-request merge and production deployment remain manual-approval-only.</p>
       </aside>
 
       {error && <div role="alert" style={{ ...panel, color: "#ffaaa8" }}>{error}</div>}
@@ -185,9 +260,52 @@ export default function EngineeringAgentPage() {
           </div>
           <div style={{ display: "grid", gap: 7, marginTop: 12 }}>
             {(run.tasks ?? []).map(task => <div key={task.id} style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12 }}>
-              <span>{task.sequence + 1}. {task.title}</span><span style={{ opacity: .65, whiteSpace: "nowrap" }}>{task.status} · {task.attempts}/{task.max_attempts}</span>
+              <span>{task.sequence + 1}. {task.title}</span><span style={{ opacity: .65, whiteSpace: "nowrap" }}>{task.status} · {task.attempts}/{task.max_attempts}{task.has_runner_patch ? " · patch" : ""}{task.has_github_commit ? " · commit" : ""}</span>
             </div>)}
           </div>
+          <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 9, marginTop: 12 }}>
+            <div style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", fontSize: 12 }}>
+              <strong>Provider usage</strong>
+              {(run.provider_usage ?? []).length ? (run.provider_usage ?? []).map(usage => <div key={`${usage.provider}:${usage.model_id}`} style={{ marginTop: 5, opacity: .75 }}>
+                {usage.provider} · {usage.request_count} requests · ${Number(usage.cost_usd).toFixed(4)}
+              </div>) : <div style={{ marginTop: 5, opacity: .55 }}>No provider calls recorded.</div>}
+            </div>
+            <div style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", fontSize: 12 }}>
+              <strong>Runner evidence</strong>
+              <div style={{ marginTop: 5, opacity: .75 }}>
+                {run.evidence_summary?.ready_count ?? 0}/{run.evidence_summary?.total_count ?? 0} ready · {formatBytes(run.evidence_summary?.total_bytes ?? 0)}
+              </div>
+              {run.evidence_summary?.latest_ready_at ? <div style={{ marginTop: 4, opacity: .55 }}>Latest: {formatEngineeringTime(run.evidence_summary.latest_ready_at)}</div> : null}
+            </div>
+            <div style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", fontSize: 12 }}>
+              <strong>Independent reviews</strong>
+              {(run.reviews ?? []).length ? (run.reviews ?? []).slice(0, 4).map(review => <div key={`${review.task_id}:${review.provider}:${review.created_at}`} style={{ marginTop: 5, opacity: .75 }}>
+                {review.provider} · {review.verdict} · {review.findings_count} findings
+              </div>) : <div style={{ marginTop: 5, opacity: .55 }}>No reviews recorded.</div>}
+            </div>
+            <div style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", fontSize: 12 }}>
+              <strong>Runner logs</strong>
+              {(run.runner_sessions ?? []).length ? (run.runner_sessions ?? []).map(session => <div key={`${session.github_run_id}:${session.github_run_attempt}`} style={{ marginTop: 5 }}>
+                <a href={`https://github.com/${run.repository}/actions/runs/${session.github_run_id}`} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>
+                  Run {session.github_run_id} · attempt {session.github_run_attempt}
+                </a>
+                <span style={{ opacity: .6 }}> · {session.status} · {session.evidence_count} signed evidence</span>
+              </div>) : <div style={{ marginTop: 5, opacity: .55 }}>No runner sessions recorded.</div>}
+            </div>
+          </section>
+          {latestReconciliationEvent(run.events) ? <div style={{ marginTop: 10, fontSize: 12, opacity: .75 }}>
+            <strong>Latest reconciliation/recovery:</strong> {formatEngineeringAction(latestReconciliationEvent(run.events)!.action)} · {formatEngineeringTime(latestReconciliationEvent(run.events)!.created_at)}
+          </div> : null}
+          <section style={{ marginTop: 12, padding: 11, borderRadius: 9, background: "rgba(255,255,255,.025)" }}>
+            <strong style={{ fontSize: 12 }}>Notifications & activity</strong>
+            {(run.events ?? []).length ? <div style={{ display: "grid", gap: 7, marginTop: 8 }}>
+              {(run.events ?? []).slice(0, 6).map(event => <div key={event.id} style={{ fontSize: 11, borderTop: "1px solid rgba(150,160,190,.12)", paddingTop: 7 }}>
+                <strong>{formatEngineeringAction(event.action)}</strong>
+                <span style={{ opacity: .6 }}> · {event.actor} · {formatEngineeringTime(event.created_at)}</span>
+                {typeof event.details?.reason === "string" ? <div style={{ opacity: .6, marginTop: 3 }}>{event.details.reason}</div> : null}
+              </div>)}
+            </div> : <div style={{ fontSize: 11, opacity: .55, marginTop: 6 }}>No durable activity events recorded yet.</div>}
+          </section>
         </article>)}
       </section>
     </div>

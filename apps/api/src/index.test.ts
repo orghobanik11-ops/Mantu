@@ -115,7 +115,7 @@ describe("provider environment isolation", () => {
 });
 
 describe("Engineering runner evidence upload route", () => {
-  it("fails closed when the dedicated bucket or upload secret is missing", async () => {
+  it("fails closed when Neon evidence storage or the upload secret is missing", async () => {
     const noBucket = await worker.fetch(new Request("https://mantu.test/engineering/runner/artifacts", {
       method: "PUT",
     }), {
@@ -129,7 +129,8 @@ describe("Engineering runner evidence upload route", () => {
       method: "PUT",
     }), {
       LEARNING_DATABASE_URL: "postgres://learning-private-value",
-      ENGINEERING_EVIDENCE_BUCKET: { put: vi.fn() },
+      NEON_FILES_FUNCTION_URL: "https://files.test/",
+      ENGINEERING_EVIDENCE_SERVICE_TOKEN: "test-only-storage-service-token-with-32-bytes",
     } as any);
     expect(noSecret.status).toBe(503);
     expect(await noSecret.json()).toEqual({ error: "engineering_upload_secret_not_configured" });
@@ -151,7 +152,6 @@ describe("Engineering runner evidence upload route", () => {
     const response = await worker.fetch(new Request("https://mantu.test/engineering/runner/artifacts", {
       method: "PUT",
     }), {
-      ENGINEERING_EVIDENCE_BUCKET: { put: vi.fn() },
       ENGINEERING_UPLOAD_HMAC_SECRET: "test-only-worker-secret-that-is-at-least-32-bytes",
     } as any);
     expect(response.status).toBe(503);
@@ -168,7 +168,7 @@ describe("Engineering Queue fail-closed routing", () => {
       queue: "mantu-engineering",
       messages: [{ body: { outbox_id: "1", task_id: "not-a-platform-task" }, ack, retry }],
     } as any, {} as any);
-    expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 300 });
     expect(ack).not.toHaveBeenCalled();
   });
 
@@ -178,7 +178,7 @@ describe("Engineering Queue fail-closed routing", () => {
       queue: "mantu-engineering-dlq",
       messages: [{ body: {}, ack: vi.fn(), retry }],
     } as any, {} as any);
-    expect(retry).toHaveBeenCalledWith({ delaySeconds: 60 });
+    expect(retry).toHaveBeenCalledWith({ delaySeconds: 300 });
   });
 });
 
@@ -477,6 +477,19 @@ describe("Mantu Worker readiness", () => {
     expect(response.status).toBe(200);
     expect(body.bindings.engineering_consumer).toBe("not_wired");
     expect(body.bindings.engineering_dispatch).toBe("blocked_consumer_not_wired");
+  });
+
+  it("reports a configured but disabled engineering consumer and blocks dispatch", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/health"), {
+      ENGINEERING_QUEUE: { send: vi.fn() },
+      ENGINEERING_QUEUE_CONSUMER_CONFIGURED: "true",
+      ENGINEERING_CONSUMER_ENABLED: "false",
+      ENGINEERING_DISPATCH_ENABLED: "true",
+    } as any);
+    const body = await response.json() as any;
+    expect(response.status).toBe(200);
+    expect(body.bindings.engineering_consumer).toBe("disabled");
+    expect(body.bindings.engineering_dispatch).toBe("blocked_consumer_disabled");
   });
 
   it("returns not_ready when the Queue binding is missing", async () => {

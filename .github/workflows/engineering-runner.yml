@@ -1,0 +1,488 @@
+name: Mantu Engineering Runner
+
+on:
+  push:
+    branches: ["phase-3/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Durable Montu engineering run UUID"
+        required: true
+        type: string
+      task_id:
+        description: "Durable Montu engineering task UUID"
+        required: true
+        type: string
+      target_ref:
+        description: "Allowed source branch (main or mantu/engineering/<run-id>)"
+        required: true
+        type: string
+      target_sha:
+        description: "Exact commit SHA to validate"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mantu-engineering-run-${{ inputs.run_id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  workflow-contract:
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    name: Validate runner workflow security contract
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout workflow snapshot
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Parse workflow YAML
+        run: npx --yes prettier@3.6.2 --parser yaml .github/workflows/engineering-runner.yml > /dev/null
+      - name: Pull pinned offline validation image
+        run: docker pull node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
+      - name: Verify security contract without network access
+        run: |
+          docker run --network=none --rm --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844 node scripts/validate-engineering-runner-workflow.mjs
+      - name: Test task-scoped patch application without network access
+        run: |
+          docker run --network=none --rm --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844 node --test scripts/apply-engineering-runner-patch.node-test.mjs
+
+  runner-session-claim:
+    needs: [workflow-contract]
+    if: github.event_name == 'workflow_dispatch' && needs.workflow-contract.result == 'success'
+    name: Verify GitHub OIDC and claim one task lease
+    runs-on: ubuntu-24.04
+    environment:
+      name: mantu-engineering-runner
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 5
+    container:
+      image: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
+    outputs:
+      claim_payload_b64: ${{ steps.claim.outputs.claim_payload_b64 }}
+      session_id: ${{ steps.claim.outputs.session_id }}
+    steps:
+      - name: Request audience-bound GitHub OIDC token and claim task session
+        id: claim
+        env:
+          ENGINEERING_API_BASE_URL: https://mantu-staging.orghobanik11.workers.dev
+          ENGINEERING_RUN_ID: ${{ inputs.run_id }}
+          ENGINEERING_TASK_ID: ${{ inputs.task_id }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+          const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+          const sha = /^[0-9a-f]{40}$/i;
+          if (!uuid.test(process.env.ENGINEERING_RUN_ID ?? "") || !uuid.test(process.env.ENGINEERING_TASK_ID ?? "")) throw new Error("engineering_task_identity_invalid");
+          if (!sha.test(process.env.TARGET_SHA ?? "")) throw new Error("engineering_target_sha_invalid");
+          const base = new URL(process.env.ENGINEERING_API_BASE_URL ?? "");
+          if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash) throw new Error("engineering_api_url_invalid");
+          if (!process.env.ACTIONS_ID_TOKEN_REQUEST_URL || !process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) throw new Error("github_oidc_request_context_missing");
+          const tokenUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          tokenUrl.searchParams.set("audience", "mantu-engineering-runner");
+          const tokenResponse = await fetch(tokenUrl, {
+            headers: { authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!tokenResponse.ok) throw new Error(`github_oidc_request_failed_${tokenResponse.status}`);
+          const tokenPayload = await tokenResponse.json();
+          if (typeof tokenPayload.value !== "string" || tokenPayload.value.length < 100) throw new Error("github_oidc_token_invalid");
+          const claimResponse = await fetch(new URL("/engineering/runner/session/claim", base), {
+            method: "POST",
+            headers: { authorization: `Bearer ${tokenPayload.value}`, "content-type": "application/json" },
+            body: JSON.stringify({ runId: process.env.ENGINEERING_RUN_ID, taskId: process.env.ENGINEERING_TASK_ID }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          const raw = await claimResponse.text();
+          if (!claimResponse.ok) {
+            let code = "engineering_session_claim_failed";
+            try { code = JSON.parse(raw).error ?? code; } catch {}
+            throw new Error(`${code}_http_${claimResponse.status}`);
+          }
+          if (Buffer.byteLength(raw, "utf8") > 700 * 1024) throw new Error("engineering_session_claim_too_large");
+          const claim = JSON.parse(raw);
+          if (claim.run_id !== process.env.ENGINEERING_RUN_ID
+            || claim.task_id !== process.env.ENGINEERING_TASK_ID
+            || claim.base_head_sha?.toLowerCase() !== process.env.TARGET_SHA.toLowerCase()
+            || typeof claim.session_id !== "string" || !uuid.test(claim.session_id)
+            || !Array.isArray(claim.patch_set) || claim.patch_set.length < 1 || claim.patch_set.length > 20) {
+            throw new Error("engineering_session_claim_context_mismatch");
+          }
+          const encoded = Buffer.from(JSON.stringify(claim), "utf8").toString("base64");
+          appendFileSync(process.env.GITHUB_OUTPUT, `claim_payload_b64=${encoded}\n`);
+          appendFileSync(process.env.GITHUB_OUTPUT, `session_id=${claim.session_id}\n`);
+          console.log("GitHub OIDC identity verified and one lease-bound task session claimed.");
+          NODE
+
+  isolated-validation:
+    needs: [workflow-contract, runner-session-claim]
+    if: always() && needs.workflow-contract.result == 'success' && (github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.runner-session-claim.result == 'success'))
+    name: Ephemeral task validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require trusted workflow ref
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+        run: |
+          if [ "$WORKFLOW_REF" != "refs/heads/main" ]; then
+            echo "::error::Engineering runner workflow must be dispatched from the trusted main branch."
+            exit 1
+          fi
+
+      - name: Validate dispatch identifiers
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RUN_ID: ${{ inputs.run_id || '00000000-0000-4000-8000-000000000001' }}
+          TASK_ID: ${{ inputs.task_id || '00000000-0000-4000-8000-000000000002' }}
+          TARGET_SHA: ${{ inputs.target_sha || github.event.pull_request.head.sha }}
+          TARGET_REF: ${{ inputs.target_ref || github.event.pull_request.head.ref || 'main' }}
+        run: |
+          node --input-type=module <<'NODE'
+          const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+          if (!uuid.test(process.env.RUN_ID ?? "")) throw new Error("invalid_run_id");
+          if (!uuid.test(process.env.TASK_ID ?? "")) throw new Error("invalid_task_id");
+          if (!/^[0-9a-f]{40}$/i.test(process.env.TARGET_SHA ?? "")) throw new Error("invalid_target_sha");
+          if (process.env.GITHUB_EVENT_NAME === "workflow_dispatch" && !/^(main|mantu\/engineering\/[a-z0-9][a-z0-9-]{0,62})$/.test(process.env.TARGET_REF ?? "")) throw new Error("invalid_target_ref");
+          NODE
+
+      - name: Checkout exact selected snapshot
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up pinned host Node for dependency download
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.5
+
+      - name: Verify branch or pull request snapshot
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          TARGET_SHA: ${{ inputs.target_sha || github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+
+      - name: Checkout runner patch tooling snapshot
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          path: .mantu-runner-tools
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Pull pinned offline validation image
+        run: docker pull node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
+
+      - name: Prepare network-isolated validation command runner
+        env:
+          NODE_IMAGE: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
+        run: |
+          mkdir -p /tmp/mantu-neon-function
+          cat > "$RUNNER_TEMP/run-engineering-offline.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          command_id="${1:-}"
+          case "$command_id" in
+            toolchain) command='test "$(node --version)" = "v22.23.5"' ;;
+            runner-patch-tests) command='node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs' ;;
+            storage-syntax) command='node --check apps/storage-function/src/index.mjs' ;;
+            evidence-syntax) command='node --check apps/storage-function/src/engineering-evidence.mjs' ;;
+            dependency-scripts) command='npm rebuild --no-audit --no-fund' ;;
+            neon-function-bundle) command='bash scripts/build-neon-function.sh /tmp/mantu-neon-function && test -s /tmp/mantu-neon-function/function.zip && test -s /tmp/mantu-neon-function/index.mjs && node --check /tmp/mantu-neon-function/index.mjs && node --check /tmp/mantu-neon-function/bundle.cjs' ;;
+            api-typecheck) command='npm run typecheck --workspace @mantu/api' ;;
+            api-build) command='npm run build --workspace @mantu/api' ;;
+            web-build) command='npm run build --workspace @mantu/web' ;;
+            learning-typecheck) command='npm run typecheck --workspace @mantu/learning-core' ;;
+            full-regression) command='npm test' ;;
+            *) echo "Unknown offline validation command." >&2; exit 64 ;;
+          esac
+          docker run --network=none --rm \
+            --pids-limit 512 --memory 6g --cpus 2 \
+            --security-opt no-new-privileges \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace" \
+            --mount "type=bind,src=/tmp/mantu-neon-function,dst=/tmp/mantu-neon-function" \
+            --workdir /workspace \
+            --env HOME=/tmp --env CI=true --env GITHUB_ACTIONS=true \
+            --env GITHUB_WORKSPACE=/workspace --env NEXT_TELEMETRY_DISABLED=1 \
+            "$NODE_IMAGE" bash -lc "$command"
+          SH
+          chmod 700 "$RUNNER_TEMP/run-engineering-offline.sh"
+          echo "NODE_IMAGE=$NODE_IMAGE" >> "$GITHUB_ENV"
+
+      - name: Test task-scoped patch application
+        id: patch_tests
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" runner-patch-tests
+
+      - name: Apply only the claimed task patch set
+        id: patch_apply
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          ENGINEERING_RUNNER_CLAIM_B64: ${{ needs.runner-session-claim.outputs.claim_payload_b64 }}
+          ENGINEERING_RUN_ID: ${{ inputs.run_id }}
+          ENGINEERING_TASK_ID: ${{ inputs.task_id }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: node .mantu-runner-tools/scripts/apply-engineering-runner-patch.mjs
+
+      - name: Verify checked out snapshot
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TARGET_SHA: ${{ inputs.target_sha || github.event.pull_request.head.sha }}
+          TARGET_REF: ${{ inputs.target_ref || github.event.pull_request.head.ref || 'main' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          if [ "$ACTUAL_SHA" != "$TARGET_SHA" ]; then
+            echo "::error::Checked out commit does not match requested target SHA."
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            REMOTE_SHA=$(git ls-remote --exit-code origin refs/heads/$TARGET_REF | cut -f1)
+            if [ "$REMOTE_SHA" != "$TARGET_SHA" ]; then
+              echo "::error::Target SHA is not the current head of the allowed source branch."
+              exit 1
+            fi
+          fi
+          echo "CHECKED_OUT_SHA=$ACTUAL_SHA" >> "$GITHUB_ENV"
+          echo "RUNNER_STARTED_AT=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
+          mkdir -p engineering-evidence
+
+      - name: Verify pinned Node toolchain
+        id: toolchain
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" toolchain
+
+      - name: Check storage function syntax
+        id: storage_syntax
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" storage-syntax
+
+      - name: Check private evidence gateway syntax
+        id: evidence_syntax
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" evidence-syntax
+
+      - name: Install dependencies without running package scripts
+        id: dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+
+      - name: Rebuild dependency scripts without network
+        id: dependency_scripts
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" dependency-scripts
+
+      - name: Build Neon private evidence function bundle
+        id: neon_function_bundle
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" neon-function-bundle
+
+      - name: Worker API typecheck
+        id: typecheck
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" api-typecheck
+
+      - name: Worker API build
+        id: api_build
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" api-build
+
+      - name: Web application build
+        id: web_build
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" web-build
+
+      - name: Learning core typecheck
+        id: learning_typecheck
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" learning-typecheck
+
+      - name: Full regression suite
+        id: full_tests
+        run: |
+          "$RUNNER_TEMP/run-engineering-offline.sh" full-regression
+
+      - name: Publish isolated Neon function bundle for manual staging promotion
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mantu-neon-function-${{ github.sha }}
+          path: /tmp/mantu-neon-function/function.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  runner-evidence-upload:
+    needs: [runner-session-claim, isolated-validation]
+    if: always() && github.event_name == 'workflow_dispatch' && needs.runner-session-claim.result == 'success' && needs.isolated-validation.result == 'success'
+    name: Upload task-bound runner evidence
+    runs-on: ubuntu-24.04
+    environment:
+      name: mantu-engineering-runner-upload
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    timeout-minutes: 3
+    container:
+      image: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
+    steps:
+      - name: Upload each successful command evidence with OIDC-scoped capability
+        env:
+          ENGINEERING_API_BASE_URL: https://mantu-staging.orghobanik11.workers.dev
+          ENGINEERING_RUN_ID: ${{ inputs.run_id }}
+          ENGINEERING_TASK_ID: ${{ inputs.task_id }}
+          ENGINEERING_SESSION_ID: ${{ needs.runner-session-claim.outputs.session_id }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { createHash, randomUUID } from "node:crypto";
+          const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+          const sha = /^[0-9a-f]{40}$/i;
+          const runId = process.env.ENGINEERING_RUN_ID ?? "";
+          const taskId = process.env.ENGINEERING_TASK_ID ?? "";
+          const sessionId = process.env.ENGINEERING_SESSION_ID ?? "";
+          const targetSha = process.env.TARGET_SHA ?? "";
+          if (!uuid.test(runId) || !uuid.test(taskId) || !uuid.test(sessionId) || !sha.test(targetSha)) {
+            throw new Error("engineering_evidence_session_context_invalid");
+          }
+          const base = new URL(process.env.ENGINEERING_API_BASE_URL ?? "");
+          if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash) throw new Error("engineering_api_url_invalid");
+          const apiBase = "https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY;
+          const githubHeaders = {
+            authorization: "Bearer " + (process.env.GITHUB_TOKEN ?? ""),
+            accept: "application/vnd.github+json",
+            "x-github-api-version": "2022-11-28",
+          };
+          if (!process.env.GITHUB_TOKEN || !process.env.GITHUB_RUN_ID || !process.env.GITHUB_RUN_ATTEMPT) {
+            throw new Error("github_actions_read_context_missing");
+          }
+          const runResponse = await fetch(apiBase + "/actions/runs/" + process.env.GITHUB_RUN_ID, {
+            headers: githubHeaders, signal: AbortSignal.timeout(15_000),
+          });
+          if (!runResponse.ok) throw new Error("github_workflow_run_lookup_failed_" + runResponse.status);
+          const workflowRun = await runResponse.json();
+          if (workflowRun.event !== "workflow_dispatch" || workflowRun.head_branch !== "main"
+            || workflowRun.head_sha !== process.env.GITHUB_SHA
+            || Number(workflowRun.run_attempt) !== Number(process.env.GITHUB_RUN_ATTEMPT)) {
+            throw new Error("github_workflow_run_identity_mismatch");
+          }
+          const jobsResponse = await fetch(apiBase + "/actions/runs/" + process.env.GITHUB_RUN_ID + "/jobs?per_page=100", {
+            headers: githubHeaders, signal: AbortSignal.timeout(15_000),
+          });
+          if (!jobsResponse.ok) throw new Error("github_workflow_jobs_lookup_failed_" + jobsResponse.status);
+          const jobsPayload = await jobsResponse.json();
+          if (!Array.isArray(jobsPayload.jobs)) throw new Error("github_workflow_jobs_response_invalid");
+          const claimJob = jobsPayload.jobs.find((job) => job.name === "Verify GitHub OIDC and claim one task lease");
+          const validationJob = jobsPayload.jobs.find((job) => job.name === "Ephemeral task validation");
+          if (!claimJob || claimJob.status !== "completed" || claimJob.conclusion !== "success"
+            || !validationJob || validationJob.status !== "completed" || validationJob.conclusion !== "success") {
+            throw new Error("github_runner_validation_jobs_not_successful");
+          }
+          const steps = new Map((validationJob.steps ?? []).map((step) => [step.name, step]));
+          const requirements = [
+            ["node --check apps/storage-function/src/index.mjs", "Check storage function syntax"],
+            ["npm run typecheck --workspace @mantu/api", "Worker API typecheck"],
+            ["npm run build --workspace @mantu/api", "Worker API build"],
+            ["npm run build --workspace @mantu/web", "Web application build"],
+            ["npm run typecheck --workspace @mantu/learning-core", "Learning core typecheck"],
+            ["npm test", "Full regression suite"],
+            ["node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs", "Test task-scoped patch application"],
+          ];
+          const image = "node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844";
+          if (!process.env.ACTIONS_ID_TOKEN_REQUEST_URL || !process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
+            throw new Error("github_oidc_request_context_missing");
+          }
+          const tokenUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          tokenUrl.searchParams.set("audience", "mantu-engineering-runner-upload");
+          const tokenResponse = await fetch(tokenUrl, {
+            headers: { authorization: "Bearer " + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!tokenResponse.ok) throw new Error("github_oidc_request_failed_" + tokenResponse.status);
+          const tokenPayload = await tokenResponse.json();
+          if (typeof tokenPayload.value !== "string" || tokenPayload.value.length < 100) throw new Error("github_oidc_token_invalid");
+          const uploaded = [];
+          for (const [command, stepName] of requirements) {
+            const step = steps.get(stepName);
+            if (!step || step.status !== "completed" || step.conclusion !== "success") {
+              throw new Error("github_required_validation_step_failed_" + stepName.replace(/[^A-Za-z0-9]+/g, "_"));
+            }
+            const startedAt = Date.parse(step.started_at ?? "");
+            const completedAt = Date.parse(step.completed_at ?? "");
+            if (!Number.isFinite(startedAt) || !Number.isFinite(completedAt)
+              || completedAt < startedAt || completedAt > Date.now() + 60_000
+              || !step.started_at || !step.completed_at) {
+              throw new Error("github_validation_step_timestamps_invalid");
+            }
+            const evidence = {
+              schema_version: 1, run_id: runId, task_id: taskId, base_head_sha: targetSha,
+              command, exit_code: 0, runner_container_image: image, node_version: "v22.23.5",
+              started_at: new Date(startedAt).toISOString(), completed_at: new Date(completedAt).toISOString(),
+            };
+            const bytes = Buffer.from(JSON.stringify(evidence), "utf8");
+            if (bytes.byteLength < 1 || bytes.byteLength > 64 * 1024) throw new Error("runner_command_evidence_size_invalid");
+            const attestationId = randomUUID();
+            const objectKey = "runner-evidence/" + runId + "/" + taskId + "/" + attestationId + ".json";
+            const sha256 = createHash("sha256").update(bytes).digest("hex");
+            const capabilityResponse = await fetch(new URL("/engineering/runner/artifacts/capability/oidc", base), {
+              method: "POST",
+              headers: { authorization: "Bearer " + tokenPayload.value, "content-type": "application/json" },
+              body: JSON.stringify({ runId, taskId, attestationId, objectKey, sha256, sizeBytes: bytes.byteLength }),
+              signal: AbortSignal.timeout(15_000),
+            });
+            const capabilityText = await capabilityResponse.text();
+            if (!capabilityResponse.ok) {
+              let code = "runner_evidence_capability_failed";
+              try { code = JSON.parse(capabilityText).error ?? code; } catch {}
+              throw new Error(code + "_http_" + capabilityResponse.status);
+            }
+            const capability = JSON.parse(capabilityText);
+            if (typeof capability.token !== "string" || capability.object_key !== objectKey) {
+              throw new Error("runner_evidence_capability_response_invalid");
+            }
+            const uploadResponse = await fetch(new URL("/engineering/runner/artifacts", base), {
+              method: "PUT",
+              headers: {
+                authorization: "Bearer " + capability.token,
+                "content-type": "application/octet-stream",
+                "content-length": String(bytes.byteLength),
+              },
+              body: bytes, signal: AbortSignal.timeout(30_000),
+            });
+            if (!uploadResponse.ok) throw new Error("runner_evidence_upload_failed_http_" + uploadResponse.status);
+            uploaded.push({ attestationId, objectKey, command, sha256, sizeBytes: bytes.byteLength });
+          }
+          if (uploaded.length !== requirements.length) throw new Error("required_runner_evidence_upload_count_invalid");
+          const finalizeResponse = await fetch(new URL("/engineering/runner/session/finalize", base), {
+            method: "POST",
+            headers: { authorization: "Bearer " + tokenPayload.value, "content-type": "application/json" },
+            body: JSON.stringify({ sessionId, runId, taskId, evidenceArtifacts: uploaded }),
+            signal: AbortSignal.timeout(30_000),
+          });
+          const finalizeText = await finalizeResponse.text();
+          if (!finalizeResponse.ok) {
+            let code = "runner_session_finalization_failed";
+            try { code = JSON.parse(finalizeText).error ?? code; } catch {}
+            throw new Error(code + "_http_" + finalizeResponse.status);
+          }
+          const finalized = JSON.parse(finalizeText);
+          if (finalized.status !== "verified" || finalized.attestation_count !== requirements.length) {
+            throw new Error("runner_session_finalization_response_invalid");
+          }
+          console.log("Verified GitHub job and step conclusions, generated " + uploaded.length + " control-plane-bound evidence artifacts, and finalized session " + sessionId + ".");
+          NODE
+
