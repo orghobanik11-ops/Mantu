@@ -28,7 +28,7 @@ const required = [
   "environment:",
   "name: mantu-engineering-runner",
   "id-token: write",
-  "vars.MANTU_ENGINEERING_API_URL",
+  "https://mantu-staging.orghobanik11.workers.dev",
   "/engineering/runner/session/claim",
   "needs: [runner-session-claim]",
   "ENGINEERING_RUNNER_CLAIM_B64",
