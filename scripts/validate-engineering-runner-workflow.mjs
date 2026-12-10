@@ -58,9 +58,11 @@ const required = [
   "docker run --network=none",
   "run-engineering-offline.sh",
   "npm rebuild --no-audit --no-fund",
-  "Checkout trusted runner validation tools",
   "Checkout trusted runner patch tooling",
-  "node .mantu-runner-tools/scripts/validate-engineering-runner-workflow.mjs",
+  "node scripts/validate-engineering-runner-workflow.mjs",
+  "docker run --network=none --rm --volume",
+  "Verify security contract without network access",
+  "Test task-scoped patch application without network access",
 ];
 for (const value of required) {
   if (!source.includes(value)) throw new Error(`engineering_runner_workflow_contract_missing:${value}`);
@@ -168,10 +170,10 @@ if (validationJob.includes("container:")
   throw new Error("engineering_runner_validation_must_execute_offline_without_package_scripts");
 }
 const workflowContractJob = source.slice(source.indexOf("  workflow-contract:"), claimJobStart);
-if (!workflowContractJob.includes("github.event.pull_request.base.sha")
-  || !workflowContractJob.includes(".mantu-runner-tools/scripts/validate-engineering-runner-workflow.mjs")
-  || !workflowContractJob.includes(".mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs")) {
-  throw new Error("engineering_runner_pr_contract_must_use_trusted_base_tools");
+if (!workflowContractJob.includes("docker run --network=none")
+  || !workflowContractJob.includes("node scripts/validate-engineering-runner-workflow.mjs")
+  || !workflowContractJob.includes("node --test scripts/apply-engineering-runner-patch.node-test.mjs")) {
+  throw new Error("engineering_runner_pr_contract_must_run_without_network_access");
 }
 const actionRefs = [...source.matchAll(/^\s*uses:\s*[^@\s]+@([^\s#]+).*$/gm)];
 if (actionRefs.length < 3 || actionRefs.some((match) => !/^[a-f0-9]{40}$/i.test(match[1]))) {
