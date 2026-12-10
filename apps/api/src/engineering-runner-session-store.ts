@@ -357,14 +357,18 @@ export async function beginEngineeringRunnerSessionFinalization(
     return { alreadyVerified: false, finalizeJti: typeof rows[0].finalize_jti === "string" ? rows[0].finalize_jti : null };
   }
   const existing = await sql`
-    SELECT status, evidence_bundle_sha256, finalize_jti, signed_attestations
-    FROM learning.engineering_runner_sessions
-    WHERE id = ${sessionId}
-      AND github_run_id = ${identity.runId}
-      AND github_run_attempt = ${identity.runAttempt}
-      AND repository_id = ${identity.repositoryId}
-      AND workflow_sha = ${identity.workflowSha}
-      AND source_sha = ${identity.sourceSha}
+    SELECT s.status, s.evidence_bundle_sha256, s.finalize_jti, s.signed_attestations
+    FROM learning.engineering_runner_sessions s
+    JOIN learning.engineering_tasks t
+      ON t.id = s.task_id AND t.run_id = s.run_id AND t.owner_user_id = s.owner_user_id
+    WHERE s.id = ${sessionId}
+      AND s.github_run_id = ${identity.runId}
+      AND s.github_run_attempt = ${identity.runAttempt}
+      AND s.repository_id = ${identity.repositoryId}
+      AND s.workflow_sha = ${identity.workflowSha}
+      AND s.source_sha = ${identity.sourceSha}
+      AND s.lease_token = t.lease_token
+      AND t.lease_expires_at > now()
     LIMIT 1
   `;
   const existingAttestations = Array.isArray(existing[0]?.signed_attestations)
@@ -419,14 +423,18 @@ export async function completeEngineeringRunnerSessionFinalization(
   `;
   if (rows.length) return;
   const existing = await sql`
-    SELECT status, evidence_bundle_sha256, signed_attestations
-    FROM learning.engineering_runner_sessions
-    WHERE id = ${sessionId}
-      AND github_run_id = ${identity.runId}
-      AND github_run_attempt = ${identity.runAttempt}
-      AND repository_id = ${identity.repositoryId}
-      AND workflow_sha = ${identity.workflowSha}
-      AND source_sha = ${identity.sourceSha}
+    SELECT s.status, s.evidence_bundle_sha256, s.signed_attestations
+    FROM learning.engineering_runner_sessions s
+    JOIN learning.engineering_tasks t
+      ON t.id = s.task_id AND t.run_id = s.run_id AND t.owner_user_id = s.owner_user_id
+    WHERE s.id = ${sessionId}
+      AND s.github_run_id = ${identity.runId}
+      AND s.github_run_attempt = ${identity.runAttempt}
+      AND s.repository_id = ${identity.repositoryId}
+      AND s.workflow_sha = ${identity.workflowSha}
+      AND s.source_sha = ${identity.sourceSha}
+      AND s.lease_token = t.lease_token
+      AND t.lease_expires_at > now()
     LIMIT 1
   `;
   const saved = Array.isArray(existing[0]?.signed_attestations)
