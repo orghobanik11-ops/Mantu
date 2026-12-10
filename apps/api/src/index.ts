@@ -14,6 +14,7 @@ import { createEngineeringRunnerR2ObjectStore } from "./engineering-runner-r2-st
 import { createEngineeringGitHubAppClient } from "./engineering-github-app.js";
 import { createEngineeringAutonomousExecutor } from "./engineering-autonomous-executor.js";
 import { consumeEngineeringQueueMessage } from "./engineering-consumer.js";
+import { isEngineeringConsumerConfigured } from "./engineering-consumer-config.js";
 import { handleEngineeringRunnerSessionClaim } from "./engineering-runner-session-handler.js";
 import { createEngineeringRunnerNeonBucket } from "./engineering-runner-neon-storage.js";
 import type { LearningSql } from "./engineering-worker.js";
@@ -1427,17 +1428,7 @@ export default {
       return;
     }
     if (batch.queue === "mantu-engineering" || batch.queue === "mantu-staging-engineering") {
-      const required = env.ENGINEERING_CONSUMER_ENABLED === "true"
-        && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true"
-        && Boolean(env.ENGINEERING_QUEUE)
-        && Boolean(env.LEARNING_DATABASE_URL)
-        && Boolean(env.NEON_FILES_FUNCTION_URL)
-        && Boolean(env.ENGINEERING_EVIDENCE_SERVICE_TOKEN && env.ENGINEERING_EVIDENCE_SERVICE_TOKEN.length >= 32)
-        && Boolean(env.ENGINEERING_RUNNER_ATTESTATION_PRIVATE_KEY)
-        && Boolean(env.ENGINEERING_RUNNER_ATTESTATION_PUBLIC_KEY)
-        && Boolean(env.ENGINEERING_UPLOAD_HMAC_SECRET && env.ENGINEERING_UPLOAD_HMAC_SECRET.length >= 32)
-        && Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_INSTALLATION_ID && env.GITHUB_APP_PRIVATE_KEY)
-        && Boolean(env.GEMINI_API_KEY && env.OPENROUTER_API_KEY);
+      const required = isEngineeringConsumerConfigured(env);
       if (!required) {
         for (const message of batch.messages) message.retry({ delaySeconds: 300 });
         return;
