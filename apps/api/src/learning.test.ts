@@ -850,6 +850,7 @@ describe("Learning Master practical assessment API", () => {
     expect(lookup!.query).toContain("learning.engineering_provider_usage");
     expect(lookup!.query).toContain("learning.engineering_reviews");
     expect(lookup!.query).toContain("learning.engineering_runner_artifacts");
+    expect(lookup!.query).toContain("learning.engineering_runner_sessions");
     expect(lookup!.query).toContain("has_runner_patch");
   });
 
