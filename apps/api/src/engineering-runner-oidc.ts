@@ -28,7 +28,7 @@ export type VerifiedEngineeringRunnerIdentity = {
   workflowSha: string;
   sourceSha: string;
   ref: string;
-  eventName: "schedule" | "workflow_dispatch";
+  eventName: "workflow_dispatch";
   environment: string;
   runnerEnvironment: string;
   runId: number;
@@ -86,7 +86,7 @@ export async function verifyEngineeringRunnerOidcToken(
       || workflowRef !== ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF
       || !expectedSubjects.includes(subject ?? "")
       || ref !== "refs/heads/main"
-      || (eventName !== "schedule" && eventName !== "workflow_dispatch")
+      || eventName !== "workflow_dispatch"
       || environment !== expectedEnvironment
       || runnerEnvironment !== "github-hosted"
       || !workflowSha || !SHA40.test(workflowSha)
