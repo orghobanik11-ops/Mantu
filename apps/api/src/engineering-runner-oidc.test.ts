@@ -5,7 +5,11 @@ import {
   ENGINEERING_RUNNER_GITHUB_OWNER_ID,
   ENGINEERING_RUNNER_GITHUB_SUBJECT,
   ENGINEERING_RUNNER_GITHUB_LEGACY_SUBJECT,
+  ENGINEERING_RUNNER_GITHUB_UPLOAD_SUBJECT,
+  ENGINEERING_RUNNER_GITHUB_UPLOAD_LEGACY_SUBJECT,
   ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF,
+  ENGINEERING_RUNNER_UPLOAD_ENVIRONMENT,
+  ENGINEERING_RUNNER_UPLOAD_OIDC_AUDIENCE,
   verifyEngineeringRunnerOidcToken,
 } from "./engineering-runner-oidc.js";
 
@@ -66,6 +70,39 @@ describe("GitHub Actions runner OIDC verification", () => {
       ref: "refs/heads/main",
       environment: "mantu-engineering-runner",
     });
+  });
+
+
+  it("separates artifact-upload OIDC from the session-claim job", async () => {
+    const uploadPayload = {
+      ...payload,
+      environment: ENGINEERING_RUNNER_UPLOAD_ENVIRONMENT,
+      sub: ENGINEERING_RUNNER_GITHUB_UPLOAD_SUBJECT,
+    };
+    const verify = verifier(uploadPayload);
+    await expect(verifyEngineeringRunnerOidcToken("x".repeat(200), {
+      verify: verify as any, purpose: "upload",
+    })).resolves.toMatchObject({ environment: ENGINEERING_RUNNER_UPLOAD_ENVIRONMENT });
+    expect(verify).toHaveBeenCalledWith("x".repeat(200), expect.anything(), expect.objectContaining({
+      audience: ENGINEERING_RUNNER_UPLOAD_OIDC_AUDIENCE,
+    }));
+    await expect(verifyEngineeringRunnerOidcToken("x".repeat(200), {
+      verify: verifier(uploadPayload) as any,
+    })).resolves.toBeNull();
+    await expect(verifyEngineeringRunnerOidcToken("x".repeat(200), {
+      verify: verifier(payload) as any, purpose: "upload",
+    })).resolves.toBeNull();
+  });
+
+  it("accepts the legacy subject only for the matching upload environment", async () => {
+    const uploadPayload = {
+      ...payload,
+      environment: ENGINEERING_RUNNER_UPLOAD_ENVIRONMENT,
+      sub: ENGINEERING_RUNNER_GITHUB_UPLOAD_LEGACY_SUBJECT,
+    };
+    await expect(verifyEngineeringRunnerOidcToken("x".repeat(200), {
+      verify: verifier(uploadPayload) as any, purpose: "upload",
+    })).resolves.toMatchObject({ environment: ENGINEERING_RUNNER_UPLOAD_ENVIRONMENT });
   });
 
   it.each([
