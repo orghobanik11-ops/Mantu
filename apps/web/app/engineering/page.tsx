@@ -52,6 +52,14 @@ type EngineeringEvidenceSummary = {
   total_bytes: number | string;
   latest_ready_at?: string | null;
 };
+type EngineeringRunnerSession = {
+  github_run_id: string;
+  github_run_attempt: number;
+  status: string;
+  created_at: string;
+  finalized_at?: string | null;
+  evidence_count: number;
+};
 type EngineeringRun = {
   id: string;
   goal: string;
@@ -71,6 +79,7 @@ type EngineeringRun = {
   provider_usage?: EngineeringProviderUsage[];
   reviews?: EngineeringReview[];
   evidence_summary?: EngineeringEvidenceSummary;
+  runner_sessions?: EngineeringRunnerSession[];
 };
 
 const defaultTasks = [
@@ -273,6 +282,15 @@ export default function EngineeringAgentPage() {
               {(run.reviews ?? []).length ? (run.reviews ?? []).slice(0, 4).map(review => <div key={`${review.task_id}:${review.provider}:${review.created_at}`} style={{ marginTop: 5, opacity: .75 }}>
                 {review.provider} · {review.verdict} · {review.findings_count} findings
               </div>) : <div style={{ marginTop: 5, opacity: .55 }}>No reviews recorded.</div>}
+            </div>
+            <div style={{ padding: 10, borderRadius: 9, background: "rgba(255,255,255,.035)", fontSize: 12 }}>
+              <strong>Runner logs</strong>
+              {(run.runner_sessions ?? []).length ? (run.runner_sessions ?? []).map(session => <div key={`${session.github_run_id}:${session.github_run_attempt}`} style={{ marginTop: 5 }}>
+                <a href={`https://github.com/${run.repository}/actions/runs/${session.github_run_id}`} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>
+                  Run {session.github_run_id} · attempt {session.github_run_attempt}
+                </a>
+                <span style={{ opacity: .6 }}> · {session.status} · {session.evidence_count} signed evidence</span>
+              </div>) : <div style={{ marginTop: 5, opacity: .55 }}>No runner sessions recorded.</div>}
             </div>
           </section>
           {latestReconciliationEvent(run.events) ? <div style={{ marginTop: 10, fontSize: 12, opacity: .75 }}>
