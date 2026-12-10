@@ -436,12 +436,12 @@ export async function retryEngineeringTask(
   options: EngineeringRetryOptions = {},
 ): Promise<"retry_wait" | "failed" | null> {
   validateLeaseIdentity(task);
-  if (typeof reason !== "string" || !reason.trim() || reason.length > 1000 || /[\\u0000-\\u001f\\u007f]/.test(reason)) throw new Error("engineering_task_error_invalid");
+  if (typeof reason !== "string" || !reason.trim() || reason.length > 1000 || /[\u0000-\u001f\u007f]/.test(reason)) throw new Error("engineering_task_error_invalid");
   if (!Number.isInteger(delaySeconds) || delaySeconds < 1 || delaySeconds > 1800) throw new Error("engineering_retry_delay_invalid");
   const retryStage = options.stage ?? "execute";
   if (retryStage !== "execute" && retryStage !== "runner-completed") throw new Error("engineering_retry_stage_invalid");
   if (retryStage === "runner-completed") {
-    if (typeof options.outboxId !== "string" || !/^[1-9]\\d{0,19}$/.test(options.outboxId)) {
+    if (typeof options.outboxId !== "string" || !/^[1-9]\d{0,19}$/.test(options.outboxId)) {
       throw new Error("engineering_retry_outbox_id_invalid");
     }
   } else if (options.outboxId !== undefined) {
