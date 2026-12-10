@@ -32,7 +32,7 @@ function artifacts() {
     const objectKey = `runner-evidence/${runId}/${taskId}/${attestationId}.json`;
     const evidence = {
       schema_version: 1, run_id: runId, task_id: taskId, base_head_sha: session.base_head_sha,
-      command, exit_code: 0, runner_container_image: "node:22.23.5-bookworm", node_version: "v22.23.5",
+      command, exit_code: 0, runner_container_image: "node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844", node_version: "v22.23.5",
       started_at: "2026-12-09T18:00:00.000Z", completed_at: "2026-12-09T18:01:00.000Z",
     };
     const bytes = new TextEncoder().encode(JSON.stringify(evidence));
