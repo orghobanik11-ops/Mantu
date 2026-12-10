@@ -149,7 +149,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s /tmp/mantu-neon-function/function.zip
-          artifact_branch="artifact-neon-function-\${GITHUB_RUN_ID}"
+          artifact_branch="artifact-neon-function-${GITHUB_RUN_ID}"
           base64 -w0 /tmp/mantu-neon-function/function.zip > /tmp/function.zip.b64
           git switch --orphan "$artifact_branch"
           cp /tmp/function.zip.b64 ./function.zip.b64
