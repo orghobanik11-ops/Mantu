@@ -73,6 +73,7 @@ describe("OIDC-bound engineering runner sessions", () => {
     expect(result.patchCheckpoint.patchObjectKey).toContain("runner-patches/");
     expect(sql).toHaveBeenCalledTimes(3);
     expect(sql.mock.calls[2][0].join(" ")).toContain("interval '30 minutes'");
+    expect(sql.mock.calls[2][0].join(" ")).toContain("t.lease_token");
   });
 
   it("rejects missing tasks, expired leases, and missing patch checkpoints", async () => {
@@ -111,6 +112,7 @@ describe("OIDC-bound engineering runner sessions", () => {
     const result = await claimEngineeringRunnerSession(sql, identity, runId, taskId, Date.parse("2026-12-09T12:00:00.000Z"));
     expect(result.sessionId).toBe(sessionId);
     expect(sql).toHaveBeenCalledTimes(4);
+    expect(sql.mock.calls[3][0].join(" ")).toContain("lease_token = ");
   });
 
   it("loads a session only when the task still owns the same base and patch", async () => {
@@ -140,6 +142,7 @@ describe("OIDC-bound engineering runner sessions", () => {
     const result = await loadEngineeringRunnerSessionForFinalization(sql, identity, runId, taskId);
     expect(result.session.id).toBe(sessionId);
     expect(result.task.lease_token).toBe(leaseToken);
+    expect(sql.mock.calls[0][0].join(" ")).toContain("s.lease_token = t.lease_token");
   });
 
   it("begins and completes finalization idempotently", async () => {
@@ -151,9 +154,11 @@ describe("OIDC-bound engineering runner sessions", () => {
     beginSql.mockResolvedValueOnce([{ id: sessionId, finalize_jti: identity.jti }]);
     const begun = await beginEngineeringRunnerSessionFinalization(beginSql, sessionId, identity, evidenceSha256);
     expect(begun.alreadyVerified).toBe(false);
+    expect(beginSql.mock.calls[0][0].join(" ")).toContain("t.lease_token = s.lease_token");
 
     const completeSql = vi.fn(async () => [{ id: sessionId }]) as any;
     await expect(completeEngineeringRunnerSessionFinalization(completeSql, sessionId, identity, evidenceSha256, signedAttestations)).resolves.toBeUndefined();
+    expect(completeSql.mock.calls[0][0].join(" ")).toContain("t.lease_token = s.lease_token");
 
     const retrySql = vi.fn() as any;
     retrySql.mockResolvedValueOnce([]);
