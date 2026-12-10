@@ -245,7 +245,18 @@ export async function handleEngineeringRunnerSessionFinalization(
       const reloaded = await loadSession(dependencies.sql, identity, body.runId, body.taskId);
       if (reloaded.session.evidence_bundle_sha256 === bundleSha256
         && reloaded.session.signed_attestations.length === ENGINEERING_REQUIRED_RUNNER_COMMANDS.length) {
-        return json({ status: "verified", attestation_count: reloaded.session.signed_attestations.length, attestations: reloaded.session.signed_attestations });
+        // Another finalizer may have committed the verified session but failed
+        // before enqueueing the review handoff. Re-send the idempotent message
+        // here so this successful retry cannot strand a verified task.
+        await dependencies.completionQueue.send({
+          outbox_id: String(reloaded.session.github_run_id),
+          owner_user_id: reloaded.session.owner_user_id,
+          run_id: body.runId,
+          task_id: body.taskId,
+          idempotency_key: `runner-completed:${body.runId}:${body.taskId}:${reloaded.session.github_run_id}:${reloaded.session.github_run_attempt}`,
+          stage: "runner-completed",
+        });
+        return json({ status: "verified", review_queued: true, attestation_count: reloaded.session.signed_attestations.length, attestations: reloaded.session.signed_attestations });
       }
       return json({ error: "runner_finalization_existing_evidence_mismatch" }, 409);
     }
