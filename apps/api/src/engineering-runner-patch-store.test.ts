@@ -143,7 +143,7 @@ describe("loadEngineeringRunnerPatchCheckpoint", () => {
     const sql = vi.fn(async () => [{ runner_patch: checkpoint }]) as any;
     await expect(loadEngineeringRunnerPatchCheckpoint(sql, task)).resolves.toMatchObject(checkpoint);
     expect(sql.mock.calls[0][0].join("")).toContain("lease_expires_at > clock_timestamp()");
-    expect(sql.mock.calls[0][0].join("")).toContain("t.status IN ('implementing', 'testing')");
+    expect(sql.mock.calls[0][0].join("")).toContain("t.status IN ('implementing', 'testing', 'reviewing')");
   });
 
   it("rejects missing checkpoints and invalid task identity", async () => {
