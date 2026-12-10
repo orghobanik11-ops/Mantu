@@ -104,12 +104,15 @@ export async function planEngineeringPatchSet(
     },
   ], 2048, callModel);
   const selection = parseModelJson(selectionContent);
-  if (!selection || typeof selection !== "object" || Array.isArray(selection)
-    || !Array.isArray((selection as Record<string, unknown>).paths)
-    || (selection as Record<string, unknown>).paths.length > MAX_CONTEXT_FILES) {
+  if (!selection || typeof selection !== "object" || Array.isArray(selection)) {
     throw new Error("engineering_patch_context_selection_invalid");
   }
-  const selectedPaths = (selection as { paths: unknown[] }).paths;
+  const selectionRecord = selection as Record<string, unknown>;
+  const paths = selectionRecord.paths;
+  if (!Array.isArray(paths) || paths.length > MAX_CONTEXT_FILES) {
+    throw new Error("engineering_patch_context_selection_invalid");
+  }
+  const selectedPaths: unknown[] = paths;
   const selected = new Set<string>();
   for (const path of selectedPaths) {
     if (typeof path !== "string" || !safeEntries.some((entry) => entry.path === path) || selected.has(path)) {
