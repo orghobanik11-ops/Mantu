@@ -1,5 +1,5 @@
-const GEMINI_KEY_NAME = /^GEMINI_API_KEY\\d*$/i;
-const OPENROUTER_KEY_NAME = /^OPEN_?ROUTER_(?:API_)?KEY\\d*$/i;
+const GEMINI_KEY_NAME = /^GEMINI_API_KEY\d*$/i;
+const OPENROUTER_KEY_NAME = /^OPEN_?ROUTER_(?:API_)?KEY\d*$/i;
 
 function hasCredential(env: Record<string, unknown>, pattern: RegExp): boolean {
   return Object.entries(env).some(([name, value]) =>
