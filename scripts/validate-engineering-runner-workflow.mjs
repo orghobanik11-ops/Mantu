@@ -47,7 +47,6 @@ const required = [
   "Ephemeral task validation",
   "validationJob.conclusion !== \"success\"",
   "mantu-engineering-runner-upload",
-  "mantu-engineering-runner-upload\");
 ];
 for (const value of required) {
   if (!source.includes(value)) throw new Error(`engineering_runner_workflow_contract_missing:${value}`);
