@@ -58,7 +58,7 @@ const required = [
   "docker run --network=none",
   "run-engineering-offline.sh",
   "npm rebuild --no-audit --no-fund",
-  "Checkout trusted runner patch tooling",
+  "Checkout runner patch tooling snapshot",
   "node scripts/validate-engineering-runner-workflow.mjs",
   "docker run --network=none --rm --volume",
   "Verify security contract without network access",
