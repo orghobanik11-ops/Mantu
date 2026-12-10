@@ -173,13 +173,19 @@ const workflowContractJob = source.slice(source.indexOf("  workflow-contract:"),
 if (!workflowContractJob.includes("docker run --network=none")
   || !workflowContractJob.includes("node scripts/validate-engineering-runner-workflow.mjs")
   || !workflowContractJob.includes("node --test scripts/apply-engineering-runner-patch.node-test.mjs")
-  || !workflowContractJob.includes("github.event_name == 'push'")) {
+  || !workflowContractJob.includes("github.event_name == 'push'")
+  || !workflowContractJob.includes("github.event_name == 'workflow_dispatch'")) {
   throw new Error("engineering_runner_pr_contract_must_run_without_network_access");
 }
 if (!validationJob.includes("github.event_name == 'push'")
   || !validationJob.includes("github.sha")
-  || !validationJob.includes("github.ref_name")) {
+  || !validationJob.includes("github.ref_name")
+  || !validationJob.includes("needs.workflow-contract.result == 'success'")) {
   throw new Error("engineering_runner_offline_validation_must_run_on_branch_pushes");
+}
+if (!claimJob.includes("needs: [workflow-contract]")
+  || !claimJob.includes("needs.workflow-contract.result == 'success'")) {
+  throw new Error("engineering_runner_oidc_claim_must_wait_for_contract_validation");
 }
 const actionRefs = [...source.matchAll(/^\s*uses:\s*[^@\s]+@([^\s#]+).*$/gm)];
 if (actionRefs.length < 3 || actionRefs.some((match) => !/^[a-f0-9]{40}$/i.test(match[1]))) {
