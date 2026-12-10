@@ -1,6 +1,8 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 export const ENGINEERING_RUNNER_OIDC_AUDIENCE = "mantu-engineering-runner";
+export const ENGINEERING_RUNNER_UPLOAD_OIDC_AUDIENCE = "mantu-engineering-runner-upload";
+export const ENGINEERING_RUNNER_UPLOAD_ENVIRONMENT = "mantu-engineering-runner-upload";
 export const ENGINEERING_RUNNER_GITHUB_REPOSITORY = "orghobanik11-ops/Mantu";
 export const ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID = "1480627544";
 export const ENGINEERING_RUNNER_GITHUB_OWNER_ID = "337343749";
@@ -10,6 +12,10 @@ export const ENGINEERING_RUNNER_GITHUB_SUBJECT =
   "repo:orghobanik11-ops@337343749/Mantu@1480627544:environment:mantu-engineering-runner";
 export const ENGINEERING_RUNNER_GITHUB_LEGACY_SUBJECT =
   "repo:orghobanik11-ops/Mantu:environment:mantu-engineering-runner";
+export const ENGINEERING_RUNNER_GITHUB_UPLOAD_SUBJECT =
+  "repo:orghobanik11-ops@337343749/Mantu@1480627544:environment:mantu-engineering-runner-upload";
+export const ENGINEERING_RUNNER_GITHUB_UPLOAD_LEGACY_SUBJECT =
+  "repo:orghobanik11-ops/Mantu:environment:mantu-engineering-runner-upload";
 
 const GITHUB_ISSUER = "https://token.actions.githubusercontent.com";
 const GITHUB_JWKS = createRemoteJWKSet(new URL("https://token.actions.githubusercontent.com/.well-known/jwks"));
@@ -41,15 +47,22 @@ export async function verifyEngineeringRunnerOidcToken(
   options: {
     verify?: typeof jwtVerify;
     jwks?: ReturnType<typeof createRemoteJWKSet>;
+    purpose?: "claim" | "upload";
   } = {},
 ): Promise<VerifiedEngineeringRunnerIdentity | null> {
   if (typeof token !== "string" || token.length < 100 || token.length > 16_384) return null;
   try {
     const verify = options.verify ?? jwtVerify;
     const jwks = options.jwks ?? GITHUB_JWKS;
+    const purpose = options.purpose ?? "claim";
+    const expectedAudience = purpose === "upload" ? ENGINEERING_RUNNER_UPLOAD_OIDC_AUDIENCE : ENGINEERING_RUNNER_OIDC_AUDIENCE;
+    const expectedEnvironment = purpose === "upload" ? ENGINEERING_RUNNER_UPLOAD_ENVIRONMENT : "mantu-engineering-runner";
+    const expectedSubjects = purpose === "upload"
+      ? [ENGINEERING_RUNNER_GITHUB_UPLOAD_SUBJECT, ENGINEERING_RUNNER_GITHUB_UPLOAD_LEGACY_SUBJECT]
+      : [ENGINEERING_RUNNER_GITHUB_SUBJECT, ENGINEERING_RUNNER_GITHUB_LEGACY_SUBJECT];
     const { payload } = await verify(token, jwks, {
       issuer: GITHUB_ISSUER,
-      audience: ENGINEERING_RUNNER_OIDC_AUDIENCE,
+      audience: expectedAudience,
       clockTolerance: 5,
     });
     const repository = nonEmptyString(payload.repository);
@@ -71,10 +84,10 @@ export async function verifyEngineeringRunnerOidcToken(
       || repositoryId !== ENGINEERING_RUNNER_GITHUB_REPOSITORY_ID
       || repositoryOwnerId !== ENGINEERING_RUNNER_GITHUB_OWNER_ID
       || workflowRef !== ENGINEERING_RUNNER_GITHUB_WORKFLOW_REF
-      || (subject !== ENGINEERING_RUNNER_GITHUB_SUBJECT && subject !== ENGINEERING_RUNNER_GITHUB_LEGACY_SUBJECT)
+      || !expectedSubjects.includes(subject ?? "")
       || ref !== "refs/heads/main"
       || (eventName !== "schedule" && eventName !== "workflow_dispatch")
-      || environment !== "mantu-engineering-runner"
+      || environment !== expectedEnvironment
       || runnerEnvironment !== "github-hosted"
       || !workflowSha || !SHA40.test(workflowSha)
       || !sourceSha || !SHA40.test(sourceSha)
