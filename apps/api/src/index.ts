@@ -123,6 +123,14 @@ const PROVIDERS = new Set<ProviderName>(["gemini", "xai", "openrouter"]);
 // Code-level queue consumer and reviewed runner/review executors are wired; runtime flags keep dispatch fail-closed until staging is configured.
 const ENGINEERING_CONSUMER_WIRED = true;
 
+function engineeringConsumerStatus(env: Env): "not_wired" | "disabled" | "enabled" {
+  const configured = ENGINEERING_CONSUMER_WIRED
+    && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true"
+    && Boolean(env.ENGINEERING_QUEUE);
+  if (!configured) return "not_wired";
+  return env.ENGINEERING_CONSUMER_ENABLED === "true" ? "enabled" : "disabled";
+}
+
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
   headers: {
@@ -305,8 +313,8 @@ export default {
         bindings: {
           task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
           engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
-          engineering_consumer: "not_wired",
-          engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
+          engineering_consumer: engineeringConsumerStatus(env),
+          engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", consumerEnabled: env.ENGINEERING_CONSUMER_ENABLED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
           provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
         },
         provider_key_counts: providerStatus(providerEnv(env)),
@@ -340,8 +348,8 @@ export default {
         task_queue: env.TASK_QUEUE ? "configured" : "not_configured",
         learning_queue: env.LEARNING_QUEUE ? "configured" : "not_configured",
         engineering_queue: env.ENGINEERING_QUEUE ? "configured" : "not_configured",
-        engineering_consumer: "not_wired",
-        engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
+        engineering_consumer: engineeringConsumerStatus(env),
+        engineering_dispatch: engineeringDispatchGateStatus({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", consumerEnabled: env.ENGINEERING_CONSUMER_ENABLED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) }),
         learning_database: env.LEARNING_DATABASE_URL ? "configured" : "not_configured",
         learning_source_allowlist: env.LEARNING_SOURCE_HOSTS?.trim() ? "configured" : "not_configured",
         provider_health_kv: env.KEY_HEALTH ? "configured" : "not_configured",
@@ -2352,7 +2360,7 @@ export default {
       await recoverExpiredEngineeringLeases(sql);
       await reconcileEngineeringRunBudgets(sql);
       await propagateEngineeringDependencyFailures(sql);
-      if (isEngineeringDispatchAllowed({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) })) await processEngineeringOutbox(env);
+      if (isEngineeringDispatchAllowed({ enabled: env.ENGINEERING_DISPATCH_ENABLED === "true", consumerWired: ENGINEERING_CONSUMER_WIRED && env.ENGINEERING_QUEUE_CONSUMER_CONFIGURED === "true", consumerEnabled: env.ENGINEERING_CONSUMER_ENABLED === "true", queueConfigured: Boolean(env.ENGINEERING_QUEUE) })) await processEngineeringOutbox(env);
     }
     if (env.LEARNING_AUTORUN_ENABLED !== "true" || !learningDatabaseUrl || !env.LEARNING_QUEUE) return;
     const { sql } = createDatabase(learningDatabaseUrl);
