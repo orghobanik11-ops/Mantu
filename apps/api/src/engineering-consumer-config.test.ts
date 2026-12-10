@@ -30,6 +30,13 @@ describe("engineering consumer runtime configuration", () => {
     expect(isEngineeringConsumerConfigured(env)).toBe(true);
   });
 
+  it("accepts the exact legacy staging Worker secret names", () => {
+    const env = { ...ready, Gemini_Api_Key: "staging-gemini", OpenRouter_Api_Key: "staging-openrouter" };
+    delete (env as Record<string, unknown>).GEMINI_API_KEY1;
+    delete (env as Record<string, unknown>).OPEN_ROUTER_KEY1;
+    expect(isEngineeringConsumerConfigured(env)).toBe(true);
+  });
+
   it("fails closed when either independent reviewer provider is missing", () => {
     const noGemini = { ...ready };
     delete (noGemini as Record<string, unknown>).GEMINI_API_KEY1;
