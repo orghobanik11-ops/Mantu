@@ -2,12 +2,11 @@ name: Build Neon File Function Release Bundle
 
 on:
   push:
-    branches: ["phase-1/**", "phase-3/**"]
+    branches: ["phase-1/**"]
     paths:
       - "apps/storage-function/**"
       - "scripts/build-neon-function.sh"
       - "package.json"
-      - ".github/workflows/build-neon-function-release.yml"
 
 permissions:
   contents: write
@@ -29,7 +28,7 @@ jobs:
       - name: Publish temporary deployment payload branch
         run: |
           set -euo pipefail
-          artifact_branch="artifact-neon-function-${GITHUB_RUN_ID}"
+          artifact_branch="artifact-neon-function-\${GITHUB_RUN_ID}"
           base64 -w0 /tmp/mantu-neon-function/function.zip > /tmp/mantu-neon-function/function.zip.b64
           git switch --orphan "$artifact_branch"
           cp /tmp/mantu-neon-function/function.zip.b64 ./function.zip.b64
