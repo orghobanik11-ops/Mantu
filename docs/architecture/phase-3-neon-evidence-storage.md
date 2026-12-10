@@ -30,9 +30,9 @@ Neon already hosts the database and a private, branch-scoped `mantu-files` bucke
 
 ## Environment isolation
 
-- Production/default API Worker uses production Neon file function: `br-wispy-truth-bifce53z`.
-- Staging API Worker uses staging Neon file function: `br-green-poetry-bif4ealm`.
-- The two endpoints were previously crossed in Wrangler and are now mapped correctly on the Phase 3 branch. No deployment was performed by this change.
+- The repository's Neon branch records identify `br-green-poetry-bif4ealm` as the default `main` branch and `br-wispy-truth-bifce53z` as the `phase-1-staging` branch.
+- The Phase 3 branch's `apps/api/wrangler.toml` maps the default Worker `NEON_FILES_FUNCTION_URL` to the `main` branch Function (`br-green-poetry-bif4ealm`) and the `staging` environment to the `phase-1-staging` Function (`br-wispy-truth-bifce53z`).
+- This is the intended source-configuration mapping only; it does not prove that either deployed Worker currently has the same runtime binding. Verify deployed Worker bindings before any staging activation. No deployment was performed by this documentation correction.
 
 ## Secrets and release gate
 
