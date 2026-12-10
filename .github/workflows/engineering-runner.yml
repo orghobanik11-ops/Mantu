@@ -67,7 +67,7 @@ jobs:
       - name: Request audience-bound GitHub OIDC token and claim task session
         id: claim
         env:
-          ENGINEERING_API_BASE_URL: ${{ vars.MANTU_ENGINEERING_API_URL }}
+          ENGINEERING_API_BASE_URL: https://mantu-staging.orghobanik11.workers.dev
           ENGINEERING_RUN_ID: ${{ inputs.run_id }}
           ENGINEERING_TASK_ID: ${{ inputs.task_id }}
           TARGET_SHA: ${{ inputs.target_sha }}
@@ -276,7 +276,7 @@ jobs:
     steps:
       - name: Upload each successful command evidence with OIDC-scoped capability
         env:
-          ENGINEERING_API_BASE_URL: ${{ vars.MANTU_ENGINEERING_API_URL }}
+          ENGINEERING_API_BASE_URL: https://mantu-staging.orghobanik11.workers.dev
           ENGINEERING_RUN_ID: ${{ inputs.run_id }}
           ENGINEERING_TASK_ID: ${{ inputs.task_id }}
           ENGINEERING_SESSION_ID: ${{ needs.runner-session-claim.outputs.session_id }}
