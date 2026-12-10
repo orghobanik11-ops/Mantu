@@ -479,6 +479,19 @@ describe("Mantu Worker readiness", () => {
     expect(body.bindings.engineering_dispatch).toBe("blocked_consumer_not_wired");
   });
 
+  it("reports a configured but disabled engineering consumer and blocks dispatch", async () => {
+    const response = await worker.fetch(new Request("https://mantu.test/health"), {
+      ENGINEERING_QUEUE: { send: vi.fn() },
+      ENGINEERING_QUEUE_CONSUMER_CONFIGURED: "true",
+      ENGINEERING_CONSUMER_ENABLED: "false",
+      ENGINEERING_DISPATCH_ENABLED: "true",
+    } as any);
+    const body = await response.json() as any;
+    expect(response.status).toBe(200);
+    expect(body.bindings.engineering_consumer).toBe("disabled");
+    expect(body.bindings.engineering_dispatch).toBe("blocked_consumer_disabled");
+  });
+
   it("returns not_ready when the Queue binding is missing", async () => {
     const env = {
       DATABASE_URL: "postgres://private-value",
