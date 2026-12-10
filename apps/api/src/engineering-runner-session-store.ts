@@ -28,6 +28,7 @@ type RunnerSessionRow = {
   owner_user_id: string;
   expires_at: string;
   status: string;
+  lease_token?: string;
   base_head_sha?: string;
   patch_sha256?: string;
 };
@@ -171,11 +172,11 @@ export async function claimEngineeringRunnerSession(
 
   const inserted = await sql`
     INSERT INTO learning.engineering_runner_sessions (
-      owner_user_id, run_id, task_id, github_run_id, github_run_attempt,
+      owner_user_id, run_id, task_id, lease_token, github_run_id, github_run_attempt,
       repository_id, workflow_sha, source_sha, claim_jti,
       base_head_sha, patch_sha256, status, expires_at
     )
-    SELECT t.owner_user_id, t.run_id, t.id,
+    SELECT t.owner_user_id, t.run_id, t.id, t.lease_token,
       ${identity.runId}, ${identity.runAttempt},
       ${identity.repositoryId}, ${identity.workflowSha}, ${identity.sourceSha}, ${identity.jti},
       ${patchCheckpoint.baseHeadSha}, ${patchCheckpoint.patchSha256},
@@ -194,12 +195,12 @@ export async function claimEngineeringRunnerSession(
       AND t.checkpoint->'runnerPatch'->>'patchSha256' = ${patchCheckpoint.patchSha256}
       AND t.checkpoint->'runnerPatch'->>'patchObjectKey' = ${patchCheckpoint.patchObjectKey}
     ON CONFLICT (github_run_id, github_run_attempt) DO NOTHING
-    RETURNING id::text, owner_user_id::text, expires_at::text, status
+    RETURNING id::text, owner_user_id::text, lease_token::text, expires_at::text, status
   `;
   let session = inserted[0] as RunnerSessionRow | undefined;
   if (!session) {
     const existing = await sql`
-      SELECT id::text, owner_user_id::text, expires_at::text, status,
+      SELECT id::text, owner_user_id::text, lease_token::text, expires_at::text, status,
         base_head_sha, patch_sha256
       FROM learning.engineering_runner_sessions
       WHERE github_run_id = ${identity.runId}
@@ -209,6 +210,7 @@ export async function claimEngineeringRunnerSession(
         AND repository_id = ${identity.repositoryId}
         AND workflow_sha = ${identity.workflowSha}
         AND source_sha = ${identity.sourceSha}
+        AND lease_token = ${task.lease_token}::uuid
         AND base_head_sha = ${patchCheckpoint.baseHeadSha}
         AND patch_sha256 = ${patchCheckpoint.patchSha256}
         AND status IN ('claimed', 'running', 'finalizing', 'verified')
@@ -267,6 +269,7 @@ export async function loadEngineeringRunnerSessionForFinalization(
       AND s.repository_id = ${identity.repositoryId}
       AND s.workflow_sha = ${identity.workflowSha}
       AND s.source_sha = ${identity.sourceSha}
+      AND s.lease_token = t.lease_token
       AND s.status IN ('claimed', 'running', 'finalizing', 'verified')
       AND s.expires_at > now()
       AND t.lease_expires_at > now()
@@ -409,7 +412,8 @@ export async function completeEngineeringRunnerSessionFinalization(
       AND EXISTS (
         SELECT 1 FROM learning.engineering_tasks t
         WHERE t.id = s.task_id AND t.run_id = s.run_id
-          AND t.owner_user_id = s.owner_user_id AND t.lease_expires_at > now()
+          AND t.owner_user_id = s.owner_user_id AND t.lease_token = s.lease_token
+          AND t.lease_expires_at > now()
       )
     RETURNING s.id
   `;
@@ -458,6 +462,7 @@ export async function loadEngineeringRunnerSignedAttestations(
       AND s.status = 'verified'
       AND s.expires_at > now()
       AND t.lease_token = ${task.lease_token}::uuid
+      AND s.lease_token = ${task.lease_token}::uuid
       AND t.lease_expires_at > now()
       AND t.status IN ('implementing', 'testing', 'reviewing')
       AND r.status = 'running'
