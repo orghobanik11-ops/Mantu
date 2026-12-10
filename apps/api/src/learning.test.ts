@@ -845,6 +845,12 @@ describe("Learning Master practical assessment API", () => {
     expect(lookup).toBeDefined();
     expect(lookup!.query).toContain("where r.owner_user_id = ?");
     expect(lookup!.query).toContain("limit 30");
+    expect(lookup!.query).toContain("learning.audit_events");
+    expect(lookup!.query).toContain("e.owner_user_id = r.owner_user_id");
+    expect(lookup!.query).toContain("learning.engineering_provider_usage");
+    expect(lookup!.query).toContain("learning.engineering_reviews");
+    expect(lookup!.query).toContain("learning.engineering_runner_artifacts");
+    expect(lookup!.query).toContain("has_runner_patch");
   });
 
 
