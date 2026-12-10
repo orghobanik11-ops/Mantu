@@ -1,16 +1,16 @@
 # Phase 3.0 — Baseline inventory, ownership matrix, and threat model
 
-Status: source audit refreshed on 2026-12-10. The Phase 3 queue consumer, executor, GitHub Actions runner, OIDC endpoints, and evidence path are wired in source; the staging Worker, queue consumer binding, and Neon evidence Function are provisioned. Runtime consumer/dispatch flags remain disabled, and trusted live E2E is not yet proven. This document distinguishes deployed infrastructure from unverified runtime behavior.
+Status: source and staging audit refreshed on 2026-12-10 at commit `348176878110e4f2b778e0bb1d5c9b1ab1681701`. CI push #4155, PR #4156, and runner validation #314 passed. The dashboard exposes durable audit activity, provider usage, evidence summaries, reviewer verdicts, checkpoint state, and GitHub runner-log links. The Phase 3 Worker, queue, and Neon evidence Function are provisioned; migrations 013/014 are applied to `phase3-staging`. Runtime consumer/dispatch flags remain disabled, and trusted live E2E is not yet proven.
 
 ## Scope and method
 
-Reviewed the repository tree, API Worker routes and environment contract, Wrangler bindings, engineering worker/consumer/dispatcher/recovery modules, runner artifact and attestation modules, GitHub patch/commit adapter, reviewer persistence/executor, migrations 002–008, regression tests, and CI workflow. The implementation baseline is `main`; new Phase 3 runner workflow work is on `phase-3/autonomous-engineering-agent`.
+Reviewed the repository tree, API Worker routes and environment contract, Wrangler bindings, engineering worker/consumer/dispatcher/recovery modules, runner artifact and attestation modules, GitHub patch/commit adapter, reviewer persistence/executor, migrations 002–008 and 011–014, regression tests, and CI workflow. The implementation baseline is `main`; new Phase 3 runner workflow work is on `phase-3/autonomous-engineering-agent`.
 
 ## Component inventory
 
 | Capability | Current source of truth | Status |
 |---|---|---|
-| Owner-scoped run/task API and dashboard | `apps/api/src/index.ts`, `apps/web/app/engineering/page.tsx`, migrations 002–008 | Implemented primitives and UI |
+| Owner-scoped run/task API and dashboard | `apps/api/src/learning.ts`, `apps/web/app/engineering/page.tsx`, migrations 002–008 | Implemented owner-scoped run/task controls, activity notifications, provider/evidence/review summaries, checkpoint indicators, and runner-log links |
 | Durable task plan/outbox | `engineering-worker.ts`, `engineering-dispatcher.ts`, migration 002 and 008 | Implemented; dispatch feature-flagged |
 | Queue claim, lease, checkpoint, retry and metering | `engineering-worker.ts`, `engineering-consumer.ts`, `index.ts` | Consumer and reviewed executor wired in source; staging queue is attached; runtime flags remain disabled |
 | Recovery and budget/dependency reconciliation | `engineering-recovery.ts`, `engineering-run-reconciliation.ts`, `engineering-dependency-propagation.ts` | Scheduled maintenance wired in Worker |
@@ -21,7 +21,7 @@ Reviewed the repository tree, API Worker routes and environment contract, Wrangl
 | Queue consumer handler | `apps/api/src/index.ts`, `engineering-consumer-config.ts` | `ENGINEERING_CONSUMER_WIRED = true`; staging queue binding is attached; `ENGINEERING_CONSUMER_ENABLED=false` keeps execution fail-closed |
 | Outbox dispatcher | `apps/api/src/index.ts`, `engineering-dispatcher.ts` | Cron maintenance invokes only when dispatch gate allows; gate remains closed |
 | Runner orchestration | `.github/workflows/engineering-runner.yml`, `engineering-runner-dispatch.ts`, `engineering-github-app.ts` | Worker-to-GitHub workflow dispatch and OIDC claim/finalization paths are wired in source; trusted live dispatch remains unverified |
-| Notifications and operational visibility | Engineering API/dashboard and audit events | Run lifecycle exists; durable event notifications/reconciliation UI remain to verify/implement |
+| Notifications and operational visibility | `learning.ts`, Engineering dashboard, `audit_events` | Durable owner-scoped audit events are surfaced as notifications; latest recovery/reconciliation, provider usage, evidence, reviewer verdicts, and runner links are visible |
 
 ## Route, queue, credential, and data ownership matrix
 
@@ -35,7 +35,7 @@ Reviewed the repository tree, API Worker routes and environment contract, Wrangl
 | Runner workflow | GitHub Actions workflow and exact checked-out SHA | Validation job is secretless and read-only; OIDC permission is limited to trusted claim/upload jobs; checkout credentials disabled | Manual dispatch workflow exists; PR CI validates the secretless path, but trusted OIDC live E2E is unverified |
 | GitHub branch commit | Trusted API/control plane only | Short-lived scoped GitHub App installation token; never enters model prompt or runner | App and token minting are wired; Actions permission and trusted branch-commit E2E remain pending |
 | Reviewer persistence | Lease-fenced DB writes for exact base SHA + patch digest | Provider credentials stay in trusted Worker; usage recorded under lease | Unit-tested primitives; full live orchestration not verified |
-| Evidence store | Existing private Neon `mantu-files` bucket via `mantufiles` Neon Function; Neon manifest is durable index | Worker-only service token and HMAC; Neon Function keeps S3 credentials; artifact content is untrusted until independently read/hash-checked | Phase 3 staging Function is deployed and Worker bindings exist; owner must rotate secrets and live upload/read/hash verification remains open |
+| Evidence store | Existing private Neon `mantu-files` bucket via `mantufiles` Neon Function; Neon manifest is durable index | Worker-only service token and HMAC; Neon Function keeps S3 credentials; artifact content is untrusted until independently read/hash-checked | Phase 3 staging Function is deployed; session TTL and lease-binding migrations 013/014 are applied; owner must rotate secrets and live upload/read/hash verification remains open |
 
 ## Verified safety invariants and limits
 
@@ -91,7 +91,7 @@ Reviewed the repository tree, API Worker routes and environment contract, Wrangl
 3. Produce application-level signed runner attestations without putting the signing key in the untrusted job. The signature boundary must remain outside arbitrary repository scripts/tests.
 4. Wire the Cloudflare Queue consumer only after the above evidence callback and cancellation/lease/retry invariants are tested.
 5. Complete scoped GitHub App token minting and branch-only commit E2E.
-6. Add durable notifications and operational reconciliation UI.
+6. Complete trusted staging E2E and queue failure/recovery acceptance after the owner-controlled GitHub App permission, secret rotation, and PR merge gates.
 7. Run full staging E2E and adversarial/database concurrency suite. No production DB, secrets, or deployment changed during this audit.
 
 ## Phase 3.0 disposition
