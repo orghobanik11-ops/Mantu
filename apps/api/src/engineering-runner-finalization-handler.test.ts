@@ -80,6 +80,7 @@ describe("OIDC runner session finalization", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: "verified", attestation_count: 7 });
     expect(d.artifactReader.readArtifact).toHaveBeenCalledTimes(7);
+    expect(d.verifyToken).toHaveBeenCalledWith("x".repeat(200), { purpose: "upload" });
     expect(d.signAttestation).toHaveBeenCalledTimes(7);
     expect(d.completeFinalization).toHaveBeenCalledWith(d.sql, sessionId, identity, expect.any(String), expect.any(Array));
     expect(d.completionQueue.send).toHaveBeenCalledWith(expect.objectContaining({
