@@ -144,7 +144,7 @@ export async function claimEngineeringRunnerSession(
     throw new Error("engineering_runner_task_lease_expired");
   }
   const patchCheckpoint = parseRunnerPatch(task.checkpoint);
-  if (patchCheckpoint.patchObjectKey !== `runner-patches/${runId}/${taskId}/${patchCheckpoint.patchSha256}.json`) {
+  if (patchCheckpoint.patchObjectKey !== `runner-patches/${runId}/${taskId}/${patchCheckpoint.patchObjectSha256}.json`) {
     throw new Error("engineering_runner_patch_key_mismatch");
   }
 
@@ -277,7 +277,7 @@ export async function loadEngineeringRunnerSessionForFinalization(
   const row = rows[0] as Record<string, unknown> | undefined;
   if (!row) throw new Error("engineering_runner_session_not_found");
   const patchCheckpoint = parseRunnerPatch(row.checkpoint);
-  if (patchCheckpoint.patchObjectKey !== `runner-patches/${runId}/${taskId}/${patchCheckpoint.patchSha256}.json`) {
+  if (patchCheckpoint.patchObjectKey !== `runner-patches/${runId}/${taskId}/${patchCheckpoint.patchObjectSha256}.json`) {
     throw new Error("engineering_runner_patch_key_mismatch");
   }
   if (patchCheckpoint.baseHeadSha !== row.base_head_sha || patchCheckpoint.patchSha256 !== row.patch_sha256) {
