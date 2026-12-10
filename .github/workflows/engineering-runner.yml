@@ -241,111 +241,6 @@ jobs:
         id: full_tests
         run: npm test
 
-      - name: Record bounded validation evidence
-        if: always()
-        env:
-          RUN_ID: ${{ inputs.run_id || '00000000-0000-4000-8000-000000000001' }}
-          TASK_ID: ${{ inputs.task_id || '00000000-0000-4000-8000-000000000002' }}
-          TARGET_SHA: ${{ inputs.target_sha || github.event.pull_request.head.sha }}
-          TARGET_REF: ${{ inputs.target_ref || github.event.pull_request.head.ref || 'main' }}
-          CHECKED_OUT_SHA: ${{ env.CHECKED_OUT_SHA }}
-          RUNNER_STARTED_AT: ${{ env.RUNNER_STARTED_AT }}
-          STORAGE_SYNTAX: ${{ steps.storage_syntax.outcome }}
-          EVIDENCE_SYNTAX: ${{ steps.evidence_syntax.outcome }}
-          TOOLCHAIN: ${{ steps.toolchain.outcome }}
-          DEPENDENCIES: ${{ steps.dependencies.outcome }}
-          TYPECHECK: ${{ steps.typecheck.outcome }}
-          API_BUILD: ${{ steps.api_build.outcome }}
-          WEB_BUILD: ${{ steps.web_build.outcome }}
-          LEARNING_TYPECHECK: ${{ steps.learning_typecheck.outcome }}
-          FULL_TESTS: ${{ steps.full_tests.outcome }}
-          PATCH_HELPER_TESTS: ${{ steps.patch_tests.outcome }}
-          PATCH_APPLY: ${{ steps.patch_apply.outcome }}
-          JOB_RESULT: ${{ job.status }}
-        run: |
-          node --input-type=module <<'NODE'
-          import { createHash } from "node:crypto";
-          import { execFileSync } from "node:child_process";
-          import { mkdirSync, writeFileSync } from "node:fs";
-          const commands = [
-            ["node --check apps/storage-function/src/index.mjs", process.env.STORAGE_SYNTAX],
-            ["node --check apps/storage-function/src/engineering-evidence.mjs", process.env.EVIDENCE_SYNTAX],
-            ["node --version == v22.23.5", process.env.TOOLCHAIN],
-            ["npm install --no-audit --no-fund", process.env.DEPENDENCIES],
-            ["npm run typecheck --workspace @mantu/api", process.env.TYPECHECK],
-            ["npm run build --workspace @mantu/api", process.env.API_BUILD],
-            ["npm run build --workspace @mantu/web", process.env.WEB_BUILD],
-            ["npm run typecheck --workspace @mantu/learning-core", process.env.LEARNING_TYPECHECK],
-            ["npm test", process.env.FULL_TESTS],
-            ["node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs", process.env.PATCH_HELPER_TESTS],
-            ["apply task-bound patch set", process.env.PATCH_APPLY],
-          ];
-          const outcomes = Object.fromEntries(commands.map(([command, outcome]) => [command, outcome ?? "unknown"]));
-          const osRelease = execFileSync("cat", ["/etc/os-release"], { encoding: "utf8" });
-          const containerOs = osRelease.split("\n").find((line) => line.startsWith("PRETTY_NAME="))?.slice("PRETTY_NAME=".length).replace(/^"|"$/g, "") ?? null;
-          const evidence = {
-            schema_version: 1,
-            run_id: process.env.RUN_ID,
-            task_id: process.env.TASK_ID,
-            target_ref: process.env.TARGET_REF,
-            target_sha: process.env.TARGET_SHA,
-            checked_out_sha: process.env.CHECKED_OUT_SHA,
-            workflow_ref: process.env.GITHUB_REF,
-            runner_host_label: "ubuntu-24.04",
-            runner_container_os: containerOs,
-            runner_container_image: "node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844",
-            node_version: process.version,
-            npm_version: execFileSync("npm", ["--version"], { encoding: "utf8" }).trim(),
-            started_at: process.env.RUNNER_STARTED_AT ?? null,
-            completed_at: new Date().toISOString(),
-            commands: outcomes,
-            job_result: process.env.JOB_RESULT,
-            trust_note: "Unsigned runner report. The trusted control plane must verify GitHub run identity/status and independently hash retrieved artifact bytes before accepting evidence."
-          };
-          mkdirSync("engineering-evidence", { recursive: true });
-          const bytes = Buffer.from(JSON.stringify(evidence, null, 2) + "\n");
-          writeFileSync("engineering-evidence/runner-evidence.json", bytes);
-          writeFileSync("engineering-evidence/runner-evidence.sha256",
-            createHash("sha256").update(bytes).digest("hex") + "\n");
-          if (process.env.PATCH_APPLY !== "success" && process.env.PATCH_APPLY !== "skipped") throw new Error("runner_task_patch_not_applied");
-          const attestationCommands = [
-            "node --check apps/storage-function/src/index.mjs",
-            "npm run typecheck --workspace @mantu/api",
-            "npm run build --workspace @mantu/api",
-            "npm run build --workspace @mantu/web",
-            "npm run typecheck --workspace @mantu/learning-core",
-            "npm test",
-            "node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs",
-          ];
-          mkdirSync("engineering-evidence/attestations", { recursive: true });
-          for (const [index, command] of attestationCommands.entries()) {
-            if (outcomes[command] !== "success") continue;
-            const commandEvidence = {
-              schema_version: 1,
-              run_id: process.env.RUN_ID,
-              task_id: process.env.TASK_ID,
-              base_head_sha: process.env.TARGET_SHA,
-              command,
-              exit_code: 0,
-              runner_container_image: evidence.runner_container_image,
-              node_version: process.version,
-              started_at: process.env.RUNNER_STARTED_AT ?? null,
-              completed_at: evidence.completed_at,
-            };
-            writeFileSync(`engineering-evidence/attestations/command-${index}.json`,
-              JSON.stringify(commandEvidence, null, 2) + "\n");
-          }
-          NODE
-
-      - name: Upload bounded evidence bundle
-        if: always()
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
-        with:
-          name: mantu-engineering-evidence-${{ inputs.run_id || 'ci' }}-${{ inputs.task_id || 'pr' }}-${{ github.run_id }}
-          path: engineering-evidence/
-          if-no-files-found: warn
-          retention-days: 1
-
   runner-evidence-upload:
     needs: [runner-session-claim, isolated-validation]
     if: always() && github.event_name == 'workflow_dispatch' && needs.runner-session-claim.result == 'success' && needs.isolated-validation.result == 'success'
@@ -361,70 +256,116 @@ jobs:
     container:
       image: node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844
     steps:
-      - name: Download bounded runner evidence
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          name: mantu-engineering-evidence-${{ inputs.run_id }}-${{ inputs.task_id }}-${{ github.run_id }}
-          path: engineering-evidence
-          github-token: ${{ github.token }}
-          run-id: ${{ github.run_id }}
-
-      - name: Upload each successful command evidence with OIDC-scoped capability
         env:
           ENGINEERING_API_BASE_URL: ${{ vars.MANTU_ENGINEERING_API_URL }}
           ENGINEERING_RUN_ID: ${{ inputs.run_id }}
           ENGINEERING_TASK_ID: ${{ inputs.task_id }}
           ENGINEERING_SESSION_ID: ${{ needs.runner-session-claim.outputs.session_id }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           node --input-type=module <<'NODE'
           import { createHash, randomUUID } from "node:crypto";
-          import { readFileSync, readdirSync } from "node:fs";
           const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-          if (!uuid.test(process.env.ENGINEERING_RUN_ID ?? "")
-            || !uuid.test(process.env.ENGINEERING_TASK_ID ?? "")
-            || !uuid.test(process.env.ENGINEERING_SESSION_ID ?? "")) throw new Error("engineering_evidence_session_context_invalid");
+          const sha = /^[0-9a-f]{40}$/i;
+          const runId = process.env.ENGINEERING_RUN_ID ?? "";
+          const taskId = process.env.ENGINEERING_TASK_ID ?? "";
+          const sessionId = process.env.ENGINEERING_SESSION_ID ?? "";
+          const targetSha = process.env.TARGET_SHA ?? "";
+          if (!uuid.test(runId) || !uuid.test(taskId) || !uuid.test(sessionId) || !sha.test(targetSha)) {
+            throw new Error("engineering_evidence_session_context_invalid");
+          }
           const base = new URL(process.env.ENGINEERING_API_BASE_URL ?? "");
           if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash) throw new Error("engineering_api_url_invalid");
-          if (!process.env.ACTIONS_ID_TOKEN_REQUEST_URL || !process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) throw new Error("github_oidc_request_context_missing");
+          const apiBase = "https://api.github.com/repos/" + process.env.GITHUB_REPOSITORY;
+          const githubHeaders = {
+            authorization: "Bearer " + (process.env.GITHUB_TOKEN ?? ""),
+            accept: "application/vnd.github+json",
+            "x-github-api-version": "2022-11-28",
+          };
+          if (!process.env.GITHUB_TOKEN || !process.env.GITHUB_RUN_ID || !process.env.GITHUB_RUN_ATTEMPT) {
+            throw new Error("github_actions_read_context_missing");
+          }
+          const runResponse = await fetch(apiBase + "/actions/runs/" + process.env.GITHUB_RUN_ID, {
+            headers: githubHeaders, signal: AbortSignal.timeout(15_000),
+          });
+          if (!runResponse.ok) throw new Error("github_workflow_run_lookup_failed_" + runResponse.status);
+          const workflowRun = await runResponse.json();
+          if (workflowRun.event !== "workflow_dispatch" || workflowRun.head_branch !== "main"
+            || workflowRun.head_sha !== process.env.GITHUB_SHA
+            || Number(workflowRun.run_attempt) !== Number(process.env.GITHUB_RUN_ATTEMPT)) {
+            throw new Error("github_workflow_run_identity_mismatch");
+          }
+          const jobsResponse = await fetch(apiBase + "/actions/runs/" + process.env.GITHUB_RUN_ID + "/jobs?per_page=100", {
+            headers: githubHeaders, signal: AbortSignal.timeout(15_000),
+          });
+          if (!jobsResponse.ok) throw new Error("github_workflow_jobs_lookup_failed_" + jobsResponse.status);
+          const jobsPayload = await jobsResponse.json();
+          if (!Array.isArray(jobsPayload.jobs)) throw new Error("github_workflow_jobs_response_invalid");
+          const claimJob = jobsPayload.jobs.find((job) => job.name === "Verify GitHub OIDC and claim one task lease");
+          const validationJob = jobsPayload.jobs.find((job) => job.name === "Ephemeral task validation");
+          if (!claimJob || claimJob.status !== "completed" || claimJob.conclusion !== "success"
+            || !validationJob || validationJob.status !== "completed" || validationJob.conclusion !== "success") {
+            throw new Error("github_runner_validation_jobs_not_successful");
+          }
+          const steps = new Map((validationJob.steps ?? []).map((step) => [step.name, step]));
+          const requirements = [
+            ["node --check apps/storage-function/src/index.mjs", "Check storage function syntax"],
+            ["npm run typecheck --workspace @mantu/api", "Worker API typecheck"],
+            ["npm run build --workspace @mantu/api", "Worker API build"],
+            ["npm run build --workspace @mantu/web", "Web application build"],
+            ["npm run typecheck --workspace @mantu/learning-core", "Learning core typecheck"],
+            ["npm test", "Full regression suite"],
+            ["node --test .mantu-runner-tools/scripts/apply-engineering-runner-patch.node-test.mjs", "Test task-scoped patch application"],
+          ];
+          const image = "node:22.23.5-bookworm@sha256:452a97b71465cc1dfb61eddf8e5f3b6f156bab7de21f37d25d8a61eaccc24844";
+          if (!process.env.ACTIONS_ID_TOKEN_REQUEST_URL || !process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
+            throw new Error("github_oidc_request_context_missing");
+          }
           const tokenUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
           tokenUrl.searchParams.set("audience", "mantu-engineering-runner-upload");
           const tokenResponse = await fetch(tokenUrl, {
-            headers: { authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` },
+            headers: { authorization: "Bearer " + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
             signal: AbortSignal.timeout(10_000),
           });
-          if (!tokenResponse.ok) throw new Error(`github_oidc_request_failed_${tokenResponse.status}`);
+          if (!tokenResponse.ok) throw new Error("github_oidc_request_failed_" + tokenResponse.status);
           const tokenPayload = await tokenResponse.json();
           if (typeof tokenPayload.value !== "string" || tokenPayload.value.length < 100) throw new Error("github_oidc_token_invalid");
-          const files = readdirSync("engineering-evidence/attestations")
-            .filter((name) => /^command-[0-9]+\.json$/.test(name)).sort();
-          if (files.length !== 7) throw new Error("required_runner_evidence_file_count_invalid");
           const uploaded = [];
-          for (const name of files) {
-            const bytes = readFileSync(`engineering-evidence/attestations/${name}`);
-            if (bytes.byteLength < 1 || bytes.byteLength > 64 * 1024) throw new Error("runner_command_evidence_size_invalid");
-            const evidence = JSON.parse(bytes.toString("utf8"));
-            if (evidence.run_id !== process.env.ENGINEERING_RUN_ID
-              || evidence.task_id !== process.env.ENGINEERING_TASK_ID
-              || evidence.exit_code !== 0 || typeof evidence.command !== "string") {
-              throw new Error("runner_command_evidence_context_invalid");
+          for (const [command, stepName] of requirements) {
+            const step = steps.get(stepName);
+            if (!step || step.status !== "completed" || step.conclusion !== "success") {
+              throw new Error("github_required_validation_step_failed_" + stepName.replace(/[^A-Za-z0-9]+/g, "_"));
             }
+            const startedAt = Date.parse(step.started_at ?? "");
+            const completedAt = Date.parse(step.completed_at ?? "");
+            if (!Number.isFinite(startedAt) || !Number.isFinite(completedAt)
+              || completedAt < startedAt || completedAt > Date.now() + 60_000
+              || new Date(startedAt).toISOString() !== step.started_at
+              || new Date(completedAt).toISOString() !== step.completed_at) {
+              throw new Error("github_validation_step_timestamps_invalid");
+            }
+            const evidence = {
+              schema_version: 1, run_id: runId, task_id: taskId, base_head_sha: targetSha,
+              command, exit_code: 0, runner_container_image: image, node_version: "v22.23.5",
+              started_at: step.started_at, completed_at: step.completed_at,
+            };
+            const bytes = Buffer.from(JSON.stringify(evidence), "utf8");
+            if (bytes.byteLength < 1 || bytes.byteLength > 64 * 1024) throw new Error("runner_command_evidence_size_invalid");
             const attestationId = randomUUID();
-            const objectKey = `runner-evidence/${process.env.ENGINEERING_RUN_ID}/${process.env.ENGINEERING_TASK_ID}/${attestationId}.json`;
+            const objectKey = "runner-evidence/" + runId + "/" + taskId + "/" + attestationId + ".json";
             const sha256 = createHash("sha256").update(bytes).digest("hex");
             const capabilityResponse = await fetch(new URL("/engineering/runner/artifacts/capability/oidc", base), {
               method: "POST",
-              headers: { authorization: `Bearer ${tokenPayload.value}`, "content-type": "application/json" },
-              body: JSON.stringify({
-                runId: process.env.ENGINEERING_RUN_ID, taskId: process.env.ENGINEERING_TASK_ID,
-                attestationId, objectKey, sha256, sizeBytes: bytes.byteLength,
-              }),
+              headers: { authorization: "Bearer " + tokenPayload.value, "content-type": "application/json" },
+              body: JSON.stringify({ runId, taskId, attestationId, objectKey, sha256, sizeBytes: bytes.byteLength }),
               signal: AbortSignal.timeout(15_000),
             });
             const capabilityText = await capabilityResponse.text();
             if (!capabilityResponse.ok) {
               let code = "runner_evidence_capability_failed";
               try { code = JSON.parse(capabilityText).error ?? code; } catch {}
-              throw new Error(`${code}_http_${capabilityResponse.status}`);
+              throw new Error(code + "_http_" + capabilityResponse.status);
             }
             const capability = JSON.parse(capabilityText);
             if (typeof capability.token !== "string" || capability.object_key !== objectKey) {
@@ -433,39 +374,32 @@ jobs:
             const uploadResponse = await fetch(new URL("/engineering/runner/artifacts", base), {
               method: "PUT",
               headers: {
-                authorization: `Bearer ${capability.token}`,
+                authorization: "Bearer " + capability.token,
                 "content-type": "application/octet-stream",
                 "content-length": String(bytes.byteLength),
               },
-              body: bytes,
-              signal: AbortSignal.timeout(30_000),
+              body: bytes, signal: AbortSignal.timeout(30_000),
             });
-            if (!uploadResponse.ok) throw new Error(`runner_evidence_upload_failed_http_${uploadResponse.status}`);
-            uploaded.push({ attestationId, objectKey, command: evidence.command, sha256, sizeBytes: bytes.byteLength });
+            if (!uploadResponse.ok) throw new Error("runner_evidence_upload_failed_http_" + uploadResponse.status);
+            uploaded.push({ attestationId, objectKey, command, sha256, sizeBytes: bytes.byteLength });
           }
-
-          if (uploaded.length !== 7) throw new Error("required_runner_evidence_upload_count_invalid");
+          if (uploaded.length !== requirements.length) throw new Error("required_runner_evidence_upload_count_invalid");
           const finalizeResponse = await fetch(new URL("/engineering/runner/session/finalize", base), {
             method: "POST",
-            headers: { authorization: `Bearer ${tokenPayload.value}`, "content-type": "application/json" },
-            body: JSON.stringify({
-              sessionId: process.env.ENGINEERING_SESSION_ID,
-              runId: process.env.ENGINEERING_RUN_ID,
-              taskId: process.env.ENGINEERING_TASK_ID,
-              evidenceArtifacts: uploaded,
-            }),
+            headers: { authorization: "Bearer " + tokenPayload.value, "content-type": "application/json" },
+            body: JSON.stringify({ sessionId, runId, taskId, evidenceArtifacts: uploaded }),
             signal: AbortSignal.timeout(30_000),
           });
           const finalizeText = await finalizeResponse.text();
           if (!finalizeResponse.ok) {
             let code = "runner_session_finalization_failed";
             try { code = JSON.parse(finalizeText).error ?? code; } catch {}
-            throw new Error(`${code}_http_${finalizeResponse.status}`);
+            throw new Error(code + "_http_" + finalizeResponse.status);
           }
           const finalized = JSON.parse(finalizeText);
-          if (finalized.status !== "verified" || finalized.attestation_count !== 7) {
+          if (finalized.status !== "verified" || finalized.attestation_count !== requirements.length) {
             throw new Error("runner_session_finalization_response_invalid");
           }
-          console.log(`Verified and uploaded ${uploaded.length} independently hashed command evidence objects for session ${process.env.ENGINEERING_SESSION_ID}.`);
+          console.log("Verified GitHub job and step conclusions, generated " + uploaded.length + " control-plane-bound evidence artifacts, and finalized session " + sessionId + ".");
           NODE
 
