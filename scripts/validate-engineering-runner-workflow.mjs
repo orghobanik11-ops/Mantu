@@ -172,8 +172,14 @@ if (validationJob.includes("container:")
 const workflowContractJob = source.slice(source.indexOf("  workflow-contract:"), claimJobStart);
 if (!workflowContractJob.includes("docker run --network=none")
   || !workflowContractJob.includes("node scripts/validate-engineering-runner-workflow.mjs")
-  || !workflowContractJob.includes("node --test scripts/apply-engineering-runner-patch.node-test.mjs")) {
+  || !workflowContractJob.includes("node --test scripts/apply-engineering-runner-patch.node-test.mjs")
+  || !workflowContractJob.includes("github.event_name == 'push'")) {
   throw new Error("engineering_runner_pr_contract_must_run_without_network_access");
+}
+if (!validationJob.includes("github.event_name == 'push'")
+  || !validationJob.includes("github.sha")
+  || !validationJob.includes("github.ref_name")) {
+  throw new Error("engineering_runner_offline_validation_must_run_on_branch_pushes");
 }
 const actionRefs = [...source.matchAll(/^\s*uses:\s*[^@\s]+@([^\s#]+).*$/gm)];
 if (actionRefs.length < 3 || actionRefs.some((match) => !/^[a-f0-9]{40}$/i.test(match[1]))) {
