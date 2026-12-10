@@ -9,7 +9,7 @@ on:
   push:
     branches: [main, "architecture/two-brain-foundation"]
   pull_request:
-    branches: [main, "architecture/two-brain-foundation", "phase-1/**", "phase-2/**"]
+    branches: [main, "architecture/two-brain-foundation", "phase-1/**", "phase-2/**", "phase-3/**"]
 
 jobs:
   runner-probe:
