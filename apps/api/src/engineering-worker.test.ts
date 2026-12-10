@@ -84,6 +84,20 @@ describe("engineering task lease fencing", () => {
     await expect(retryEngineeringTask(mockSql([[]]), lease, "stale lease", 45)).resolves.toBeNull();
     await expect(retryEngineeringTask(mockSql([]), lease, "x".repeat(1001), 45)).rejects.toThrow("engineering_task_error_invalid");
     await expect(retryEngineeringTask(mockSql([]), lease, "failure", 1801)).rejects.toThrow("engineering_retry_delay_invalid");
+    const reviewRetrySql = mockSql([[{ status: "retry_wait" }]]);
+    await expect(retryEngineeringTask(reviewRetrySql, lease, "review needs another pass", 45, {
+      stage: "runner-completed", outboxId: "12",
+    })).resolves.toBe("retry_wait");
+    const reviewRetryQuery = (reviewRetrySql.mock.calls[0][0] as TemplateStringsArray).join(" ");
+    expect(reviewRetryQuery).toContain("':review:'");
+    expect(reviewRetrySql.mock.calls[0]).toContain("runner-completed");
+    expect(reviewRetrySql.mock.calls[0]).toContain("12");
+    await expect(retryEngineeringTask(mockSql([]), lease, "review failure", 45, {
+      stage: "runner-completed",
+    })).rejects.toThrow("engineering_retry_outbox_id_invalid");
+    await expect(retryEngineeringTask(mockSql([]), lease, "execute failure", 45, {
+      stage: "execute", outboxId: "12",
+    })).rejects.toThrow("engineering_retry_outbox_id_invalid");
   });
   it("persists bounded checkpoints only when the lease remains current", async () => {
     const checkpointSql = mockSql([[{ id: lease.task_id }]]);
