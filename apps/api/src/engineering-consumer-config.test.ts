@@ -47,6 +47,14 @@ describe("engineering consumer runtime configuration", () => {
     expect(isEngineeringConsumerConfigured(noOpenRouter)).toBe(false);
   });
 
+  it("fails closed when GitHub App identifiers are missing or malformed", () => {
+    expect(isEngineeringConsumerConfigured({ ...ready, GITHUB_APP_ID: "" })).toBe(false);
+    expect(isEngineeringConsumerConfigured({ ...ready, GITHUB_APP_ID: "abc" })).toBe(false);
+    expect(isEngineeringConsumerConfigured({ ...ready, GITHUB_APP_INSTALLATION_ID: "0" })).toBe(false);
+    expect(isEngineeringConsumerConfigured({ ...ready, GITHUB_APP_INSTALLATION_ID: "1.5" })).toBe(false);
+    expect(isEngineeringConsumerConfigured({ ...ready, GITHUB_APP_INSTALLATION_ID: "99999999999999999999" })).toBe(false);
+  });
+
   it("fails closed for missing infrastructure secrets, short secrets, or disabled flags", () => {
     expect(isEngineeringConsumerConfigured({ ...ready, ENGINEERING_CONSUMER_ENABLED: "false" })).toBe(false);
     expect(isEngineeringConsumerConfigured({ ...ready, ENGINEERING_QUEUE_CONSUMER_CONFIGURED: "false" })).toBe(false);
