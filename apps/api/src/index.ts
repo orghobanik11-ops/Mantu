@@ -111,7 +111,8 @@ function authConfig(env: Env) {
   if (base.hostname !== jwks.hostname || !jwks.pathname.endsWith("/.well-known/jwks.json")) {
     throw new Error("Neon Auth issuer and JWKS configuration do not match.");
   }
-  return { issuer: base.origin };
+  const issuer = base.toString().replace(/\/$/, "");
+  return { issuer, audience: issuer };
 }
 
 function authJwks(env: Env) {
@@ -162,9 +163,10 @@ async function authenticatedUser(request: Request, env: Env) {
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) return null;
   try {
-    const { issuer } = authConfig(env);
+    const { issuer, audience } = authConfig(env);
     const { payload } = await jwtVerify(token, authJwks(env), {
       issuer,
+      audience,
       algorithms: ["EdDSA"],
     });
     if (typeof payload.sub !== "string" || !payload.sub) return null;
