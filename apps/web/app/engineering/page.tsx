@@ -127,8 +127,8 @@ export default function EngineeringAgentPage() {
   const [runs, setRuns] = useState<EngineeringRun[]>([]);
   const [goal, setGoal] = useState("Continue building Mantu's resumable autonomous Engineering Agent safely.");
   const [repository, setRepository] = useState("orghobanik11-ops/Mantu");
-  const [baseRef, setBaseRef] = useState("architecture/two-brain-foundation");
-  const [workBranch, setWorkBranch] = useState("engineering/autonomous-agent");
+  const [baseRef, setBaseRef] = useState("main");
+  const [workBranch, setWorkBranch] = useState("mantu/engineering/phase3-acceptance");
   const [tasksJson, setTasksJson] = useState(JSON.stringify(defaultTasks, null, 2));
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
