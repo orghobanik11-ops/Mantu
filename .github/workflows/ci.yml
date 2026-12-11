@@ -136,7 +136,28 @@ jobs:
           }
           const payload = await learning.json();
           if (payload.error !== "unauthorized") throw new Error("Learning API returned an unexpected auth response.");
-          console.log("Staging web, auth proxy, and internal API service-binding smoke checks passed.");
+          const create = await fetch(base + "/api/learning/engineering-runs", {
+            method: "POST",
+            headers: {
+              authorization: "Bearer invalid-service-binding-smoke-test",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              goal: "service binding POST smoke test",
+              repository: "orghobanik11-ops/Mantu",
+              base_ref: "main",
+              work_branch: "mantu/smoke-test",
+              tasks: [],
+            }),
+          });
+          const createType = create.headers.get("content-type") || "";
+          if (create.status !== 401 || !createType.includes("application/json")) {
+            const body = (await create.text()).slice(0, 240);
+            throw new Error("Engineering run POST service-binding smoke check expected JSON 401, got " + create.status + " " + createType + " " + body);
+          }
+          const createPayload = await create.json();
+          if (createPayload.error !== "unauthorized") throw new Error("Engineering run POST returned an unexpected auth response.");
+          console.log("Staging web, auth proxy, and internal API GET/POST service-binding smoke checks passed.");
           NODE
       - name: Run Phase 1 deployed API and Web smoke tests
         if: (github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-1/')) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
