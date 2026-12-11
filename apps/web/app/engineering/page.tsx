@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState, type CSSProperties } from 
 import Link from "next/link";
 import { ArrowLeft, Bot, CirclePause, Play, RefreshCw, Square } from "lucide-react";
 import { authClient, getApiToken } from "@/lib/auth-client";
+import { AuthGate } from "@/components/auth-gate";
 
 type EngineeringTask = {
   id: string;
@@ -123,7 +124,7 @@ function formatBytes(value: number | string) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export default function EngineeringAgentPage() {
+function EngineeringAgentContent() {
   const [runs, setRuns] = useState<EngineeringRun[]>([]);
   const [goal, setGoal] = useState("Continue building Mantu's resumable autonomous Engineering Agent safely.");
   const [repository, setRepository] = useState("orghobanik11-ops/Mantu");
@@ -310,4 +311,9 @@ export default function EngineeringAgentPage() {
       </section>
     </div>
   </main>;
+}
+
+
+export default function EngineeringAgentPage() {
+  return <AuthGate>{() => <EngineeringAgentContent />}</AuthGate>;
 }
