@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   moduleLoaded: false,
-  createAuthClient: vi.fn(),
+  createInternalNeonAuth: vi.fn(),
 }));
 
 vi.mock("@neon/auth", () => {
   mocks.moduleLoaded = true;
-  return { createAuthClient: mocks.createAuthClient };
+  return { createInternalNeonAuth: mocks.createInternalNeonAuth };
 });
 
 beforeEach(() => {
   vi.resetModules();
-  mocks.createAuthClient.mockReset();
+  mocks.createInternalNeonAuth.mockReset();
   mocks.moduleLoaded = false;
 });
 
@@ -29,7 +29,7 @@ describe("browser-only Neon Auth initialization", () => {
     expect(mocks.moduleLoaded).toBe(false);
     await expect(getApiToken()).resolves.toBeUndefined();
     expect(mocks.moduleLoaded).toBe(false);
-    expect(mocks.createAuthClient).not.toHaveBeenCalled();
+    expect(mocks.createInternalNeonAuth).not.toHaveBeenCalled();
   });
 });
 
@@ -93,7 +93,7 @@ describe("Mantu same-origin sign out", () => {
 
     const { signOutFromMantu } = await import("./auth-client");
     await expect(signOutFromMantu()).resolves.toBeUndefined();
-    expect(mocks.createAuthClient).not.toHaveBeenCalled();
+    expect(mocks.createInternalNeonAuth).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -118,25 +118,24 @@ describe("Neon Auth API access token", () => {
     vi.stubGlobal("window", {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
     });
-    const getSession = vi.fn().mockResolvedValue({
-      data: { session: { access_token: "test-jwt", user: { id: "user-1" } } },
-      error: null,
-    });
-    mocks.createAuthClient.mockReturnValue({ getSession });
+    const getJWTToken = vi.fn().mockResolvedValue("test-jwt");
+    mocks.createInternalNeonAuth.mockReturnValue({ adapter: {}, getJWTToken });
 
     const { getApiToken } = await import("./auth-client");
     await expect(getApiToken()).resolves.toBe("test-jwt");
-    expect(getSession).toHaveBeenCalledTimes(1);
-    expect(mocks.createAuthClient).toHaveBeenCalledWith("https://mantu.test/api/auth");
+    expect(getJWTToken).toHaveBeenCalledTimes(1);
+    expect(mocks.createInternalNeonAuth).toHaveBeenCalledWith("https://mantu.test/api/auth");
   });
 
   it("returns no token when the SDK reports no active session", async () => {
     vi.stubGlobal("window", {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
     });
-    mocks.createAuthClient.mockReturnValue({
-      getSession: vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
+    mocks.createInternalNeonAuth.mockReturnValue({
+      adapter: {},
+      getJWTToken: vi.fn().mockResolvedValue(null),
     });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(null), { status: 200 })));
 
     const { getApiToken } = await import("./auth-client");
     await expect(getApiToken()).resolves.toBeUndefined();
@@ -146,11 +145,9 @@ describe("Neon Auth API access token", () => {
     vi.stubGlobal("window", {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
     });
-    mocks.createAuthClient.mockReturnValue({
-      getSession: vi.fn().mockResolvedValue({
-        data: { session: null },
-        error: { message: "Auth service unavailable" },
-      }),
+    mocks.createInternalNeonAuth.mockReturnValue({
+      adapter: {},
+      getJWTToken: vi.fn().mockRejectedValue(new Error("Auth service unavailable")),
     });
 
     const { getApiToken } = await import("./auth-client");
@@ -176,9 +173,12 @@ describe("lazy Neon Auth method proxy invocation", () => {
         return Reflect.apply(call, thisArg, args);
       },
     });
-    mocks.createAuthClient.mockReturnValue({
-      signUp: { email: endpoint(signUpCall) },
-      signIn: { email: endpoint(signInCall) },
+    mocks.createInternalNeonAuth.mockReturnValue({
+      adapter: {
+        signUp: { email: endpoint(signUpCall) },
+        signIn: { email: endpoint(signInCall) },
+      },
+      getJWTToken: vi.fn().mockResolvedValue(null),
     });
 
     const { authClient } = await import("./auth-client");
