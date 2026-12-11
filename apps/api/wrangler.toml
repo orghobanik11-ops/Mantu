@@ -49,6 +49,9 @@ crons = ["*/5 * * * *"]
 [env.staging]
 name = "mantu-staging"
 
+[env.staging.placement]
+region = "aws:ap-southeast-1"
+
 
 [env.staging.vars]
 ENGINEERING_CONSUMER_ENABLED = "false"
