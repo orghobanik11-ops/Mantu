@@ -114,12 +114,12 @@ describe("Mantu same-origin sign out", () => {
 });
 
 describe("Neon Auth API access token", () => {
-  it("reads the JWT from the documented Neon Auth access_token field", async () => {
+  it("reads the JWT injected by Neon Auth into session.token", async () => {
     vi.stubGlobal("window", {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
     });
     const getSession = vi.fn().mockResolvedValue({
-      data: { session: { access_token: "test-jwt", userId: "user-1" }, user: { id: "user-1" } },
+      data: { session: { token: "test-jwt", userId: "user-1" }, user: { id: "user-1" } },
       error: null,
     });
     mocks.createAuthClient.mockReturnValue({ getSession });
@@ -148,7 +148,7 @@ describe("Neon Auth API access token", () => {
     });
     mocks.createAuthClient.mockReturnValue({
       getSession: vi.fn().mockResolvedValue({
-        data: { session: { userId: "user-1", access_token: null }, user: { id: "user-1" } },
+        data: { session: { userId: "user-1", token: null }, user: { id: "user-1" } },
         error: null,
       }),
     });
