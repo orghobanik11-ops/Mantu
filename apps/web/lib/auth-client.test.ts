@@ -114,7 +114,7 @@ describe("Mantu same-origin sign out", () => {
 });
 
 describe("Neon Auth API access token", () => {
-  it("reads the access token from the SDK-managed session instead of calling /token", async () => {
+  it("uses Neon's supported JWT helper instead of reading an assumed session field", async () => {
     vi.stubGlobal("window", {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
     });
@@ -139,6 +139,22 @@ describe("Neon Auth API access token", () => {
 
     const { getApiToken } = await import("./auth-client");
     await expect(getApiToken()).resolves.toBeUndefined();
+  });
+
+  it("fails closed when a signed-in user has no API JWT", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "https://mantu.test", search: "", pathname: "/" },
+    });
+    mocks.createInternalNeonAuth.mockReturnValue({
+      adapter: {},
+      getJWTToken: vi.fn().mockResolvedValue(null),
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      user: { id: "user-1" },
+    }), { status: 200 })));
+
+    const { getApiToken } = await import("./auth-client");
+    await expect(getApiToken()).rejects.toThrow("Neon Auth confirmed your sign-in but did not return an API JWT");
   });
 
   it("surfaces SDK session errors without parsing an unrelated token response", async () => {
