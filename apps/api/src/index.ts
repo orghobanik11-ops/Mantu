@@ -96,8 +96,23 @@ type LearningQueueMessage = { job_id: string; owner_user_id: string };
 type QueueMessage<T> = { body: T; ack(): void; retry(options?: { delaySeconds?: number }): void };
 type QueueBatch<T> = { queue: string; messages: QueueMessage<T>[] };
 
+const DEFAULT_AUTH_BASE_URL = "https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth";
 const DEFAULT_AUTH_JWKS_URL = "https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/.well-known/jwks.json";
 const JWKS_CACHE = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+
+function authConfig(env: Env) {
+  const baseUrl = env.NEON_AUTH_BASE_URL || DEFAULT_AUTH_BASE_URL;
+  const jwksUrl = env.NEON_AUTH_JWKS_URL || DEFAULT_AUTH_JWKS_URL;
+  const base = new URL(baseUrl);
+  const jwks = new URL(jwksUrl);
+  if (base.protocol !== "https:" || jwks.protocol !== "https:") {
+    throw new Error("Neon Auth issuer and JWKS URLs must use HTTPS.");
+  }
+  if (base.hostname !== jwks.hostname || !jwks.pathname.endsWith("/.well-known/jwks.json")) {
+    throw new Error("Neon Auth issuer and JWKS configuration do not match.");
+  }
+  return { issuer: base.origin };
+}
 
 function authJwks(env: Env) {
   const url = env.NEON_AUTH_JWKS_URL || DEFAULT_AUTH_JWKS_URL;
