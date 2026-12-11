@@ -75,7 +75,7 @@ jobs:
       - name: Run blocking Phase 2 regression tests
         run: npm run test:phase2
       - name: Run blocking Phase 3 engineering regression tests
-        if: (github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-3/')) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/phase-3/')) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/phase-3/'))
+        if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-3/') || github.base_ref == 'main')) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/phase-3/') || github.ref == 'refs/heads/main')) || (github.event_name == 'workflow_dispatch' && (startsWith(github.ref, 'refs/heads/phase-3/') || github.ref == 'refs/heads/main'))
         run: npm run test:phase3
       - name: Deploy Phase 2 candidate to isolated staging Worker
         if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/') || startsWith(github.head_ref, 'phase-3/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
