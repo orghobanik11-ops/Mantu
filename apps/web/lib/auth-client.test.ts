@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   moduleLoaded: false,
-  createInternalNeonAuth: vi.fn(),
+  createAuthClient: vi.fn(),
 }));
 
 vi.mock("@neon/auth", () => {
   mocks.moduleLoaded = true;
-  return { createInternalNeonAuth: mocks.createInternalNeonAuth };
+  return { createAuthClient: mocks.createAuthClient };
 });
 
 beforeEach(() => {
   vi.resetModules();
-  mocks.createInternalNeonAuth.mockReset();
+  mocks.createAuthClient.mockReset();
   mocks.moduleLoaded = false;
 });
 
@@ -29,7 +29,7 @@ describe("browser-only Neon Auth initialization", () => {
     expect(mocks.moduleLoaded).toBe(false);
     await expect(getApiToken()).resolves.toBeUndefined();
     expect(mocks.moduleLoaded).toBe(false);
-    expect(mocks.createInternalNeonAuth).not.toHaveBeenCalled();
+    expect(mocks.createAuthClient).not.toHaveBeenCalled();
   });
 });
 
@@ -93,7 +93,7 @@ describe("Mantu same-origin sign out", () => {
 
     const { signOutFromMantu } = await import("./auth-client");
     await expect(signOutFromMantu()).resolves.toBeUndefined();
-    expect(mocks.createInternalNeonAuth).not.toHaveBeenCalled();
+    expect(mocks.createAuthClient).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -114,28 +114,29 @@ describe("Mantu same-origin sign out", () => {
 });
 
 describe("Neon Auth API access token", () => {
-  it("uses Neon's supported JWT helper instead of reading an assumed session field", async () => {
+  it("reads the JWT from the public SDK session token field", async () => {
     vi.stubGlobal("window", {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
     });
-    const getJWTToken = vi.fn().mockResolvedValue("test-jwt");
-    mocks.createInternalNeonAuth.mockReturnValue({ adapter: {}, getJWTToken });
+    const getSession = vi.fn().mockResolvedValue({
+      data: { session: { token: "test-jwt", userId: "user-1" }, user: { id: "user-1" } },
+      error: null,
+    });
+    mocks.createAuthClient.mockReturnValue({ getSession });
 
     const { getApiToken } = await import("./auth-client");
     await expect(getApiToken()).resolves.toBe("test-jwt");
-    expect(getJWTToken).toHaveBeenCalledTimes(1);
-    expect(mocks.createInternalNeonAuth).toHaveBeenCalledWith("https://mantu.test/api/auth");
+    expect(getSession).toHaveBeenCalledTimes(1);
+    expect(mocks.createAuthClient).toHaveBeenCalledWith("https://mantu.test/api/auth");
   });
 
   it("returns no token when the SDK reports no active session", async () => {
     vi.stubGlobal("window", {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
     });
-    mocks.createInternalNeonAuth.mockReturnValue({
-      adapter: {},
-      getJWTToken: vi.fn().mockResolvedValue(null),
+    mocks.createAuthClient.mockReturnValue({
+      getSession: vi.fn().mockResolvedValue({ data: { session: null, user: null }, error: null }),
     });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(null), { status: 200 })));
 
     const { getApiToken } = await import("./auth-client");
     await expect(getApiToken()).resolves.toBeUndefined();
@@ -145,13 +146,12 @@ describe("Neon Auth API access token", () => {
     vi.stubGlobal("window", {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
     });
-    mocks.createInternalNeonAuth.mockReturnValue({
-      adapter: {},
-      getJWTToken: vi.fn().mockResolvedValue(null),
+    mocks.createAuthClient.mockReturnValue({
+      getSession: vi.fn().mockResolvedValue({
+        data: { session: { userId: "user-1" }, user: { id: "user-1" } },
+        error: null,
+      }),
     });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      user: { id: "user-1" },
-    }), { status: 200 })));
 
     const { getApiToken } = await import("./auth-client");
     await expect(getApiToken()).rejects.toThrow("Neon Auth confirmed your sign-in but did not return an API JWT");
@@ -161,9 +161,11 @@ describe("Neon Auth API access token", () => {
     vi.stubGlobal("window", {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
     });
-    mocks.createInternalNeonAuth.mockReturnValue({
-      adapter: {},
-      getJWTToken: vi.fn().mockRejectedValue(new Error("Auth service unavailable")),
+    mocks.createAuthClient.mockReturnValue({
+      getSession: vi.fn().mockResolvedValue({
+        data: { session: null, user: null },
+        error: { message: "Auth service unavailable" },
+      }),
     });
 
     const { getApiToken } = await import("./auth-client");
@@ -189,12 +191,9 @@ describe("lazy Neon Auth method proxy invocation", () => {
         return Reflect.apply(call, thisArg, args);
       },
     });
-    mocks.createInternalNeonAuth.mockReturnValue({
-      adapter: {
-        signUp: { email: endpoint(signUpCall) },
-        signIn: { email: endpoint(signInCall) },
-      },
-      getJWTToken: vi.fn().mockResolvedValue(null),
+    mocks.createAuthClient.mockReturnValue({
+      signUp: { email: endpoint(signUpCall) },
+      signIn: { email: endpoint(signInCall) },
     });
 
     const { authClient } = await import("./auth-client");
