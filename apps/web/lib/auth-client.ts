@@ -19,7 +19,7 @@ function getBrowserAuthContext(): Promise<BrowserAuthContext> {
     // generation and BroadcastChannel setup). Keep the runtime import inside
     // this browser-only function so Cloudflare Worker SSR never evaluates it.
     // The public Neon Auth client factory returns the Better Auth adapter.
-    // Neon documents the API JWT on the session's access_token field.
+    // Its response hook captures set-auth-jwt and injects the JWT as session.token.
     browserAuthContextPromise = import("@neon/auth").then(({ createAuthClient }) => ({
       client: createAuthClient<BetterAuthVanillaAdapterInstance>(authUrl),
     }));
@@ -106,8 +106,8 @@ export async function getAuthSession(options: { processOAuthVerifier?: boolean }
 export async function getApiToken(): Promise<string | undefined> {
   if (typeof window === "undefined") return undefined;
 
-  // The Neon Auth SDK's documented API session contract exposes the JWT as
-  // session.access_token. The opaque session cookie is never used as a bearer.
+  // Neon's Better Auth adapter captures the set-auth-jwt response header and
+  // injects the JWT into session.token. Never use the opaque session cookie.
   const { client } = await getBrowserAuthContext();
   const result = await client.getSession();
   if (result?.error) {
@@ -115,7 +115,7 @@ export async function getApiToken(): Promise<string | undefined> {
   }
   const session = result?.data?.session;
   if (!session) return undefined;
-  const token = (session as unknown as { access_token?: unknown }).access_token;
+  const token = (session as unknown as { token?: unknown }).token;
   if (typeof token === "string" && token.length > 0) return token;
   throw new Error("Neon Auth confirmed your sign-in but did not return an API JWT. Please refresh and sign in again.");
 }
