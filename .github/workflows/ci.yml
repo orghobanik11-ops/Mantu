@@ -150,7 +150,7 @@ jobs:
 
   publish-neon-function-bundle:
     needs: [test]
-    if: always() && github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-3/') && needs.test.result != 'cancelled'
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-3/') && needs.test.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
