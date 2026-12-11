@@ -138,7 +138,7 @@ async function readEngineeringApiResponse(response: Response): Promise<Engineeri
   try {
     return JSON.parse(body) as EngineeringApiPayload;
   } catch {
-    const preview = body.slice(0, 240).replace(/\\s+/g, " ").trim();
+    const preview = body.slice(0, 240).replace(/\s+/g, " ").trim();
     throw new Error(
       preview
         ? `Engineering API returned non-JSON (HTTP ${response.status}): ${preview}`
