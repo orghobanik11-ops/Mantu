@@ -56,6 +56,7 @@ type Env = {
   XAI_API_ENABLED?: string;
   KEY_HEALTH?: RouterEnv["KEY_HEALTH"];
   NEON_AUTH_JWKS_URL?: string;
+  NEON_AUTH_BASE_URL?: string;
 };
 type TaskQueueMessage = { workflow_run_id: string; task_id: string; reviewer_task_id?: string };
 function workflowAgentResumeState(input: Record<string, unknown>): {
@@ -146,7 +147,11 @@ async function authenticatedUser(request: Request, env: Env) {
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, authJwks(env));
+    const { issuer } = authConfig(env);
+    const { payload } = await jwtVerify(token, authJwks(env), {
+      issuer,
+      algorithms: ["EdDSA"],
+    });
     if (typeof payload.sub !== "string" || !payload.sub) return null;
     return {
       subject: payload.sub,
