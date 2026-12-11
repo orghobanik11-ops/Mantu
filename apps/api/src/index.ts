@@ -111,7 +111,9 @@ function authConfig(env: Env) {
   if (base.hostname !== jwks.hostname || !jwks.pathname.endsWith("/.well-known/jwks.json")) {
     throw new Error("Neon Auth issuer and JWKS configuration do not match.");
   }
-  const issuer = base.toString().replace(/\/$/, "");
+  // Neon Managed Better Auth signs session JWTs with the auth server origin
+  // as both iss and aud. The auth API base path is used for JWKS routing only.
+  const issuer = base.origin;
   return { issuer, audience: issuer };
 }
 
