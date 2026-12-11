@@ -3,22 +3,31 @@ import type { VanillaBetterAuthClient } from "@neon/auth/types";
 
 type BrowserAuthClient = VanillaBetterAuthClient;
 
-let browserAuthClientPromise: Promise<BrowserAuthClient> | undefined;
+type BrowserAuthContext = {
+  client: BrowserAuthClient;
+  getJWTToken: () => Promise<string | null>;
+};
 
-function getBrowserAuthClient(): Promise<BrowserAuthClient> {
+let browserAuthContextPromise: Promise<BrowserAuthContext> | undefined;
+
+function getBrowserAuthContext(): Promise<BrowserAuthContext> {
   if (typeof window === "undefined") {
     return Promise.reject(new Error("Neon Auth is only available in the browser."));
   }
-  if (!browserAuthClientPromise) {
+  if (!browserAuthContextPromise) {
     const authUrl = new URL("/api/auth", window.location.origin).toString();
     // The Neon Auth SDK has browser-only module initialization (crypto UUID
     // generation and BroadcastChannel setup). Keep the runtime import inside
     // this browser-only function so Cloudflare Worker SSR never evaluates it.
-    browserAuthClientPromise = import("@neon/auth").then(({ createAuthClient }) =>
-      createAuthClient<BetterAuthVanillaAdapterInstance>(authUrl),
-    );
+    // createInternalNeonAuth exposes the adapter's supported getJWTToken()
+    // helper alongside the Better Auth client. createAuthClient() returns only
+    // the Better Auth client, so it cannot provide that helper.
+    browserAuthContextPromise = import("@neon/auth").then(({ createInternalNeonAuth }) => {
+      const auth = createInternalNeonAuth<BetterAuthVanillaAdapterInstance>(authUrl);
+      return { client: auth.adapter, getJWTToken: auth.getJWTToken };
+    });
   }
-  return browserAuthClientPromise;
+  return browserAuthContextPromise;
 }
 
 function createLazyAuthProxy(path: PropertyKey[] = []): any {
@@ -29,7 +38,7 @@ function createLazyAuthProxy(path: PropertyKey[] = []): any {
       return createLazyAuthProxy([...path, property]);
     },
     apply(_target, _thisArg, args) {
-      return getBrowserAuthClient().then((client) => {
+      return getBrowserAuthContext().then(({ client }) => {
         let value: any = client;
         let parent: any = client;
         for (const property of path) {
@@ -71,7 +80,7 @@ export async function getAuthSession(options: { processOAuthVerifier?: boolean }
   // session endpoint, which keeps SSR independent of browser-only SDK globals.
   const oauthVerifier = new URLSearchParams(window.location.search).get("neon_auth_session_verifier");
   if (options.processOAuthVerifier !== false && oauthVerifier) {
-    const client = await getBrowserAuthClient();
+    const { client } = await getBrowserAuthContext();
     await client.getSession();
   }
 
@@ -100,21 +109,16 @@ export async function getAuthSession(options: { processOAuthVerifier?: boolean }
 export async function getApiToken(): Promise<string | undefined> {
   if (typeof window === "undefined") return undefined;
 
-  // Neon Auth's SDK owns JWT retrieval and exposes it on the active session.
-  // Calling the upstream /token route directly bypasses SDK session handling
-  // and can return a non-JSON error body through the proxy.
-  const client = await getBrowserAuthClient();
-  const result: any = await client.getSession();
-  if (result?.error) {
-    throw new Error(result.error.message || "Could not restore the authenticated session.");
-  }
-  const session = result?.data?.session ?? result?.session ?? null;
-  if (!session) return undefined;
-  const token = session.access_token;
-  if (typeof token !== "string" || !token) {
-    throw new Error("Your session is active, but Neon Auth did not provide an API access token. Please refresh and sign in again.");
-  }
-  return token;
+  // Use Neon's adapter-owned token retrieval instead of reading a guessed
+  // session field. Neon injects the JWT into session.token (not access_token)
+  // and getJWTToken() handles the SDK's cache/refresh behavior.
+  const auth = await getBrowserAuthContext();
+  const token = await auth.getJWTToken();
+  if (typeof token === "string" && token.length > 0) return token;
+
+  const { user } = await getAuthSession({ processOAuthVerifier: false });
+  if (!user) return undefined;
+  throw new Error("Neon Auth confirmed your sign-in but did not return an API JWT. Refresh the page and sign in again.");
 }
 
 export async function signOutFromMantu(): Promise<void> {
