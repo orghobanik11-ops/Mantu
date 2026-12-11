@@ -650,8 +650,8 @@ describe("Mantu Worker readiness", () => {
         "test-session",
         expect.anything(),
         expect.objectContaining({
-          issuer: "https://auth.example.test/mantu/auth",
-          audience: "https://auth.example.test/mantu/auth",
+          issuer: "https://auth.example.test",
+          audience: "https://auth.example.test",
           algorithms: ["EdDSA"],
         }),
       );
