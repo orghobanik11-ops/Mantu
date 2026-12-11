@@ -124,6 +124,29 @@ function formatBytes(value: number | string) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+type EngineeringApiPayload = {
+  error?: string;
+  runs?: EngineeringRun[];
+  run_id?: string;
+  task_count?: number;
+  ready_task_count?: number;
+  status?: string;
+};
+
+async function readEngineeringApiResponse(response: Response): Promise<EngineeringApiPayload> {
+  const body = await response.text();
+  try {
+    return JSON.parse(body) as EngineeringApiPayload;
+  } catch {
+    const preview = body.slice(0, 240).replace(/\s+/g, " ").trim();
+    throw new Error(
+      preview
+        ? `Engineering API returned non-JSON (HTTP ${response.status}): ${preview}`
+        : `Engineering API returned an empty response (HTTP ${response.status}).`,
+    );
+  }
+}
+
 function EngineeringAgentContent() {
   const [runs, setRuns] = useState<EngineeringRun[]>([]);
   const [goal, setGoal] = useState("Continue building Mantu's resumable autonomous Engineering Agent safely.");
@@ -150,7 +173,7 @@ function EngineeringAgentContent() {
         headers: { authorization: `Bearer ${bearer}` },
         cache: "no-store",
       });
-      const data = await response.json();
+      const data = await readEngineeringApiResponse(response);
       if (!response.ok) throw new Error(data.error || "Could not load engineering runs");
       setRuns(data.runs ?? []);
     } catch (err) {
@@ -178,7 +201,7 @@ function EngineeringAgentContent() {
           max_tasks: 20, max_attempts_per_task: 3, max_runtime_seconds: 3600, max_provider_cost: 5,
         }),
       });
-      const data = await response.json();
+      const data = await readEngineeringApiResponse(response);
       if (!response.ok) throw new Error(data.error || "Could not create engineering run");
       setNotice(`Run ${data.run_id} saved with ${data.task_count} tasks. ${data.ready_task_count} task(s) are waiting in the dispatch outbox.`);
       await load();
@@ -198,7 +221,7 @@ function EngineeringAgentContent() {
         method: "POST",
         headers: { authorization: `Bearer ${bearer}` },
       });
-      const data = await response.json();
+      const data = await readEngineeringApiResponse(response);
       if (!response.ok) throw new Error(data.error || `Could not ${action} run`);
       setNotice(`Engineering run status: ${data.status}.`);
       await load();

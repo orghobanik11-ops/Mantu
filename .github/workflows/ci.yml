@@ -109,18 +109,56 @@ jobs:
         env:
           MANTU_STAGING_E2E_CONFIRM: YES
       - name: Build staging web Worker bundle
-        if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/') || startsWith(github.head_ref, 'phase-3/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: npm run build:vinext --workspace @mantu/web
       - name: Deploy staging web Worker
-        if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/') || startsWith(github.head_ref, 'phase-3/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.MONTU_BUILD_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 8bce093018af0f96b547eccf476d7214
         run: npm run deploy:vinext --workspace @mantu/web
       - name: Verify staging web Worker
-        if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/') || startsWith(github.head_ref, 'phase-3/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: |
-          node --input-type=module -e 'const base="https://mantu-web-staging.orghobanik11.workers.dev"; const page=await fetch(base); if(!page.ok) throw new Error("Staging web returned "+page.status); const auth=await fetch(base+"/api/auth/get-session"); if(auth.status>=500) throw new Error("Staging auth proxy returned "+auth.status); console.log("Staging web and auth proxy smoke checks passed.");'
+          node --input-type=module <<'NODE'
+          const base = "https://mantu-web-staging.orghobanik11.workers.dev";
+          const page = await fetch(base);
+          if (!page.ok) throw new Error("Staging web returned " + page.status);
+          const auth = await fetch(base + "/api/auth/get-session");
+          if (auth.status >= 500) throw new Error("Staging auth proxy returned " + auth.status);
+          const learning = await fetch(base + "/api/learning/engineering-runs", {
+            headers: { authorization: "Bearer invalid-service-binding-smoke-test" },
+          });
+          const contentType = learning.headers.get("content-type") || "";
+          if (learning.status !== 401 || !contentType.includes("application/json")) {
+            const body = (await learning.text()).slice(0, 240);
+            throw new Error("Learning API service-binding smoke check expected JSON 401, got " + learning.status + " " + contentType + " " + body);
+          }
+          const payload = await learning.json();
+          if (payload.error !== "unauthorized") throw new Error("Learning API returned an unexpected auth response.");
+          const create = await fetch(base + "/api/learning/engineering-runs", {
+            method: "POST",
+            headers: {
+              authorization: "Bearer invalid-service-binding-smoke-test",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              goal: "service binding POST smoke test",
+              repository: "orghobanik11-ops/Mantu",
+              base_ref: "main",
+              work_branch: "mantu/smoke-test",
+              tasks: [],
+            }),
+          });
+          const createType = create.headers.get("content-type") || "";
+          if (create.status !== 401 || !createType.includes("application/json")) {
+            const body = (await create.text()).slice(0, 240);
+            throw new Error("Engineering run POST service-binding smoke check expected JSON 401, got " + create.status + " " + createType + " " + body);
+          }
+          const createPayload = await create.json();
+          if (createPayload.error !== "unauthorized") throw new Error("Engineering run POST returned an unexpected auth response.");
+          console.log("Staging web, auth proxy, and internal API GET/POST service-binding smoke checks passed.");
+          NODE
       - name: Run Phase 1 deployed API and Web smoke tests
         if: (github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-1/')) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: bash scripts/test-worker-staging.sh
@@ -133,7 +171,7 @@ jobs:
 
   publish-neon-function-bundle:
     needs: [test]
-    if: always() && github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-3/') && needs.test.result != 'cancelled'
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-3/') && needs.test.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

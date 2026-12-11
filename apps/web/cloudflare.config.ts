@@ -21,9 +21,8 @@ export default defineConfig(({ mode }) => {
       },
       env: {
         ASSETS: bindings.assets(),
-        MANTU_API_URL: bindings.text(isStaging
-          ? "https://mantu-staging.orghobanik11.workers.dev"
-          : "https://mantu.orghobanik11.workers.dev"),
+        // Use an internal Worker service binding instead of a same-zone workers.dev fetch.
+        MANTU_API: bindings.worker({ worker: isStaging ? "mantu-staging" : "mantu" }),
         NEON_AUTH_UPSTREAM_URL: bindings.text(isStaging
           ? "https://ep-dry-tooth-bitrs33u.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth"
           : "https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth"),
