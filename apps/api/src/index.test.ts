@@ -639,9 +639,22 @@ describe("Mantu Worker readiness", () => {
           ...(method === "PATCH" ? { "content-type": "application/json" } : {}),
         },
         ...(method === "PATCH" ? { body: JSON.stringify({ content: "Updated context", category: "general" }) } : {}),
-      }), { DATABASE_URL: "postgres://test" } as any);
+      }), {
+        DATABASE_URL: "postgres://test",
+        NEON_AUTH_BASE_URL: "https://auth.example.test/mantu/auth",
+        NEON_AUTH_JWKS_URL: "https://auth.example.test/mantu/auth/.well-known/jwks.json",
+      } as any);
 
       expect(response.status).toBe(200);
+      expect(jwtVerify).toHaveBeenCalledWith(
+        "test-session",
+        expect.anything(),
+        expect.objectContaining({
+          issuer: "https://auth.example.test/mantu/auth",
+          audience: "https://auth.example.test/mantu/auth",
+          algorithms: ["EdDSA"],
+        }),
+      );
       const mutation = queries.find(item => item.query.includes(method === "PATCH" ? "update public.memories" : "delete from public.memories"));
       expect(mutation).toBeDefined();
       expect(mutation?.query).toContain("user_id");
