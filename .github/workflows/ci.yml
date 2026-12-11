@@ -120,7 +120,24 @@ jobs:
       - name: Verify staging web Worker
         if: (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'phase-1/') || startsWith(github.head_ref, 'phase-2/') || startsWith(github.head_ref, 'phase-3/'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: |
-          node --input-type=module -e 'const base="https://mantu-web-staging.orghobanik11.workers.dev"; const page=await fetch(base); if(!page.ok) throw new Error("Staging web returned "+page.status); const auth=await fetch(base+"/api/auth/get-session"); if(auth.status>=500) throw new Error("Staging auth proxy returned "+auth.status); console.log("Staging web and auth proxy smoke checks passed.");'
+          node --input-type=module <<'NODE'
+          const base = "https://mantu-web-staging.orghobanik11.workers.dev";
+          const page = await fetch(base);
+          if (!page.ok) throw new Error("Staging web returned " + page.status);
+          const auth = await fetch(base + "/api/auth/get-session");
+          if (auth.status >= 500) throw new Error("Staging auth proxy returned " + auth.status);
+          const learning = await fetch(base + "/api/learning/engineering-runs", {
+            headers: { authorization: "Bearer invalid-service-binding-smoke-test" },
+          });
+          const contentType = learning.headers.get("content-type") || "";
+          if (learning.status !== 401 || !contentType.includes("application/json")) {
+            const body = (await learning.text()).slice(0, 240);
+            throw new Error("Learning API service-binding smoke check expected JSON 401, got " + learning.status + " " + contentType + " " + body);
+          }
+          const payload = await learning.json();
+          if (payload.error !== "unauthorized") throw new Error("Learning API returned an unexpected auth response.");
+          console.log("Staging web, auth proxy, and internal API service-binding smoke checks passed.");
+          NODE
       - name: Run Phase 1 deployed API and Web smoke tests
         if: (github.event_name == 'pull_request' && startsWith(github.head_ref, 'phase-1/')) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: bash scripts/test-worker-staging.sh
