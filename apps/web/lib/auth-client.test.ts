@@ -114,12 +114,12 @@ describe("Mantu same-origin sign out", () => {
 });
 
 describe("Neon Auth API access token", () => {
-  it("reads the access token from the SDK-managed session instead of calling /token", async () => {
+  it("reads the JWT injected by Neon Auth into session.token", async () => {
     vi.stubGlobal("window", {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
     });
     const getSession = vi.fn().mockResolvedValue({
-      data: { session: { access_token: "test-jwt", user: { id: "user-1" } } },
+      data: { session: { token: "test-jwt", userId: "user-1" }, user: { id: "user-1" } },
       error: null,
     });
     mocks.createAuthClient.mockReturnValue({ getSession });
@@ -135,11 +135,26 @@ describe("Neon Auth API access token", () => {
       location: { origin: "https://mantu.test", search: "", pathname: "/" },
     });
     mocks.createAuthClient.mockReturnValue({
-      getSession: vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
+      getSession: vi.fn().mockResolvedValue({ data: { session: null, user: null }, error: null }),
     });
 
     const { getApiToken } = await import("./auth-client");
     await expect(getApiToken()).resolves.toBeUndefined();
+  });
+
+  it("fails closed when a signed-in user has no API JWT", async () => {
+    vi.stubGlobal("window", {
+      location: { origin: "https://mantu.test", search: "", pathname: "/" },
+    });
+    mocks.createAuthClient.mockReturnValue({
+      getSession: vi.fn().mockResolvedValue({
+        data: { session: { userId: "user-1", token: null }, user: { id: "user-1" } },
+        error: null,
+      }),
+    });
+
+    const { getApiToken } = await import("./auth-client");
+    await expect(getApiToken()).rejects.toThrow("Neon Auth confirmed your sign-in but did not return an API JWT");
   });
 
   it("surfaces SDK session errors without parsing an unrelated token response", async () => {
@@ -148,7 +163,7 @@ describe("Neon Auth API access token", () => {
     });
     mocks.createAuthClient.mockReturnValue({
       getSession: vi.fn().mockResolvedValue({
-        data: { session: null },
+        data: { session: null, user: null },
         error: { message: "Auth service unavailable" },
       }),
     });

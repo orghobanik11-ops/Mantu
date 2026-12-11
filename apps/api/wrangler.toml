@@ -8,6 +8,8 @@ XAI_API_ENABLED = "false"
 LEARNING_AUTORUN_ENABLED = "false"
 ENGINEERING_DISPATCH_ENABLED = "false"
 NEON_FILES_FUNCTION_URL = "https://br-green-poetry-bif4ealm-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech/"
+NEON_AUTH_BASE_URL = "https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth"
+NEON_AUTH_JWKS_URL = "https://ep-calm-moon-bilul6u6.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/.well-known/jwks.json"
 
 [observability]
 enabled = true
@@ -60,6 +62,7 @@ XAI_API_ENABLED = "false"
 LEARNING_AUTORUN_ENABLED = "false"
 ENGINEERING_DISPATCH_ENABLED = "false"
 NEON_FILES_FUNCTION_URL = "https://br-ancient-bread-bixvpx2b-mantufiles.compute.c-5.ap-southeast-1.aws.neon.tech/"
+NEON_AUTH_BASE_URL = "https://ep-nameless-glade-bi94yj4i.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth"
 NEON_AUTH_JWKS_URL = "https://ep-nameless-glade-bi94yj4i.neonauth.c-5.ap-southeast-1.aws.neon.tech/mantu/auth/.well-known/jwks.json"
 GITHUB_APP_ID = "6150204"
 GITHUB_APP_INSTALLATION_ID = "1"

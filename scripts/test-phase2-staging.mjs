@@ -63,6 +63,18 @@ async function createStagingSession() {
   const session = await authCall("get-session", { headers: { cookie: sessionCookie } });
   token = session.response.headers.get("set-auth-jwt") ?? session.body?.data?.session?.access_token ?? session.body?.session?.access_token ?? "";
   if (typeof token !== "string" || token.length < 40) throw new Error("Neon Auth did not issue a JWT in the get-session response.");
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("Neon Auth returned a malformed JWT.");
+  const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+  const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+  console.log("Staging JWT verification diagnostics:", JSON.stringify({
+    alg: header.alg,
+    kid_present: typeof header.kid === "string",
+    issuer: claims.iss ?? null,
+    audience: claims.aud ?? null,
+    subject_present: typeof claims.sub === "string",
+    expires_at: typeof claims.exp === "number" ? new Date(claims.exp * 1000).toISOString() : null,
+  }));
 }
 
 async function api(path, options = {}, timeoutMs = 20_000) {
