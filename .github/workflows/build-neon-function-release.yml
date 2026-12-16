@@ -41,10 +41,9 @@ jobs:
           echo "Published temporary bundle branch: $artifact_branch"
 
       - name: Clean obsolete temporary artifact and vinext branches
-        env:
-          CURRENT_ARTIFACT_BRANCH: artifact-neon-function-${GITHUB_RUN_ID}
         run: |
           set -euo pipefail
+          CURRENT_ARTIFACT_BRANCH="artifact-neon-function-${GITHUB_RUN_ID}"
           git fetch origin --prune
           while read -r sha ref; do
             [ -n "${ref:-}" ] || continue
