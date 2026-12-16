@@ -1,5 +1,9 @@
 name: Build Neon File Function Release Bundle
 
+concurrency:
+  group: mantu-neon-function-release-cleanup
+  cancel-in-progress: false
+
 on:
   push:
     branches: ["phase-1/**"]
@@ -7,6 +11,7 @@ on:
       - "apps/storage-function/**"
       - "scripts/build-neon-function.sh"
       - "package.json"
+      - ".github/workflows/build-neon-function-release.yml"
 
 permissions:
   contents: write
@@ -22,7 +27,7 @@ jobs:
         with:
           node-version: 22
       - name: Install monorepo dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Build bundled Neon file-storage function
         run: bash scripts/build-neon-function.sh /tmp/mantu-neon-function
       - name: Publish temporary deployment payload branch
@@ -38,3 +43,29 @@ jobs:
           git commit -m "ci: temporary Neon file function deployment bundle"
           git push origin "HEAD:refs/heads/$artifact_branch"
           echo "Published temporary bundle branch: $artifact_branch"
+
+      - name: Clean obsolete temporary artifact and vinext branches
+        run: |
+          set -euo pipefail
+          CURRENT_ARTIFACT_BRANCH="artifact-neon-function-${GITHUB_RUN_ID}"
+          git fetch origin --prune
+          while read -r sha ref; do
+            [ -n "${ref:-}" ] || continue
+            branch="${ref#refs/heads/}"
+            if [ "$branch" = "$CURRENT_ARTIFACT_BRANCH" ]; then
+              continue
+            fi
+            case "$branch" in
+              artifact-neon-function-*|automation/vinext-*)
+                echo "Deleting obsolete temporary branch: $branch"
+                if git push origin --delete "$branch"; then
+                  :
+                elif git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then
+                  echo "::error::Could not delete existing branch: $branch"
+                  exit 1
+                else
+                  echo "Branch already removed by another cleanup run: $branch"
+                fi
+                ;;
+            esac
+          done < <(git ls-remote --heads origin 'refs/heads/artifact-neon-function-*' 'refs/heads/automation/vinext-*')

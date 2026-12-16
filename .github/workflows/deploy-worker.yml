@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: 22
       - name: Install monorepo dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Require production deployment credentials
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.Mantu_Api_Token || secrets.CLOUDFLARE_API_TOKEN }}
