@@ -40,7 +40,7 @@ Cloudflare deployment credentials and release steps: [docs/deployment/cloudflare
 4. Install and run:
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
