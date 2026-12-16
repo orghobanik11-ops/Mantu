@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "vite dev --port 3001",
+    "build": "NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED=true vite build --mode staging",
+    "start": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "dev:vinext": "vite dev --port 3001",
     "build:vinext": "NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED=true vite build --mode staging",
