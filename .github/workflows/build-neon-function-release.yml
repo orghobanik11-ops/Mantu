@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 22
       - name: Install monorepo dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Build bundled Neon file-storage function
         run: bash scripts/build-neon-function.sh /tmp/mantu-neon-function
       - name: Publish temporary deployment payload branch
