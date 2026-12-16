@@ -1,5 +1,9 @@
 name: Build Neon File Function Release Bundle
 
+concurrency:
+  group: mantu-neon-function-release-cleanup
+  cancel-in-progress: false
+
 on:
   push:
     branches: ["phase-1/**"]
@@ -54,7 +58,14 @@ jobs:
             case "$branch" in
               artifact-neon-function-*|automation/vinext-*)
                 echo "Deleting obsolete temporary branch: $branch"
-                git push origin --delete "$branch"
+                if git push origin --delete "$branch"; then
+                  :
+                elif git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then
+                  echo "::error::Could not delete existing branch: $branch"
+                  exit 1
+                else
+                  echo "Branch already removed by another cleanup run: $branch"
+                fi
                 ;;
             esac
           done < <(git ls-remote --heads origin 'refs/heads/artifact-neon-function-*' 'refs/heads/automation/vinext-*')
