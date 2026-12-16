@@ -7,6 +7,7 @@ on:
       - "apps/storage-function/**"
       - "scripts/build-neon-function.sh"
       - "package.json"
+      - ".github/workflows/build-neon-function-release.yml"
 
 permissions:
   contents: write
@@ -38,3 +39,23 @@ jobs:
           git commit -m "ci: temporary Neon file function deployment bundle"
           git push origin "HEAD:refs/heads/$artifact_branch"
           echo "Published temporary bundle branch: $artifact_branch"
+
+      - name: Clean obsolete temporary artifact and vinext branches
+        env:
+          CURRENT_ARTIFACT_BRANCH: artifact-neon-function-${GITHUB_RUN_ID}
+        run: |
+          set -euo pipefail
+          git fetch origin --prune
+          while read -r sha ref; do
+            [ -n "${ref:-}" ] || continue
+            branch="${ref#refs/heads/}"
+            if [ "$branch" = "$CURRENT_ARTIFACT_BRANCH" ]; then
+              continue
+            fi
+            case "$branch" in
+              artifact-neon-function-*|automation/vinext-*)
+                echo "Deleting obsolete temporary branch: $branch"
+                git push origin --delete "$branch"
+                ;;
+            esac
+          done < <(git ls-remote --heads origin 'refs/heads/artifact-neon-function-*' 'refs/heads/automation/vinext-*')
