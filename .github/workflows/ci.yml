@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Validate engineering runner workflow YAML
         run: npx --yes prettier@3.6.2 --parser yaml .github/workflows/engineering-runner.yml > /dev/null
